@@ -1,0 +1,21 @@
+# Conventional Commits template
+# Format: <type>(<scope>): <description>
+#
+# Types:
+# feat, fix, docs, style, refactor, test, chore
+#
+# Subject line rules:
+# - Imperative mood (e.g., "feat(auth): add login endpoint")
+# - Max 50 characters
+#
+# Body rules:
+# - Wrap at 72 characters
+# - Explain what and why, not how
+
+<type>(<scope>): <description up to 50 chars>
+
+# Why:
+#
+# What changed:
+#
+# Notes / breaking changes:
