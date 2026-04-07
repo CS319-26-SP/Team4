@@ -11,6 +11,7 @@ import "./styles/dashboard.css";
 import { initTheme }           from "./components/theme.js";
 import { initPasswordToggles } from "./components/password-toggle.js";
 import { hideMessages }        from "./components/banner.js";
+import { initLabSelector }     from "./components/lab-selector.js";
 
 // Pages
 import { initLoginForm }    from "./pages/login.js";
@@ -24,6 +25,7 @@ import { isAuthenticated } from "./services/auth.js";
 initTheme();
 initPasswordToggles();
 initTabs();
+initLabSelector();
 initLoginForm(goToDashboard);
 initRegisterForm(goToDashboard);
 
@@ -65,6 +67,8 @@ function goToDashboard() {
     // On logout callback — reset forms and show auth page
     document.getElementById("login-form")?.reset();
     document.getElementById("register-form")?.reset();
+    const logo = document.querySelector(".auth-logo-text");
+    if (logo) logo.textContent = "Bilsen";
     switchTab("login");
   });
 }

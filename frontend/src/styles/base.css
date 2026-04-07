@@ -93,3 +93,14 @@ body {
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+@keyframes logoPop {
+  0%   { transform: scale(1);   opacity: .6; }
+  50%  { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1);   opacity: 1; }
+}
+.logo-pop {
+  animation: logoPop .3s var(--ease);
+}
+.auth-logo-text {
+  transition: color .2s var(--ease);
+}
