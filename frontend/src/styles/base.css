@@ -1,0 +1,95 @@
+/* ==========================================================================
+   Base — Reset, Variables, Typography, Utilities
+   ========================================================================== */
+
+/* ---------- Light Theme ---------- */
+:root {
+  --brand-700: #1d4ed8;
+  --brand-600: #1e40af;
+  --brand-500: #2563eb;
+  --brand-400: #3b82f6;
+  --brand-100: #dbeafe;
+  --brand-50:  #eff6ff;
+
+  --gray-900: #0f172a;
+  --gray-800: #1e293b;
+  --gray-700: #334155;
+  --gray-600: #475569;
+  --gray-500: #64748b;
+  --gray-400: #94a3b8;
+  --gray-300: #cbd5e1;
+  --gray-200: #e2e8f0;
+  --gray-100: #f1f5f9;
+  --gray-50:  #f8fafc;
+
+  --bg-page:       #f0f2f5;
+  --bg-card:       #ffffff;
+  --bg-input:      #ffffff;
+  --border-input:  var(--gray-300);
+  --border-card:   var(--gray-200);
+  --text-primary:  var(--gray-900);
+  --text-secondary: var(--gray-500);
+  --text-placeholder: var(--gray-400);
+  --text-on-brand: #ffffff;
+  --shadow-card:   0 1px 3px rgba(0,0,0,.06), 0 6px 16px rgba(0,0,0,.04);
+  --shadow-focus:  0 0 0 3px rgba(37,99,235,.15);
+
+  --color-error:        #dc2626;
+  --color-error-bg:     #fef2f2;
+  --color-error-border: #fecaca;
+  --color-success:        #16a34a;
+  --color-success-bg:     #f0fdf4;
+  --color-success-border: #bbf7d0;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-full: 999px;
+  --ease: cubic-bezier(.4,0,.2,1);
+}
+
+/* ---------- Dark Theme ---------- */
+[data-theme="dark"] {
+  --bg-page:       #0c0e14;
+  --bg-card:       #151823;
+  --bg-input:      #1c1f2e;
+  --border-input:  #2a2e3f;
+  --border-card:   #232738;
+  --text-primary:  #e8ecf4;
+  --text-secondary: #8892a8;
+  --text-placeholder: #5a6278;
+  --shadow-card:   0 2px 8px rgba(0,0,0,.35), 0 0 1px rgba(255,255,255,.04);
+  --shadow-focus:  0 0 0 3px rgba(59,130,246,.25);
+  --color-error-bg:     #1f1215;
+  --color-error-border: #4a1c1c;
+  --color-success-bg:   #0f1f15;
+  --color-success-border: #1a3a24;
+  --brand-600: #3b82f6;
+  --brand-500: #60a5fa;
+  --brand-400: #93bbfd;
+  --brand-100: #1e3a5f;
+  --brand-50:  #172340;
+}
+
+/* ---------- Reset ---------- */
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html { font-size: 16px; -webkit-font-smoothing: antialiased; }
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  line-height: 1.5;
+  min-height: 100vh;
+  transition: background .35s var(--ease), color .35s var(--ease);
+}
+
+/* ---------- Utilities ---------- */
+.hidden { display: none !important; }
+
+@keyframes slideDown {
+  from { opacity: 0; transform: translateY(-8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}

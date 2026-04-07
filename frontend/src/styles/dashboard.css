@@ -1,0 +1,29 @@
+/* ==========================================================================
+   Dashboard — Nav & Main content placeholder
+   ========================================================================== */
+
+.dashboard-page { min-height: 100vh; display: flex; flex-direction: column; }
+.dashboard-nav {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 24px;
+  background: var(--bg-card); border-bottom: 1px solid var(--border-card);
+  transition: background .35s var(--ease), border-color .35s var(--ease);
+}
+.nav-left { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; color: var(--brand-600); }
+.nav-right { display: flex; align-items: center; gap: 12px; font-size: .875rem; }
+.role-badge {
+  padding: 3px 10px; border-radius: var(--radius-full);
+  background: var(--brand-50); color: var(--brand-600);
+  font-size: .75rem; font-weight: 600; text-transform: capitalize;
+}
+[data-theme="dark"] .role-badge { background: var(--brand-100); color: var(--brand-400); }
+.logout-btn {
+  padding: 6px 16px; font-size: .8125rem; font-weight: 500; font-family: inherit;
+  border: 1px solid var(--border-input); border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-secondary); cursor: pointer;
+  transition: all .15s var(--ease);
+}
+.logout-btn:hover { background: var(--color-error); color: #fff; border-color: var(--color-error); }
+.dashboard-main { flex: 1; padding: 48px 32px; max-width: 800px; margin: 0 auto; }
+.dashboard-main h1 { font-size: 1.75rem; margin-bottom: 8px; }
+.dashboard-main p { color: var(--text-secondary); font-size: 1rem; }

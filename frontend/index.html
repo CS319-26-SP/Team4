@@ -1,15 +1,239 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Lab Paper Management System</title>
+    <meta name="description" content="BILSEN Review Automation — submit, review, and manage academic papers" />
+    <title>BILSEN — Review Automation System</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <main>
-      <h1>Lab Paper Management System</h1>
-      <p>Frontend scaffold initialized successfully.</p>
-    </main>
+
+    <!-- ===== AUTH PAGE ===== -->
+    <div id="auth-page" class="auth-page">
+      <div class="auth-card">
+
+        <!-- Theme toggle -->
+        <button id="theme-toggle" class="theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode">
+          <svg id="icon-sun" class="theme-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+            <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+          </svg>
+          <svg id="icon-moon" class="theme-icon hidden" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+
+        <!-- Logo -->
+        <div class="auth-logo">
+          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/>
+            <path d="M2 12h20"/><path d="M12 2c2.5 3.5 4 7.5 4 10s-1.5 6.5-4 10"/><path d="M12 2c-2.5 3.5-4 7.5-4 10s1.5 6.5 4 10"/>
+          </svg>
+          <span class="auth-logo-text">Bilsen</span>
+        </div>
+
+        <h1 id="auth-heading" class="auth-heading">Welcome Back</h1>
+        <p id="auth-subheading" class="auth-subheading">Sign in to access your papers and reviews</p>
+
+        <!-- Tabs -->
+        <div class="auth-tabs">
+          <button id="tab-login" class="auth-tab active" data-tab="login">Login</button>
+          <button id="tab-register" class="auth-tab" data-tab="register">Register</button>
+        </div>
+
+        <!-- Banners -->
+        <div id="auth-error" class="auth-error hidden" role="alert"></div>
+        <div id="auth-success" class="auth-success hidden" role="status"></div>
+
+        <!-- ======= LOGIN FORM ======= -->
+        <form id="login-form" class="auth-form" novalidate>
+          <!-- Email -->
+          <div class="form-group">
+            <label for="login-email">Email Address</label>
+            <div class="input-wrapper">
+              <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+              <input type="email" id="login-email" placeholder="you@university.edu" required autocomplete="email" />
+            </div>
+          </div>
+          <!-- Password -->
+          <div class="form-group">
+            <div class="label-row">
+              <label for="login-password">Password</label>
+              <a href="#" class="forgot-link" tabindex="-1">Forgot Password?</a>
+            </div>
+            <div class="input-wrapper">
+              <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <input type="password" id="login-password" placeholder="••••••••" required autocomplete="current-password" />
+              <button type="button" class="toggle-pw" data-target="login-password" aria-label="Show password">
+                <svg class="eye-open" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="eye-closed hidden" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+              </button>
+            </div>
+          </div>
+          <!-- Login As + Laboratory (side by side) -->
+          <div class="form-row-2col">
+            <div class="form-group">
+              <label for="login-role">Login As</label>
+              <div class="select-wrapper">
+                <select id="login-role">
+                  <option value="researcher">Author / Reviewer</option>
+                  <option value="lab_coordinator">Lab Coordinator</option>
+                  <option value="admin">Admin</option>
+                </select>
+                <svg class="select-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="login-lab">Laboratory</label>
+              <div class="select-wrapper">
+                <select id="login-lab" required>
+                  <option value="">Select lab</option>
+                  <option value="bilsen">BILSEN Lab</option>
+                  <option value="cs_ai">AI Lab</option>
+                  <option value="cs_systems">Systems Lab</option>
+                  <option value="cs_theory">Theory Lab</option>
+                  <option value="ee_signals">Signals Lab</option>
+                  <option value="ee_comm">Comm. Lab</option>
+                  <option value="me_robotics">Robotics Lab</option>
+                  <option value="other">Other</option>
+                </select>
+                <svg class="select-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </div>
+            </div>
+          </div>
+          <!-- Submit -->
+          <button type="submit" id="login-btn" class="auth-btn">
+            <span class="btn-text">Sign in securely</span>
+            <svg class="btn-arrow" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+            <span class="btn-spinner hidden"></span>
+          </button>
+        </form>
+
+        <!-- ======= REGISTER FORM ======= -->
+        <form id="register-form" class="auth-form hidden" novalidate>
+          <!-- Full Name -->
+          <div class="form-group">
+            <label for="reg-name">Full Name</label>
+            <div class="input-wrapper">
+              <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              <input type="text" id="reg-name" placeholder="Dr. Jane Doe" required autocomplete="name" />
+            </div>
+          </div>
+          <!-- Email -->
+          <div class="form-group">
+            <label for="reg-email">Institutional Email</label>
+            <div class="input-wrapper">
+              <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+              <input type="email" id="reg-email" placeholder="you@university.edu" required autocomplete="email" />
+            </div>
+          </div>
+          <!-- Password + Confirm (side by side) -->
+          <div class="form-row-2col">
+            <div class="form-group">
+              <label for="reg-password">Password</label>
+              <div class="input-wrapper">
+                <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <input type="password" id="reg-password" placeholder="Min. 8 chars" required minlength="8" autocomplete="new-password" />
+                <button type="button" class="toggle-pw" data-target="reg-password" aria-label="Show password">
+                  <svg class="eye-open" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg class="eye-closed hidden" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="reg-confirm-password">Confirm Password</label>
+              <div class="input-wrapper">
+                <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <input type="password" id="reg-confirm-password" placeholder="••••••••" required minlength="8" autocomplete="new-password" />
+                <button type="button" class="toggle-pw" data-target="reg-confirm-password" aria-label="Show password">
+                  <svg class="eye-open" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg class="eye-closed hidden" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <!-- Department + Laboratory (side by side) -->
+          <div class="form-row-2col">
+            <div class="form-group">
+              <label for="reg-department">Department</label>
+              <div class="select-wrapper">
+                <select id="reg-department" required>
+                  <option value="">Select</option>
+                  <option value="cs">Computer Science</option>
+                  <option value="ee">Electrical Eng.</option>
+                  <option value="me">Mechanical Eng.</option>
+                  <option value="ie">Industrial Eng.</option>
+                  <option value="math">Mathematics</option>
+                  <option value="phys">Physics</option>
+                  <option value="other">Other</option>
+                </select>
+                <svg class="select-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="reg-lab">Laboratory</label>
+              <div class="select-wrapper">
+                <select id="reg-lab" required>
+                  <option value="">Select</option>
+                  <option value="bilsen">BILSEN Lab</option>
+                  <option value="cs_ai">AI Lab</option>
+                  <option value="cs_systems">Systems Lab</option>
+                  <option value="cs_theory">Theory Lab</option>
+                  <option value="ee_signals">Signals Lab</option>
+                  <option value="ee_comm">Comm. Lab</option>
+                  <option value="me_robotics">Robotics Lab</option>
+                  <option value="other">Other</option>
+                </select>
+                <svg class="select-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </div>
+            </div>
+          </div>
+          <!-- Bilkent ID -->
+          <div class="form-group">
+            <label for="reg-bilkent-id">Bilkent ID <span class="optional">(optional)</span></label>
+            <div class="input-wrapper">
+              <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+              <input type="text" id="reg-bilkent-id" placeholder="e.g. 22001234" maxlength="50" autocomplete="off" />
+            </div>
+          </div>
+          <!-- Submit -->
+          <button type="submit" id="register-btn" class="auth-btn">
+            <span class="btn-text">Create Account</span>
+            <svg class="btn-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+            <span class="btn-spinner hidden"></span>
+          </button>
+        </form>
+
+      </div>
+    </div>
+
+    <!-- ===== DASHBOARD (placeholder) ===== -->
+    <div id="dashboard-page" class="dashboard-page hidden">
+      <nav class="dashboard-nav">
+        <div class="nav-left">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/>
+            <path d="M2 12h20"/><path d="M12 2c2.5 3.5 4 7.5 4 10s-1.5 6.5-4 10"/><path d="M12 2c-2.5 3.5-4 7.5-4 10s1.5 6.5 4 10"/>
+          </svg>
+          <span>Bilsen</span>
+        </div>
+        <div class="nav-right">
+          <span id="dash-user-name"></span>
+          <span id="dash-user-role" class="role-badge"></span>
+          <button id="logout-btn" class="logout-btn">Sign Out</button>
+        </div>
+      </nav>
+      <main class="dashboard-main">
+        <h1>Welcome, <span id="dash-greeting"></span> 👋</h1>
+        <p>You are now signed in. Dashboard features coming soon.</p>
+      </main>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
