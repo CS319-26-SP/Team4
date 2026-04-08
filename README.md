@@ -7,6 +7,37 @@ Professional monorepo scaffold for a lab paper management platform with:
 - PostgreSQL 16 (`docker-compose`)
 - Fast Python dependency management with `uv`
 
+## 🚀 Quickstart (Local Development)
+
+The easiest way to run the project is to host the database in Docker and run the Backend and Frontend locally.
+
+**1. Start the Database**
+Make sure Docker Desktop is open, then run from the root folder:
+```bash
+docker compose up postgres -d
+```
+
+**2. Start the Backend**
+Open a terminal and run:
+```bash
+cd backend
+echo "POSTGRES_HOST=localhost" > .env
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload --port 8000
+```
+Backend API will be running at: `http://localhost:8000/docs`
+
+**3. Start the Frontend**
+Open a second terminal and run:
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Frontend will be running at: `http://localhost:5173`
+
+---
+
 ## Repository Structure
 
 ```text
