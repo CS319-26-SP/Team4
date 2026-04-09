@@ -1,0 +1,154 @@
+/* ==========================================================================
+   Auth Page — Card, Forms, Inputs, Buttons
+   ========================================================================== */
+
+.auth-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+
+/* Card */
+.auth-card {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 40px 36px 36px;
+  transition: background .35s var(--ease), border-color .35s var(--ease), box-shadow .35s var(--ease);
+}
+@media (max-width: 480px) { .auth-card { padding: 32px 20px 28px; } }
+
+/* Theme toggle */
+.theme-toggle {
+  position: absolute; top: 16px; right: 16px;
+  width: 36px; height: 36px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-input);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all .2s var(--ease);
+}
+.theme-toggle:hover { background: var(--brand-50); color: var(--brand-600); border-color: var(--brand-400); }
+
+/* Logo */
+.auth-logo {
+  display: flex; align-items: center; justify-content: center;
+  gap: 10px; margin-bottom: 20px; color: var(--brand-600);
+}
+.auth-logo-text { font-size: 1.5rem; font-weight: 700; letter-spacing: -.02em; }
+
+/* Headings */
+.auth-heading { text-align: center; font-size: 1.35rem; font-weight: 700; margin-bottom: 4px; }
+.auth-subheading { text-align: center; font-size: .875rem; color: var(--text-secondary); margin-bottom: 24px; }
+
+/* Tabs */
+.auth-tabs {
+  display: flex; background: var(--gray-100);
+  border-radius: var(--radius-md); padding: 4px; margin-bottom: 24px;
+  transition: background .35s var(--ease);
+}
+[data-theme="dark"] .auth-tabs { background: var(--bg-input); }
+.auth-tab {
+  flex: 1; padding: 8px 0; text-align: center;
+  font-size: .875rem; font-weight: 500;
+  border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-secondary);
+  cursor: pointer; transition: all .2s var(--ease);
+  font-family: inherit;
+}
+.auth-tab.active {
+  background: var(--bg-card); color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(0,0,0,.08);
+}
+[data-theme="dark"] .auth-tab.active { background: var(--gray-800); box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+
+/* Banners */
+.auth-error, .auth-success {
+  padding: 10px 14px; border-radius: var(--radius-sm);
+  font-size: .825rem; margin-bottom: 16px; animation: slideDown .25s var(--ease);
+}
+.auth-error { background: var(--color-error-bg); border: 1px solid var(--color-error-border); color: var(--color-error); }
+.auth-success { background: var(--color-success-bg); border: 1px solid var(--color-success-border); color: var(--color-success); }
+
+/* Form */
+.auth-form { display: flex; flex-direction: column; gap: 16px; }
+.form-group { display: flex; flex-direction: column; gap: 6px; }
+.form-group label { font-size: .8125rem; font-weight: 600; }
+.optional { font-weight: 400; color: var(--text-secondary); }
+.label-row { display: flex; align-items: center; justify-content: space-between; }
+.forgot-link {
+  font-size: .75rem; font-weight: 500;
+  color: var(--brand-500); text-decoration: none;
+}
+.forgot-link:hover { color: var(--brand-600); text-decoration: underline; }
+
+/* Input */
+.input-wrapper { position: relative; display: flex; align-items: center; }
+.input-icon { position: absolute; left: 12px; color: var(--text-placeholder); pointer-events: none; }
+.input-wrapper input {
+  width: 100%; padding: 10px 40px 10px 38px;
+  font-size: .875rem; font-family: inherit;
+  border: 1px solid var(--border-input); border-radius: var(--radius-md);
+  background: var(--bg-input); color: var(--text-primary);
+  outline: none;
+  transition: border .2s var(--ease), box-shadow .2s var(--ease), background .35s var(--ease);
+}
+.input-wrapper input::placeholder { color: var(--text-placeholder); }
+.input-wrapper input:focus { border-color: var(--brand-400); box-shadow: var(--shadow-focus); }
+
+/* Toggle password */
+.toggle-pw {
+  position: absolute; right: 10px; background: none; border: none;
+  color: var(--text-placeholder); cursor: pointer; padding: 4px;
+  display: flex; align-items: center; transition: color .15s var(--ease);
+}
+.toggle-pw:hover { color: var(--brand-500); }
+
+/* Select */
+.select-wrapper { position: relative; }
+.select-wrapper select {
+  width: 100%; padding: 10px 36px 10px 14px;
+  font-size: .875rem; font-family: inherit;
+  border: 1px solid var(--border-input); border-radius: var(--radius-md);
+  background: var(--bg-input); color: var(--text-primary);
+  appearance: none; outline: none; cursor: pointer;
+  transition: border .2s var(--ease), box-shadow .2s var(--ease), background .35s var(--ease);
+}
+.select-wrapper select:focus { border-color: var(--brand-400); box-shadow: var(--shadow-focus); }
+.select-chevron {
+  position: absolute; right: 12px; top: 50%;
+  transform: translateY(-50%); color: var(--text-placeholder); pointer-events: none;
+}
+
+/* Two-column */
+.form-row-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 480px) { .form-row-2col { grid-template-columns: 1fr; } }
+
+/* Button */
+.auth-btn {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; padding: 12px 20px;
+  font-size: .9rem; font-weight: 600; font-family: inherit;
+  color: var(--text-on-brand); background: var(--brand-600);
+  border: none; border-radius: var(--radius-md);
+  cursor: pointer; margin-top: 4px;
+  transition: background .2s var(--ease), transform .1s var(--ease), box-shadow .2s var(--ease);
+}
+.auth-btn:hover { background: var(--brand-500); box-shadow: 0 4px 12px rgba(37,99,235,.25); }
+.auth-btn:active { transform: scale(.985); }
+.auth-btn:disabled { opacity: .65; cursor: not-allowed; }
+.btn-spinner {
+  width: 18px; height: 18px;
+  border: 2.5px solid rgba(255,255,255,.3); border-top-color: #fff;
+  border-radius: 50%; animation: spin .6s linear infinite;
+}

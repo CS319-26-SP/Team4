@@ -1,0 +1,19 @@
+import uuid
+
+from sqlalchemy import Boolean, DateTime, String, func
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base
+
+
+class Venue(Base):
+    __tablename__ = "venues"
+
+    venue_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    deadline: Mapped[str | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_ai_recommended: Mapped[bool] = mapped_column(Boolean, default=False)

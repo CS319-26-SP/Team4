@@ -11,6 +11,8 @@ COPY pyproject.toml ./
 RUN uv sync --frozen --no-dev || uv sync --no-dev
 
 COPY app ./app
+COPY alembic.ini ./
+COPY alembic ./alembic
 
 EXPOSE 8000
 
