@@ -5,6 +5,8 @@ from app.models.session import Session
 from app.models.venue import Venue
 from app.models.paper_type import PaperType
 from app.models.paper import Paper, CoAuthor, PaperReviewerHistory
+from app.models.assignment import Assignment
+from app.models.review import ReviewTemplate, Review
 
 __all__ = [
     "Base",
@@ -19,4 +21,7 @@ __all__ = [
     "Paper",
     "CoAuthor",
     "PaperReviewerHistory",
+    "Assignment",
+    "ReviewTemplate",
+    "Review",
 ]
