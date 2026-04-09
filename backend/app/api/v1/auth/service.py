@@ -17,12 +17,16 @@ async def create_user(
     email: str,
     password: str,
     role: UserRole = UserRole.AUTHOR,
+    full_name: str | None = None,
+    bilkent_id: str | None = None,
 ) -> User:
     """Hash the password and persist a new User row."""
     user = User(
         email=email,
         password_hash=hash_password(password),
         role=role.value,
+        full_name=full_name,
+        bilkent_id=bilkent_id,
     )
     db.add(user)
     await db.commit()

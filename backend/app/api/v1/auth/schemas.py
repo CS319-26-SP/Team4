@@ -14,6 +14,8 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     role: UserRole = UserRole.AUTHOR
+    full_name: str | None = Field(default=None, max_length=255)
+    bilkent_id: str | None = Field(default=None, max_length=50)
 
 
 class LoginRequest(BaseModel):
@@ -40,6 +42,8 @@ class UserResponse(BaseModel):
     email: str
     role: str
     is_active: bool
+    full_name: str | None = None
+    bilkent_id: str | None = None
 
     model_config = {"from_attributes": True}
 

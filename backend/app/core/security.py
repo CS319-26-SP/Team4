@@ -1,11 +1,9 @@
-from datetime import datetime, timedelta, timezone
-
-from jose import JWTError, jwt
-from passlib.context import CryptContext
-
-from app.core.config import settings
+from datetime import UTC, datetime, timedelta
 
 import bcrypt
+from jose import JWTError, jwt
+
+from app.core.config import settings
 
 # ---------------------------------------------------------------------------
 # Password hashing (bcrypt)
@@ -34,7 +32,7 @@ ALGORITHM = "HS256"
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     """Create a signed JWT with an optional custom expiry."""
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + (
+    expire = datetime.now(UTC) + (
         expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
     )
     to_encode.update({"exp": expire})

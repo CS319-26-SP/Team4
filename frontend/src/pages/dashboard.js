@@ -11,10 +11,11 @@ import { clearToken } from "../services/auth.js";
 export async function showDashboard(onLogout) {
   try {
     const user = await apiRequest("/auth/me");
+    const displayName = user.full_name || user.email;
 
-    document.getElementById("dash-user-name").textContent = user.full_name;
+    document.getElementById("dash-user-name").textContent = displayName;
     document.getElementById("dash-user-role").textContent  = user.role.replace("_", " ");
-    document.getElementById("dash-greeting").textContent   = user.full_name.split(" ")[0];
+    document.getElementById("dash-greeting").textContent   = displayName.split(" ")[0];
 
     document.getElementById("auth-page").classList.add("hidden");
     document.getElementById("dashboard-page").classList.remove("hidden");

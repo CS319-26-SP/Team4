@@ -73,11 +73,12 @@ fetch("/api/v1/auth/me", {
 
 | Role Value          | Description                                    |
 | ------------------- | ---------------------------------------------- |
-| `"researcher"`      | Can submit papers (author) AND review papers   |
-| `"lab_coordinator"` | Assigns reviewers, monitors, approves/rejects  |
-| `"admin"`           | Manages user roles, configures system settings |
+| `"author"`          | Can submit and manage papers                   |
+| `"reviewer"`        | Reviews assigned papers                        |
+| `"lab_director"`    | Assigns reviewers, monitors, approves/rejects  |
+| `"system_admin"`    | Manages user roles, configures system settings |
 
-Default role on registration is `"researcher"`.
+Default role on registration is `"author"`.
 
 ---
 
@@ -95,7 +96,7 @@ Create a new user account.
   "password": "mypassword123",
   "full_name": "Ege Doe",
   "bilkent_id": "22001234",
-  "role": "researcher"
+  "role": "author"
 }
 ```
 
@@ -103,9 +104,9 @@ Create a new user account.
 | ------------- | ------ | -------- | ---------------------------------------- |
 | `email`       | string | ✅       | Must be valid email format               |
 | `password`    | string | ✅       | Min 8 chars, max 128 chars               |
-| `full_name`   | string | ✅       | Min 1 char, max 255 chars                |
+| `full_name`   | string | ❌       | Optional, max 255 chars                  |
 | `bilkent_id`  | string | ❌       | Optional, max 50 chars                   |
-| `role`        | string | ❌       | Default: `"researcher"`. Options: `"researcher"`, `"lab_coordinator"`, `"admin"` |
+| `role`        | string | ❌       | Default: `"author"`. Options: `"author"`, `"reviewer"`, `"lab_director"`, `"system_admin"` |
 
 **Success response:** `201 Created`
 
@@ -171,11 +172,11 @@ Get the currently logged-in user's profile.
 
 ```json
 {
-  "id": 1,
+  "user_id": "550e8400-e29b-41d4-a716-446655440000",
   "email": "ege@bilkent.edu.tr",
   "full_name": "Ege Doe",
   "bilkent_id": "22001234",
-  "role": "researcher",
+  "role": "author",
   "is_active": true
 }
 ```
@@ -233,7 +234,7 @@ For the frontend developer to build auth pages:
   - On error → show error message
 
 - [ ] **Register Page** (`/register`)
-  - Email, password, full name, bilkent ID (optional), role selector
+  - Email, password, full name (optional), bilkent ID (optional), role selector
   - Call `POST /api/v1/auth/register`
   - On success → save token → redirect to dashboard
   - On error → show error message (email taken, validation errors)
