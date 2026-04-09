@@ -1,3 +1,5 @@
+import uuid
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
@@ -28,11 +30,16 @@ async def get_current_user(
     if payload is None:
         raise credentials_exception
 
-    user_id: int | None = payload.get("sub")
-    if user_id is None:
+    user_id_str: str | None = payload.get("sub")
+    if user_id_str is None:
         raise credentials_exception
 
-    result = await db.execute(select(User).where(User.id == int(user_id)))
+    try:
+        uid = uuid.UUID(user_id_str)
+    except ValueError:
+        raise credentials_exception
+
+    result = await db.execute(select(User).where(User.user_id == uid))
     user = result.scalar_one_or_none()
 
     if user is None or not user.is_active:

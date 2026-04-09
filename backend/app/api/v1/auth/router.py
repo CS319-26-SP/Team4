@@ -30,8 +30,6 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db_sess
         db,
         email=body.email,
         password=body.password,
-        full_name=body.full_name,
-        bilkent_id=body.bilkent_id,
         role=body.role,
     )
     token = service.create_token_for_user(user)
@@ -64,8 +62,5 @@ async def get_me(current_user: User = Depends(get_current_user)):
 
 @router.post("/logout", response_model=MessageResponse)
 async def logout(current_user: User = Depends(get_current_user)):
-    """Placeholder logout (JWT is stateless — client discards token).
-
-    In a future iteration this could blacklist the token in Redis.
-    """
+    """Placeholder logout (JWT is stateless -- client discards token)."""
     return MessageResponse(detail="Successfully logged out")

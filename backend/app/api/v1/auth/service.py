@@ -16,17 +16,13 @@ async def create_user(
     *,
     email: str,
     password: str,
-    full_name: str,
-    bilkent_id: str | None = None,
-    role: UserRole = UserRole.RESEARCHER,
+    role: UserRole = UserRole.AUTHOR,
 ) -> User:
     """Hash the password and persist a new User row."""
     user = User(
         email=email,
-        hashed_password=hash_password(password),
-        full_name=full_name,
-        bilkent_id=bilkent_id,
-        role=role,
+        password_hash=hash_password(password),
+        role=role.value,
     )
     db.add(user)
     await db.commit()
@@ -39,11 +35,11 @@ async def authenticate_user(db: AsyncSession, email: str, password: str) -> User
     user = await get_user_by_email(db, email)
     if user is None:
         return None
-    if not verify_password(password, user.hashed_password):
+    if not verify_password(password, user.password_hash):
         return None
     return user
 
 
 def create_token_for_user(user: User) -> str:
     """Build a JWT whose 'sub' claim carries the user id."""
-    return create_access_token(data={"sub": str(user.id), "role": user.role.value})
+    return create_access_token(data={"sub": str(user.user_id), "role": user.role})

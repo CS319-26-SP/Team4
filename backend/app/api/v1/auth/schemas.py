@@ -1,3 +1,5 @@
+import uuid
+
 from pydantic import BaseModel, EmailStr, Field
 
 from app.models.user import UserRole
@@ -11,9 +13,7 @@ class RegisterRequest(BaseModel):
 
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
-    full_name: str = Field(min_length=1, max_length=255)
-    bilkent_id: str | None = Field(default=None, max_length=50)
-    role: UserRole = UserRole.RESEARCHER
+    role: UserRole = UserRole.AUTHOR
 
 
 class LoginRequest(BaseModel):
@@ -36,11 +36,9 @@ class TokenResponse(BaseModel):
 class UserResponse(BaseModel):
     """Public user representation (no password)."""
 
-    id: int
+    user_id: uuid.UUID
     email: str
-    full_name: str
-    bilkent_id: str | None
-    role: UserRole
+    role: str
     is_active: bool
 
     model_config = {"from_attributes": True}
