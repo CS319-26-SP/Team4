@@ -8,11 +8,122 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    
+    <!-- Animations -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
   </head>
   <body>
 
+    <!-- ===== WELCOME PAGE ===== -->
+    <div id="welcome-page" class="welcome-page">
+      <div class="bg-orb"></div>
+      <div class="bg-noise"></div>
+      
+      <div class="welcome-content">
+        <header class="welcome-header gsap-fade">
+          <div class="welcome-logo">
+            <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/>
+              <path d="M2 12h20"/><path d="M12 2c2.5 3.5 4 7.5 4 10s-1.5 6.5-4 10"/><path d="M12 2c-2.5 3.5-4 7.5-4 10s1.5 6.5 4 10"/>
+            </svg>
+            <span>Bilsen</span>
+          </div>
+          <div class="welcome-nav-links">
+            <a href="#features" class="nav-link">Features</a>
+            <a href="#contact" class="nav-link">Contact</a>
+            <button id="btn-goto-login" class="ghost-btn">Log in</button>
+          </div>
+        </header>
+
+        <main class="welcome-main">
+          <div class="hero-section gsap-fade">
+            <div class="eyebrow">ACADEMIC REVIEW INFRASTRUCTURE</div>
+            <h1 class="hero-title">Review <br/>Automation <br/>Platform<span class="accent">.</span></h1>
+            <p class="hero-subtitle">
+              A comprehensive system designed to streamline paper submissions, evaluate peer reviews, and unify laboratory coordination.
+            </p>
+            <ul class="hero-features">
+              <li><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Manage submissions cleanly</li>
+              <li><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Assign and track peer reviews</li>
+              <li><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Coordinate lab workflows seamlessly</li>
+            </ul>
+          </div>
+
+          <div class="request-form-section gsap-fade">
+            <div class="form-glow-blur"></div>
+            <div class="form-glass-card">
+              <h3>Lab Addition Request</h3>
+              <p>Want to use BILSEN in your institution? Request a lab instance below.</p>
+              
+              <div id="welcome-form-alert" class="hidden"></div>
+              
+              <form id="lab-request-form" novalidate>
+                <div class="form-group">
+                  <label>University / Institution</label>
+                  <input type="text" id="req-uni" placeholder="e.g. Stanford University" required />
+                </div>
+                <div class="form-group">
+                  <label>Lab Name</label>
+                  <input type="text" id="req-lab" placeholder="e.g. Quantum Computing Lab" required />
+                </div>
+                <div class="form-group">
+                  <label>Official Email</label>
+                  <input type="email" id="req-email" placeholder="contact@lab.edu" required />
+                </div>
+                <button type="submit" class="solid-btn">
+                  <span>Submit Request</span>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                </button>
+              </form>
+            </div>
+          </div>
+        </main>
+
+        <!-- ===== NEW SCROLL SECTIONS ===== -->
+        <section id="features" class="feature-section">
+          <h2 class="section-title scroll-fade">Complete Workflow Control</h2>
+          <div class="feature-grid">
+            <div class="feature-card scroll-fade">
+              <div class="f-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              </div>
+              <h3>Submission Management</h3>
+              <p>Automate the intake of academic papers with clean metadata parsing, version control, and plagiarism checks.</p>
+            </div>
+            <div class="feature-card scroll-fade">
+              <div class="f-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></svg>
+              </div>
+              <h3>Peer Review Tracking</h3>
+              <p>Assign reviewers intelligently, track deadlines with automated alerts, and enforce double-blind standards effortlessly.</p>
+            </div>
+            <div class="feature-card scroll-fade">
+              <div class="f-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect width="4" height="7" x="7" y="10" rx="1"/><rect width="4" height="12" x="15" y="5" rx="1"/></svg>
+              </div>
+              <h3>Institutional Analytics</h3>
+              <p>Gain comprehensive insights into lab performance, publication output rates, and reviewer engagement metrics over time.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="contact" class="contact-section scroll-fade">
+          <div class="contact-card">
+            <h2>Ready to deploy BILSEN?</h2>
+            <p>Contact our support team to learn more about enterprise deployment, API integrations, and dedicated lab instances.</p>
+            <a href="mailto:support@bilkent.edu.tr" class="solid-btn inline-btn">Contact Sales</a>
+          </div>
+        </section>
+
+        <footer class="welcome-footer">
+          <p>&copy; 2026 Bilsen Academic Review. Developed for Bilkent University.</p>
+        </footer>
+      </div>
+    </div>
+
     <!-- ===== AUTH PAGE ===== -->
-    <div id="auth-page" class="auth-page">
+    <div id="auth-page" class="auth-page hidden">
       <div class="auth-card">
 
         <!-- Theme toggle -->
