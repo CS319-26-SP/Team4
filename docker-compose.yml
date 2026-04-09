@@ -29,6 +29,8 @@ services:
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
+    volumes:
+      - ./backend:/app
     ports:
       - "8000:8000"
     depends_on:

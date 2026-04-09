@@ -35,15 +35,7 @@ def upgrade() -> None:
         sa.Column("user_id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("email", sa.String(255), nullable=False),
         sa.Column("password_hash", sa.String(255), nullable=False),
-        sa.Column(
-            "role",
-            sa.String(20),
-            sa.CheckConstraint(
-                "role IN ('author', 'reviewer', 'lab_director', 'system_admin')",
-                name="ck_users_role",
-            ),
-            nullable=False,
-        ),
+        sa.Column("role", sa.String(20), nullable=False),
         sa.Column("is_active", sa.Boolean(), server_default=sa.text("true"), nullable=False),
         sa.Column("last_active", sa.DateTime(timezone=True), nullable=True),
         # Reviewer-only
@@ -56,7 +48,12 @@ def upgrade() -> None:
         sa.Column("ai_service_enabled", sa.Boolean(), nullable=True),
         # Timestamps
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        # Constraints
         sa.UniqueConstraint("email", name="uq_users_email"),
+        sa.CheckConstraint(
+            "role IN ('author', 'reviewer', 'lab_director', 'system_admin')",
+            name="ck_users_role",
+        ),
     )
     op.create_index("idx_users_email", "users", ["email"])
     op.create_index("idx_users_role", "users", ["role"])
