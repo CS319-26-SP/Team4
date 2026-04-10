@@ -36,6 +36,10 @@ export async function showDashboard(onLogout) {
       clearToken();
       document.getElementById("auth-page").classList.remove("hidden");
       document.getElementById("dashboard-page").classList.add("hidden");
+      if (window.gsap) {
+        gsap.from(".auth-logo", { y: -20, opacity: 0, duration: 0.6, ease: "power3.out" });
+        gsap.from(".auth-card",  { y: 40,  opacity: 0, duration: 0.8, ease: "power3.out", delay: 0.05 });
+      }
       if (onLogout) onLogout();
     });
   }

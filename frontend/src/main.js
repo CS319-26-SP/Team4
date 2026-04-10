@@ -44,6 +44,10 @@ if (isAuthenticated()) {
   initWelcomePage(() => {
     // Callback when user clicks "Login to System" on welcome page
     if (authPage) authPage.classList.remove("hidden");
+    if (window.gsap) {
+      gsap.from(".auth-logo", { y: -20, opacity: 0, duration: 0.6, ease: "power3.out" });
+      gsap.from(".auth-card",  { y: 40,  opacity: 0, duration: 0.8, ease: "power3.out", delay: 0.05 });
+    }
   });
 }
 
