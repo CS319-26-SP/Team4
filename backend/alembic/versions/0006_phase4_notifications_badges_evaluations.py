@@ -12,8 +12,8 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0005_phase4"
-down_revision: Union[str, None] = "0004_phase3"
+revision: str = "0006_phase4"
+down_revision: Union[str, None] = "0005_profile_fields"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
