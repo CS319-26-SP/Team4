@@ -1,4 +1,7 @@
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_INSECURE_KEY = "CHANGE-ME-IN-PRODUCTION"
 
 
 class Settings(BaseSettings):
@@ -11,10 +14,18 @@ class Settings(BaseSettings):
     postgres_port: int = 5432
 
     # Auth / JWT
-    secret_key: str = "CHANGE-ME-IN-PRODUCTION"
+    secret_key: str = _INSECURE_KEY
     access_token_expire_minutes: int = 60 * 24  # 24 hours
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    @model_validator(mode="after")
+    def _validate_secret_key(self) -> "Settings":
+        if self.app_env != "development" and self.secret_key == _INSECURE_KEY:
+            raise ValueError(
+                "SECRET_KEY must be set to a secure value when APP_ENV is not 'development'."
+            )
+        return self
 
     @property
     def database_url(self) -> str:

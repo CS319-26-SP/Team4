@@ -20,6 +20,11 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     # ------------------------------------------------------------------ #
+    # Ensure pgcrypto extension is available for gen_random_uuid()
+    # ------------------------------------------------------------------ #
+    op.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+
+    # ------------------------------------------------------------------ #
     # Drop old users table (early dev, no production data)
     # ------------------------------------------------------------------ #
     op.drop_index("ix_users_id", table_name="users")

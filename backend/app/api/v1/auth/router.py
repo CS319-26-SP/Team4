@@ -31,6 +31,8 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db_sess
         email=body.email,
         password=body.password,
         role=body.role,
+        full_name=body.full_name,
+        bilkent_id=body.bilkent_id,
     )
     token = service.create_token_for_user(user)
     return TokenResponse(access_token=token)

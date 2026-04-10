@@ -6,12 +6,14 @@
 import "./styles/base.css";
 import "./styles/auth.css";
 import "./styles/dashboard.css";
+import "./styles/welcome.css";
 
 // Components
 import { initTheme }           from "./components/theme.js";
 import { initPasswordToggles } from "./components/password-toggle.js";
 import { hideMessages }        from "./components/banner.js";
 import { initLabSelector }     from "./components/lab-selector.js";
+import { initWelcomePage }     from "./components/welcome.js";
 
 // Pages
 import { initLoginForm }    from "./pages/login.js";
@@ -30,8 +32,23 @@ initLoginForm(goToDashboard);
 initRegisterForm(goToDashboard);
 
 // Auto-login if token exists
+const authPage    = document.getElementById("auth-page");
+const welcomePage = document.getElementById("welcome-page");
+
 if (isAuthenticated()) {
+  if (welcomePage) welcomePage.classList.add("hidden");
   goToDashboard();
+} else {
+  // Show welcome page, hide auth page
+  if (authPage) authPage.classList.add("hidden");
+  initWelcomePage(() => {
+    // Callback when user clicks "Login to System" on welcome page
+    if (authPage) authPage.classList.remove("hidden");
+    if (window.gsap) {
+      gsap.from(".auth-logo", { y: -20, opacity: 0, duration: 0.6, ease: "power3.out" });
+      gsap.from(".auth-card",  { y: 40,  opacity: 0, duration: 0.8, ease: "power3.out", delay: 0.05 });
+    }
+  });
 }
 
 // ── Tab switching ──────────────────────────────────────────────────────────
