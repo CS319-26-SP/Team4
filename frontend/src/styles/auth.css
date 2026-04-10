@@ -1,28 +1,69 @@
 /* ==========================================================================
-   Auth Page — Card, Forms, Inputs, Buttons
+   Auth Page — Dark Atmospheric Design (matches welcome page aesthetic)
    ========================================================================== */
 
+/* ------------------------------------------------------------------
+   Page wrapper — always dark, independent of system theme
+   ------------------------------------------------------------------ */
 .auth-page {
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
   padding: 24px;
+  position: relative;
+  overflow: hidden;
+  background-color: #050510;
+  background-image:
+    radial-gradient(circle at 15% 50%, rgba(167, 139, 250, 0.05) 0%, transparent 40%),
+    radial-gradient(circle at 85% 90%, rgba(167, 139, 250, 0.03) 0%, transparent 60%);
 }
 
-/* Card */
+/* Atmospheric blur orb — mirrors .bg-orb from welcome */
+.auth-page::before {
+  content: "";
+  position: fixed;
+  top: -10%;
+  right: -5%;
+  width: 50vw;
+  height: 50vw;
+  background: #a78bfa;
+  filter: blur(140px);
+  opacity: 0.12;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Noise texture overlay — mirrors .bg-noise from welcome */
+.auth-page::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background-image: url('data:image/svg+xml;utf8,%3Csvg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"%3E%3Cfilter id="noiseFilter"%3E%3CfeTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch"/%3E%3C/filter%3E%3Crect width="100%25" height="100%25" filter="url(%23noiseFilter)" opacity="0.04"/%3E%3C/svg%3E');
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.6;
+}
+
+/* ------------------------------------------------------------------
+   Card — glassmorphism, matches .form-glass-card from welcome
+   ------------------------------------------------------------------ */
 .auth-card {
   position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 480px;
   max-height: calc(100vh - 48px);
   overflow-y: auto;
-  background: var(--bg-card);
-  border: 1px solid var(--border-card);
+  background: rgba(20, 20, 25, 0.6);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
   padding: 40px 36px 36px;
-  transition: background .35s var(--ease), border-color .35s var(--ease), box-shadow .35s var(--ease);
+  color: #f3f4f6;
 }
 
 @media (max-width: 480px) {
@@ -55,7 +96,9 @@
   border-color: var(--brand-400);
 }
 
-/* Logo */
+/* ------------------------------------------------------------------
+   Logo
+   ------------------------------------------------------------------ */
 .auth-logo {
   display: flex;
   align-items: center;
@@ -86,7 +129,9 @@
   margin-bottom: 24px;
 }
 
-/* Tabs */
+/* ------------------------------------------------------------------
+   Tabs
+   ------------------------------------------------------------------ */
 .auth-tabs {
   display: flex;
   background: var(--gray-100);
@@ -213,7 +258,13 @@
   background: var(--bg-input);
   color: var(--text-primary);
   outline: none;
-  transition: border .2s var(--ease), box-shadow .2s var(--ease), background .35s var(--ease);
+  transition: border 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+.input-wrapper input::placeholder { color: #4b5563; }
+.input-wrapper input:focus {
+  border-color: #a78bfa;
+  background: rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.15);
 }
 
 .input-wrapper input::placeholder {
@@ -290,7 +341,9 @@
   }
 }
 
-/* Button */
+/* ------------------------------------------------------------------
+   Submit button — off-white solid style (matches .solid-btn on welcome)
+   ------------------------------------------------------------------ */
 .auth-btn {
   display: flex;
   align-items: center;
