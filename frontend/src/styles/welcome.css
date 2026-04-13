@@ -32,10 +32,12 @@
   width: 50vw;
   height: 50vw;
   background: var(--welcome-accent);
-  filter: blur(140px);
+  filter: blur(80px);
   opacity: 0.12;
   border-radius: 50%;
   pointer-events: none;
+  will-change: transform;
+  transform: translateZ(0);
   z-index: -1;
 }
 
@@ -117,11 +119,14 @@
 /* Main Content Area */
 .welcome-main {
   display: grid;
-  grid-template-columns: 1.1fr 0.9fr; 
-  align-items: center;
+  grid-template-columns: 1.1fr 0.9fr;
+  align-items: start;
   gap: 6rem;
-  padding: 4rem 0 8rem 0; /* Add bottom padding for hero fold */
+  padding: 3rem 0 8rem 0;
 }
+
+/* Keep hero pinned near the top even when the form grows tall */
+.welcome-main .hero-section { padding-top: 1rem; }
 
 /* Left Side (Hero) */
 .hero-section {
@@ -213,7 +218,7 @@
   width: 100%;
   height: 100%;
   background: var(--welcome-accent);
-  filter: blur(120px);
+  filter: blur(70px);
   opacity: 0.15;
   z-index: -1;
   border-radius: 50%;
@@ -221,11 +226,11 @@
 
 .form-glass-card {
   background: var(--welcome-card-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px; /* Slightly sharper */
-  padding: 3rem 2.5rem; /* Increased padding */
+  border-radius: 12px;
+  padding: 2.25rem 2.25rem;
   box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5);
 }
 
@@ -239,12 +244,12 @@
 .form-glass-card p {
   color: #9ca3af;
   font-size: 0.9rem;
-  margin: 0 0 2.5rem 0; /* More spacing */
+  margin: 0 0 1.75rem 0;
   line-height: 1.5;
 }
 
 .form-group {
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.1rem;
 }
 
 .form-group label {
@@ -271,11 +276,86 @@
   color: #4b5563; /* Reduced brightness */
 }
 
-.form-group input:focus {
+.form-group input:focus,
+.form-group select:focus,
+.form-group textarea:focus {
   outline: none;
   border-color: var(--welcome-accent);
   background: rgba(0, 0, 0, 0.5);
   box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.15); /* Soft accent glow */
+}
+
+/* Selects & textareas share the input styling */
+.form-group select,
+.form-group textarea {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #fff;
+  padding: 0.85rem 1rem;
+  border-radius: 6px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  transition: all 0.2s ease;
+  box-sizing: border-box;
+}
+.form-group select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 1rem center;
+  padding-right: 2.5rem;
+  cursor: pointer;
+}
+.form-group textarea {
+  resize: vertical;
+  min-height: 80px;
+  line-height: 1.5;
+}
+.form-group .optional {
+  color: #6b7280;
+  font-weight: 400;
+  font-size: 0.72rem;
+  margin-left: 4px;
+}
+
+/* Two-column rows inside the glass card */
+.form-glass-card .form-row-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+.form-glass-card .form-row-2col > .form-group { margin-bottom: 1.1rem; }
+@media (max-width: 600px) {
+  .form-glass-card .form-row-2col { grid-template-columns: 1fr; gap: 0; }
+}
+
+/* Section labels inside the lab request form */
+.form-section-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #a78bfa;
+  margin: 0 0 1rem 0;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.form-section-label + .form-group,
+.form-section-label + .form-row-2col { margin-top: 0; }
+.form-glass-card form > .form-section-label:not(:first-child) { margin-top: 0.75rem; }
+
+/* Two-CTA nav buttons */
+.welcome-nav-links .ghost-btn.primary-ghost {
+  background: rgba(167, 139, 250, 0.12);
+  border-color: rgba(167, 139, 250, 0.4);
+  color: #d6cdfb;
+}
+.welcome-nav-links .ghost-btn.primary-ghost:hover {
+  background: rgba(167, 139, 250, 0.2);
+  border-color: rgba(167, 139, 250, 0.6);
+  color: #fff;
 }
 
 .solid-btn {
