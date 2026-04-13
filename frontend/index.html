@@ -328,42 +328,12 @@
             </button>
           </div>
         </div>
-        <!-- Login As + Laboratory (side by side) -->
-        <div class="form-row-2col">
-          <div class="form-group">
-            <label for="login-role">Login As</label>
-            <div class="select-wrapper">
-              <select id="login-role">
-                <option value="researcher">Author / Reviewer</option>
-                <option value="lab_coordinator">Lab Coordinator</option>
-                <option value="admin">Admin</option>
-              </select>
-              <svg class="select-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </div>
-          </div>
-          <div class="form-group">
-            <label for="login-lab">Laboratory</label>
-            <div class="select-wrapper">
-              <select id="login-lab" required>
-                <option value="">Select lab</option>
-                <option value="bilsen">BILSEN Lab</option>
-                <option value="cs_ai">AI Lab</option>
-                <option value="cs_systems">Systems Lab</option>
-                <option value="cs_theory">Theory Lab</option>
-                <option value="ee_signals">Signals Lab</option>
-                <option value="ee_comm">Comm. Lab</option>
-                <option value="me_robotics">Robotics Lab</option>
-                <option value="other">Other</option>
-              </select>
-              <svg class="select-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </div>
-          </div>
+        <!-- Remember me -->
+        <div class="form-group form-options">
+          <label class="remember-me">
+            <input type="checkbox" id="login-remember" />
+            <span>Remember me</span>
+          </label>
         </div>
         <!-- Submit -->
         <button type="submit" id="login-btn" class="auth-btn">
@@ -374,6 +344,19 @@
             <polyline points="12 5 19 12 12 19" />
           </svg>
           <span class="btn-spinner hidden"></span>
+        </button>
+
+        <!-- SSO divider -->
+        <div class="auth-divider"><span>or</span></div>
+
+        <!-- SSO button -->
+        <button type="button" id="login-sso-btn" class="auth-btn sso-btn">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            <path d="m9 12 2 2 4-4" />
+          </svg>
+          <span>Sign in with SSO</span>
         </button>
       </form>
 
@@ -466,48 +449,6 @@
         <!-- Researcher-only fields -->
         <div class="reg-researcher-fields reg-panel">
         <h4 class="reg-panel-title">Academic Info</h4>
-        <!-- Department + Laboratory (side by side) -->
-        <div class="form-row-2col">
-          <div class="form-group">
-            <label for="reg-department">Department</label>
-            <div class="select-wrapper">
-              <select id="reg-department" required>
-                <option value="">Select</option>
-                <option value="cs">Computer Science</option>
-                <option value="ee">Electrical Eng.</option>
-                <option value="me">Mechanical Eng.</option>
-                <option value="ie">Industrial Eng.</option>
-                <option value="math">Mathematics</option>
-                <option value="phys">Physics</option>
-                <option value="other">Other</option>
-              </select>
-              <svg class="select-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </div>
-          </div>
-          <div class="form-group">
-            <label for="reg-lab">Laboratory</label>
-            <div class="select-wrapper">
-              <select id="reg-lab" required>
-                <option value="">Select</option>
-                <option value="bilsen">BILSEN Lab</option>
-                <option value="cs_ai">AI Lab</option>
-                <option value="cs_systems">Systems Lab</option>
-                <option value="cs_theory">Theory Lab</option>
-                <option value="ee_signals">Signals Lab</option>
-                <option value="ee_comm">Comm. Lab</option>
-                <option value="me_robotics">Robotics Lab</option>
-                <option value="other">Other</option>
-              </select>
-              <svg class="select-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </div>
-          </div>
-        </div>
         <!-- Bilkent ID -->
         <div class="form-group">
           <label for="reg-bilkent-id">Bilkent ID <span class="optional">(optional)</span></label>
@@ -520,6 +461,7 @@
             <input type="text" id="reg-bilkent-id" placeholder="e.g. 22001234" maxlength="50" autocomplete="off" />
           </div>
         </div>
+        <p class="coord-note">Department and laboratory assignment happens inside the app after your account is created.</p>
         </div><!-- /reg-researcher-fields -->
 
         <!-- Coordinator-only fields -->

@@ -252,7 +252,7 @@
   margin-bottom: 1.1rem;
 }
 
-.form-group label {
+.form-glass-card .form-group label {
   display: block;
   font-size: 0.8rem;
   font-weight: 500;
@@ -260,7 +260,7 @@
   margin-bottom: 0.4rem;
 }
 
-.form-group input {
+.form-glass-card .form-group input {
   width: 100%;
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -272,22 +272,21 @@
   box-sizing: border-box;
 }
 
-.form-group input::placeholder {
-  color: #4b5563; /* Reduced brightness */
+.form-glass-card .form-group input::placeholder {
+  color: #4b5563;
 }
 
-.form-group input:focus,
-.form-group select:focus,
-.form-group textarea:focus {
+.form-glass-card .form-group input:focus,
+.form-glass-card .form-group select:focus,
+.form-glass-card .form-group textarea:focus {
   outline: none;
   border-color: var(--welcome-accent);
   background: rgba(0, 0, 0, 0.5);
-  box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.15); /* Soft accent glow */
+  box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.15);
 }
 
-/* Selects & textareas share the input styling */
-.form-group select,
-.form-group textarea {
+.form-glass-card .form-group select,
+.form-glass-card .form-group textarea {
   width: 100%;
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -299,7 +298,7 @@
   transition: all 0.2s ease;
   box-sizing: border-box;
 }
-.form-group select {
+.form-glass-card .form-group select {
   appearance: none;
   -webkit-appearance: none;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
@@ -308,12 +307,12 @@
   padding-right: 2.5rem;
   cursor: pointer;
 }
-.form-group textarea {
+.form-glass-card .form-group textarea {
   resize: vertical;
   min-height: 80px;
   line-height: 1.5;
 }
-.form-group .optional {
+.form-glass-card .form-group .optional {
   color: #6b7280;
   font-weight: 400;
   font-size: 0.72rem;

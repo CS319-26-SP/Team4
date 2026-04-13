@@ -18,19 +18,14 @@ export function initLoginForm(onLoginSuccess) {
 
     const email    = document.getElementById("login-email").value.trim();
     const password = document.getElementById("login-password").value;
-    const lab      = document.getElementById("login-lab").value;
-    // Coordinator mode locks the role; reviewer mode reads the dropdown.
+    const remember = document.getElementById("login-remember")?.checked || false;
+    // The auth mode set by the welcome CTA decides which dashboard opens.
+    // Final role will come from the backend (/auth/me) once it returns it.
     const authMode = document.getElementById("auth-page")?.dataset.authMode || "reviewer";
-    const uiRole   = authMode === "coordinator"
-      ? "lab_coordinator"
-      : (document.getElementById("login-role")?.value || "researcher");
+    const uiRole   = authMode === "coordinator" ? "lab_coordinator" : "researcher";
 
     if (!email || !password) {
       showError("Please fill in all fields");
-      return;
-    }
-    if (!lab) {
-      showError("Please select a laboratory");
       return;
     }
 
@@ -44,8 +39,8 @@ export function initLoginForm(onLoginSuccess) {
       });
 
       saveToken(data.access_token);
-      localStorage.setItem("selected_lab", lab);
       localStorage.setItem("ui_role", uiRole);
+      localStorage.setItem("remember_me", remember ? "1" : "0");
       showSuccess("Login successful! Redirecting…");
 
       setTimeout(() => onLoginSuccess(), 600);

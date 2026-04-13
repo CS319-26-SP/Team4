@@ -63,18 +63,7 @@ export function initRegisterForm(onRegisterSuccess) {
     }
 
     // ─── Reviewer / Author branch (existing backend) ────────────────────
-    const department = document.getElementById("reg-department").value;
-    const lab        = document.getElementById("reg-lab").value;
     const bilkent_id = document.getElementById("reg-bilkent-id").value.trim() || null;
-
-    if (!department) {
-      showError("Please select a department");
-      return;
-    }
-    if (!lab) {
-      showError("Please select a laboratory");
-      return;
-    }
 
     setLoading(btn, true);
     try {
@@ -84,7 +73,6 @@ export function initRegisterForm(onRegisterSuccess) {
       });
 
       saveToken(data.access_token);
-      localStorage.setItem("selected_lab", lab);
       localStorage.setItem("ui_role", "researcher");
       showSuccess("Account created! Redirecting…");
 

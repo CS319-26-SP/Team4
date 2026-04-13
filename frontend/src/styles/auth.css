@@ -422,15 +422,6 @@
 .auth-page[data-auth-mode="coordinator"] .reg-researcher-fields { display: none; }
 .auth-page[data-auth-mode="coordinator"] .reg-coordinator-fields { display: block; }
 
-/* Hide the "Login As" select entirely in coordinator mode — role is locked */
-.auth-page[data-auth-mode="coordinator"] #login-role { pointer-events: none; }
-.auth-page[data-auth-mode="coordinator"] #login-form .form-row-2col > .form-group:first-child {
-  display: none;
-}
-.auth-page[data-auth-mode="coordinator"] #login-form .form-row-2col {
-  grid-template-columns: 1fr;
-}
-
 .coord-note {
   margin-top: 6px;
   padding: 10px 12px;
@@ -503,3 +494,62 @@
     flex-direction: column;
   }
 }
+
+/* --------------------------------------------------------------------
+   Login form extras — remember me, divider, SSO button
+   -------------------------------------------------------------------- */
+.form-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: -4px;
+}
+.remember-me {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.75);
+  cursor: pointer;
+  user-select: none;
+}
+.remember-me input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: #a78bfa;
+  cursor: pointer;
+  margin: 0;
+}
+.remember-me span { line-height: 1; }
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  text-align: center;
+  margin: 20px 0 4px;
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.auth-divider span { padding: 0 14px; }
+
+.sso-btn {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: none;
+}
+.sso-btn:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #fff;
+}
+.sso-btn svg { color: #a78bfa; }
