@@ -19,6 +19,7 @@ export function initLoginForm(onLoginSuccess) {
     const email    = document.getElementById("login-email").value.trim();
     const password = document.getElementById("login-password").value;
     const lab      = document.getElementById("login-lab").value;
+    const uiRole   = document.getElementById("login-role")?.value || "researcher";
 
     if (!email || !password) {
       showError("Please fill in all fields");
@@ -40,6 +41,7 @@ export function initLoginForm(onLoginSuccess) {
 
       saveToken(data.access_token);
       localStorage.setItem("selected_lab", lab);
+      localStorage.setItem("ui_role", uiRole);
       showSuccess("Login successful! Redirecting…");
 
       setTimeout(() => onLoginSuccess(), 600);

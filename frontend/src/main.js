@@ -6,6 +6,7 @@
 import "./styles/base.css";
 import "./styles/auth.css";
 import "./styles/dashboard.css";
+import "./styles/lab-director.css";
 import "./styles/welcome.css";
 
 // Components
@@ -16,9 +17,10 @@ import { initLabSelector }     from "./components/lab-selector.js";
 import { initWelcomePage }     from "./components/welcome.js";
 
 // Pages
-import { initLoginForm }    from "./pages/login.js";
-import { initRegisterForm } from "./pages/register.js";
-import { showDashboard }    from "./pages/dashboard.js";
+import { initLoginForm }           from "./pages/login.js";
+import { initRegisterForm }        from "./pages/register.js";
+import { showDashboard }           from "./pages/dashboard.js";
+import { showLabDirectorDashboard } from "./pages/lab-director-dashboard.js";
 
 // Services
 import { isAuthenticated } from "./services/auth.js";
@@ -86,12 +88,22 @@ function goToDashboard() {
   document.getElementById("welcome-page")?.classList.add("hidden");
   document.getElementById("auth-page")?.classList.add("hidden");
 
-  showDashboard(() => {
+  const onLogout = () => {
     // On logout callback — reset forms and show auth page
     document.getElementById("login-form")?.reset();
     document.getElementById("register-form")?.reset();
     const logo = document.querySelector(".auth-logo-text");
     if (logo) logo.textContent = "Bilsen";
     switchTab("login");
-  });
+  };
+
+  // Pick dashboard based on the "Login As" selection on the login form.
+  // Once the backend exposes a canonical role per user, we can switch this
+  // to read from /auth/me instead.
+  const uiRole = localStorage.getItem("ui_role");
+  if (uiRole === "lab_coordinator") {
+    showLabDirectorDashboard(onLogout);
+  } else {
+    showDashboard(onLogout);
+  }
 }
