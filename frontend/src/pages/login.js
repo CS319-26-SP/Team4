@@ -19,7 +19,11 @@ export function initLoginForm(onLoginSuccess) {
     const email    = document.getElementById("login-email").value.trim();
     const password = document.getElementById("login-password").value;
     const lab      = document.getElementById("login-lab").value;
-    const uiRole   = document.getElementById("login-role")?.value || "researcher";
+    // Coordinator mode locks the role; reviewer mode reads the dropdown.
+    const authMode = document.getElementById("auth-page")?.dataset.authMode || "reviewer";
+    const uiRole   = authMode === "coordinator"
+      ? "lab_coordinator"
+      : (document.getElementById("login-role")?.value || "researcher");
 
     if (!email || !password) {
       showError("Please fill in all fields");
