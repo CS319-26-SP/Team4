@@ -37,12 +37,14 @@ const welcomePage = document.getElementById("welcome-page");
 
 if (isAuthenticated()) {
   if (welcomePage) welcomePage.classList.add("hidden");
+  if (authPage) authPage.classList.add("hidden");
   goToDashboard();
 } else {
   // Show welcome page, hide auth page
   if (authPage) authPage.classList.add("hidden");
   initWelcomePage(() => {
     // Callback when user clicks "Login to System" on welcome page
+    if (welcomePage) welcomePage.classList.add("hidden");
     if (authPage) authPage.classList.remove("hidden");
     if (window.gsap) {
       gsap.from(".auth-logo", { y: -20, opacity: 0, duration: 0.6, ease: "power3.out" });
@@ -80,6 +82,10 @@ function switchTab(tab) {
 
 // ── Navigation ─────────────────────────────────────────────────────────────
 function goToDashboard() {
+  // Hide welcome & auth pages
+  document.getElementById("welcome-page")?.classList.add("hidden");
+  document.getElementById("auth-page")?.classList.add("hidden");
+
   showDashboard(() => {
     // On logout callback — reset forms and show auth page
     document.getElementById("login-form")?.reset();
