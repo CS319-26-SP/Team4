@@ -1,8 +1,7 @@
 // ---------------------------------------------------------------------------
 // login.js — Login form handler
 // ---------------------------------------------------------------------------
-import { apiRequest } from "../services/api.js";
-import { saveToken } from "../services/auth.js";
+import { mockLogin } from "../services/lab-api.js";
 import { showError, showSuccess, hideMessages } from "../components/banner.js";
 
 /**
@@ -19,10 +18,7 @@ export function initLoginForm(onLoginSuccess) {
     const email    = document.getElementById("login-email").value.trim();
     const password = document.getElementById("login-password").value;
     const remember = document.getElementById("login-remember")?.checked || false;
-    // The auth mode set by the welcome CTA decides which dashboard opens.
-    // Final role will come from the backend (/auth/me) once it returns it.
-    const authMode = document.getElementById("auth-page")?.dataset.authMode || "reviewer";
-    const uiRole   = authMode === "coordinator" ? "lab_coordinator" : "researcher";
+    const mode     = document.getElementById("auth-page")?.dataset.authMode || "reviewer";
 
     if (!email || !password) {
       showError("Please fill in all fields");
@@ -33,17 +29,10 @@ export function initLoginForm(onLoginSuccess) {
     setLoading(btn, true);
 
     try {
-      const data = await apiRequest("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
-
-      saveToken(data.access_token);
-      localStorage.setItem("ui_role", uiRole);
+      const user = await mockLogin({ email, password, mode });
       localStorage.setItem("remember_me", remember ? "1" : "0");
       showSuccess("Login successful! Redirecting…");
-
-      setTimeout(() => onLoginSuccess(), 600);
+      setTimeout(() => onLoginSuccess(user), 400);
     } catch (err) {
       showError(err.message);
     } finally {

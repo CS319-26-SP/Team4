@@ -538,6 +538,33 @@
     </div>
   </div>
 
+  <!-- ===== SELECT LAB PAGE ===== -->
+  <div id="select-lab-page" class="auth-page hidden">
+    <div class="auth-card select-lab-card">
+      <div class="auth-logo">
+        <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M2 12h20" />
+          <path d="M12 2c2.5 3.5 4 7.5 4 10s-1.5 6.5-4 10" />
+          <path d="M12 2c-2.5 3.5-4 7.5-4 10s1.5 6.5 4 10" />
+        </svg>
+        <span class="auth-logo-text">Bilsen</span>
+      </div>
+
+      <h2 class="auth-heading">Select a Lab</h2>
+      <p class="auth-subheading" id="select-lab-subheading">
+        You belong to multiple labs. Pick the one you want to work in.
+      </p>
+
+      <div id="select-lab-list" class="select-lab-list"><!-- filled dynamically --></div>
+
+      <button id="select-lab-logout" class="auth-btn sso-btn" type="button" style="margin-top:20px;">
+        Sign out
+      </button>
+    </div>
+  </div>
+
     <!-- ===== DASHBOARD ===== -->
     <div id="dashboard-page" class="dashboard-page hidden">
 
@@ -616,6 +643,21 @@
 
         <!-- Main content -->
         <main class="dash-content" id="dash-content">
+
+          <!-- ===== JOIN LAB BANNER (shown when user is not in any lab) ===== -->
+          <div id="join-lab-banner" class="join-lab-banner hidden">
+            <div class="join-lab-banner-icon">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>
+              </svg>
+            </div>
+            <div class="join-lab-banner-text">
+              <strong>You're not in a lab yet</strong>
+              <span>Join one with an invitation code or link from your lab coordinator.</span>
+            </div>
+            <button id="join-lab-open-btn" class="ld-btn" type="button">Join a lab</button>
+          </div>
 
           <!-- ===== OVERVIEW SECTION ===== -->
           <section id="section-overview" class="dash-section">
@@ -733,6 +775,44 @@
           <p>&copy; 2026 Bilsen Academic Review &mdash; Bilkent University</p>
         </footer>
       </div>
+
+      <!-- ===== JOIN LAB MODAL ===== -->
+      <div id="join-lab-modal" class="lm-modal hidden">
+        <div class="lm-modal-backdrop" data-join-close></div>
+        <div class="lm-modal-card">
+          <button class="lm-modal-close" type="button" data-join-close aria-label="Close">×</button>
+          <h3>Join a Lab</h3>
+          <p class="lm-modal-desc">Use an invitation code from your coordinator, or paste an invite link.</p>
+
+          <div class="join-tabs">
+            <button type="button" class="join-tab active" data-join-tab="code">Enter code</button>
+            <button type="button" class="join-tab" data-join-tab="link">Invite link</button>
+          </div>
+
+          <div id="join-tab-code" class="join-tab-panel">
+            <div class="form-group">
+              <label for="join-code-input">Invitation code</label>
+              <div class="input-wrapper">
+                <input type="text" id="join-code-input" maxlength="12" placeholder="ABCD1234" autocomplete="off" />
+              </div>
+            </div>
+            <div id="join-error" class="auth-error hidden"></div>
+            <button id="join-by-code-btn" class="ld-btn lm-modal-submit" type="button">Join lab</button>
+          </div>
+
+          <div id="join-tab-link" class="join-tab-panel hidden">
+            <div class="form-group">
+              <label for="join-link-input">Invite link or token</label>
+              <div class="input-wrapper">
+                <input type="text" id="join-link-input" placeholder="https://...?join=..." autocomplete="off" />
+              </div>
+            </div>
+            <div id="join-preview" class="join-preview hidden"></div>
+            <div id="join-error-link" class="auth-error hidden"></div>
+            <button id="join-by-token-btn" class="ld-btn lm-modal-submit" type="button">Join lab</button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- ===== LAB DIRECTOR (Lab Coordinator) DASHBOARD ===== -->
@@ -755,6 +835,10 @@
           <button class="sidebar-link" data-ld-section="members">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <span>Lab Members</span>
+          </button>
+          <button class="sidebar-link" data-ld-section="lab-management">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+            <span>Lab Management</span>
           </button>
           <button class="sidebar-link" data-ld-section="assignments">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 14l2 2 4-4"/></svg>
@@ -877,6 +961,112 @@
               <div id="ld-members-empty" class="ld-empty hidden">No lab members yet.</div>
             </div>
           </section>
+
+          <!-- ===== LAB MANAGEMENT ===== -->
+          <section id="ld-section-lab-management" class="dash-section hidden">
+            <h2>Lab Management</h2>
+            <p class="section-desc">Invite researchers, review members, and monitor your lab.</p>
+
+            <!-- Overview cards -->
+            <div class="lm-stats-grid">
+              <div class="lm-stat-card">
+                <span class="lm-stat-label">Members</span>
+                <span class="lm-stat-value" id="lm-stat-members">—</span>
+              </div>
+              <div class="lm-stat-card">
+                <span class="lm-stat-label">Active Invitations</span>
+                <span class="lm-stat-value" id="lm-stat-invites">—</span>
+              </div>
+              <div class="lm-stat-card">
+                <span class="lm-stat-label">Total Papers</span>
+                <span class="lm-stat-value" id="lm-stat-papers">—</span>
+              </div>
+              <div class="lm-stat-card">
+                <span class="lm-stat-label">Pending Reviews</span>
+                <span class="lm-stat-value" id="lm-stat-reviews">—</span>
+              </div>
+            </div>
+
+            <!-- Members card -->
+            <div class="ld-subsection">
+              <div class="lm-subsection-header">
+                <h3 class="ld-subsection-title">Members</h3>
+              </div>
+              <div class="ld-table-card">
+                <table class="ld-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Email</th>
+                      <th>Role</th>
+                      <th>Joined</th>
+                      <th style="text-align:right;">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="lm-members-tbody"></tbody>
+                </table>
+                <div id="lm-members-empty" class="ld-empty hidden">No members yet.</div>
+              </div>
+            </div>
+
+            <!-- Invitations card -->
+            <div class="ld-subsection">
+              <div class="lm-subsection-header">
+                <h3 class="ld-subsection-title">Invitations</h3>
+                <button id="lm-new-invite-btn" class="ld-btn" type="button">+ New Invitation</button>
+              </div>
+              <div id="lm-invites-list" class="lm-invites-list"></div>
+              <div id="lm-invites-empty" class="ld-empty hidden">No invitations yet. Create one to invite researchers.</div>
+            </div>
+          </section>
+
+          <!-- ===== LAB MANAGEMENT MODALS ===== -->
+          <div id="lm-modal-create" class="lm-modal hidden">
+            <div class="lm-modal-backdrop" data-lm-close></div>
+            <div class="lm-modal-card">
+              <button class="lm-modal-close" type="button" data-lm-close aria-label="Close">×</button>
+              <h3>Create Invitation</h3>
+              <p class="lm-modal-desc">Generate a code and shareable link. Anyone with either can join your lab.</p>
+              <form id="lm-create-form">
+                <div class="form-group">
+                  <label for="lm-max-uses">Max uses <span class="optional">(leave blank for unlimited)</span></label>
+                  <div class="input-wrapper">
+                    <input type="number" id="lm-max-uses" min="1" max="999" placeholder="e.g. 5" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="lm-expires">Expires in <span class="optional">(days, leave blank for never)</span></label>
+                  <div class="input-wrapper">
+                    <input type="number" id="lm-expires" min="1" max="365" placeholder="e.g. 7" />
+                  </div>
+                </div>
+                <button class="ld-btn lm-modal-submit" type="submit">Generate</button>
+              </form>
+            </div>
+          </div>
+
+          <div id="lm-modal-created" class="lm-modal hidden">
+            <div class="lm-modal-backdrop" data-lm-close></div>
+            <div class="lm-modal-card">
+              <button class="lm-modal-close" type="button" data-lm-close aria-label="Close">×</button>
+              <h3>Invitation Ready</h3>
+              <p class="lm-modal-desc">Share either the code or the link with the researcher you're inviting.</p>
+
+              <label class="lm-field-label">Invitation code</label>
+              <div class="lm-copy-row">
+                <code id="lm-created-code" class="lm-code-big">——</code>
+                <button type="button" class="ld-btn secondary" data-lm-copy="lm-created-code">Copy</button>
+              </div>
+
+              <label class="lm-field-label" style="margin-top:18px;">Invitation link</label>
+              <div class="lm-copy-row">
+                <input id="lm-created-url" class="lm-url-input" type="text" readonly />
+                <button type="button" class="ld-btn secondary" data-lm-copy="lm-created-url">Copy</button>
+              </div>
+
+              <button class="ld-btn" type="button" data-lm-close style="margin-top:20px;width:100%;">Done</button>
+            </div>
+          </div>
 
           <!-- ===== ASSIGNMENTS ===== -->
           <section id="ld-section-assignments" class="dash-section hidden">

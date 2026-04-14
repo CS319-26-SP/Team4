@@ -4,6 +4,8 @@
 import { apiRequest } from "../services/api.js";
 import { clearToken } from "../services/auth.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
+import { getCurrentUser } from "../services/lab-api.js";
+import { initJoinLab } from "./join-lab.js";
 
 let cachedData = null;
 let allPapers = [];
@@ -12,15 +14,19 @@ let allPapers = [];
 export async function showDashboard(onLogout) {
   let user;
   try {
-    user = await apiRequest("/auth/me");
+    user = await getCurrentUser();
   } catch {
     clearToken();
     return;
   }
+  // Normalize the shape so the rest of the dashboard code keeps working.
+  if (user && !user.role) user.role = "researcher";
 
   // Show dashboard, hide other pages
   document.getElementById("welcome-page")?.classList.add("hidden");
   document.getElementById("auth-page")?.classList.add("hidden");
+  document.getElementById("select-lab-page")?.classList.add("hidden");
+  document.getElementById("lab-director-page")?.classList.add("hidden");
   document.getElementById("dashboard-page")?.classList.remove("hidden");
 
   populateUserInfo(user);
@@ -29,6 +35,7 @@ export async function showDashboard(onLogout) {
   initSidebarToggle();
   initDashThemeToggle();
   wireLogout(onLogout);
+  initJoinLab(user);
 
   // Load dashboard data from API
   try {
@@ -148,13 +155,6 @@ function wireLogout(onLogout) {
   logoutBtn.parentNode.replaceChild(clone, logoutBtn);
 
   clone.addEventListener("click", () => {
-    clearToken();
-    document.getElementById("dashboard-page")?.classList.add("hidden");
-    document.getElementById("auth-page")?.classList.remove("hidden");
-    if (window.gsap) {
-      gsap.from(".auth-logo", { y: -20, opacity: 0, duration: 0.6, ease: "power3.out" });
-      gsap.from(".auth-card", { y: 40, opacity: 0, duration: 0.8, ease: "power3.out", delay: 0.05 });
-    }
     if (onLogout) onLogout();
   });
 }

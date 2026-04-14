@@ -13,6 +13,8 @@ export function saveToken(token) {
 export function clearToken() {
   localStorage.removeItem("access_token");
   localStorage.removeItem("selected_lab");
+  localStorage.removeItem("active_lab_id");
+  localStorage.removeItem("mock_user_id");
 }
 
 export function isAuthenticated() {

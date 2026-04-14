@@ -8,6 +8,8 @@
 // ---------------------------------------------------------------------------
 import { clearToken } from "../services/auth.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
+import { showLabManagement } from "./lab-management.js";
+import { getCurrentUser, getCurrentLab } from "../services/lab-api.js";
 
 const LAB_NAME_MAP = {
   bilsen: "BILSEN Lab",
@@ -90,19 +92,21 @@ function initProfileButton() {
 
 // ── Data loader (swap for real API when backend is ready) ─────────────────
 async function loadLabDirectorData() {
-  // TODO(backend-integration): replace with a real request.
-  //
-  // Example once the backend lab-director endpoint exists:
-  //   const data = await apiRequest("/lab-director/dashboard");
-  //   return normalizeLabDirectorPayload(data);
-  //
-  // Until then, we render an empty-state version of the page so the layout,
-  // routing, theming, and navigation can all be reviewed end-to-end.
-  const lab = localStorage.getItem("selected_lab");
-  return {
-    ...EMPTY_DATA,
-    lab: { name: LAB_NAME_MAP[lab] || EMPTY_DATA.lab.name },
-  };
+  // Pulls the authenticated user + active lab from the mock lab-api. When
+  // the real backend lands, swap these for /auth/me and /labs/current calls.
+  try {
+    const [user, lab] = await Promise.all([
+      getCurrentUser().catch(() => null),
+      getCurrentLab().catch(() => null),
+    ]);
+    return {
+      ...EMPTY_DATA,
+      user: user ? { name: user.full_name, email: user.email } : EMPTY_DATA.user,
+      lab: lab ? { name: lab.name } : EMPTY_DATA.lab,
+    };
+  } catch {
+    return EMPTY_DATA;
+  }
 }
 
 // ── Header / greeting ──────────────────────────────────────────────────────
@@ -471,6 +475,10 @@ function initSidebarNav() {
       }
       setText("ld-topbar-title", clone.querySelector("span")?.textContent || "");
       document.getElementById("ld-sidebar")?.classList.remove("open");
+
+      if (section === "lab-management") {
+        showLabManagement();
+      }
     });
   });
 }
@@ -513,14 +521,6 @@ function wireLogout(onLogout) {
   const clone = btn.cloneNode(true);
   btn.parentNode.replaceChild(clone, btn);
   clone.addEventListener("click", () => {
-    clearToken();
-    localStorage.removeItem("ui_role");
-    document.getElementById("lab-director-page")?.classList.add("hidden");
-    document.getElementById("auth-page")?.classList.remove("hidden");
-    if (window.gsap) {
-      gsap.from(".auth-logo", { y: -20, opacity: 0, duration: 0.6, ease: "power3.out" });
-      gsap.from(".auth-card", { y: 40, opacity: 0, duration: 0.8, ease: "power3.out", delay: 0.05 });
-    }
     if (onLogout) onLogout();
   });
 }

@@ -1,8 +1,7 @@
 // ---------------------------------------------------------------------------
 // register.js — Register form handler
 // ---------------------------------------------------------------------------
-import { apiRequest } from "../services/api.js";
-import { saveToken } from "../services/auth.js";
+import { mockRegister, registerCoordinator } from "../services/lab-api.js";
 import { showError, showSuccess, hideMessages } from "../components/banner.js";
 
 /**
@@ -52,31 +51,28 @@ export function initRegisterForm(onRegisterSuccess) {
       }
 
       setLoading(btn, true);
-      // TODO: POST to /labs/request once the backend exposes the endpoint.
-      // Payload will include: full_name, email, password, title, uni,
-      // department, labName, area, team.
-      setTimeout(() => {
-        showSuccess("Lab request submitted. An administrator will review it shortly.");
+      try {
+        const user = await registerCoordinator({
+          full_name, email, password,
+          title, university: uni, department,
+          lab_name: labName, research_area: area, team_size: team,
+        });
+        showSuccess("Lab created! Redirecting…");
+        setTimeout(() => onRegisterSuccess(user), 400);
+      } catch (err) {
+        showError(err.message);
+      } finally {
         setLoading(btn, false);
-      }, 1200);
+      }
       return;
     }
 
-    // ─── Reviewer / Author branch (existing backend) ────────────────────
-    const bilkent_id = document.getElementById("reg-bilkent-id").value.trim() || null;
-
+    // ─── Reviewer / Author branch ───────────────────────────────────────
     setLoading(btn, true);
     try {
-      const data = await apiRequest("/auth/register", {
-        method: "POST",
-        body: JSON.stringify({ email, password, full_name, bilkent_id }),
-      });
-
-      saveToken(data.access_token);
-      localStorage.setItem("ui_role", "researcher");
+      const user = await mockRegister({ full_name, email, password });
       showSuccess("Account created! Redirecting…");
-
-      setTimeout(() => onRegisterSuccess(), 600);
+      setTimeout(() => onRegisterSuccess(user), 400);
     } catch (err) {
       showError(err.message);
     } finally {
