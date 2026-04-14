@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -59,6 +60,7 @@ class LabMembershipResponse(BaseModel):
     lab_id: uuid.UUID
     name: str
     is_director: bool
+    joined_at: datetime
 
 
 class UserResponse(BaseModel):

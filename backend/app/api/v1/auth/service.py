@@ -82,9 +82,10 @@ async def create_coordinator_with_lab(
 
 
 async def load_user_labs(db: AsyncSession, user_id) -> list[dict]:
-    """Return a list of {lab_id, name, is_director} for every lab a user
-    belongs to. Used by /auth/login, /auth/register, and /auth/me so the
-    client can decide which dashboard to show without a second round-trip."""
+    """Return a list of {lab_id, name, is_director, joined_at} for every lab
+    a user belongs to. Used by /auth/login, /auth/register, and /auth/me so
+    the client can decide which dashboard to show without a second round-
+    trip. Ordered by joined_at asc so the UI's "first lab" is deterministic."""
     member_stmt = (
         select(Lab, LabMember, LabDirector)
         .join(LabMember, LabMember.lab_id == Lab.lab_id)
@@ -93,6 +94,7 @@ async def load_user_labs(db: AsyncSession, user_id) -> list[dict]:
             (LabDirector.lab_id == Lab.lab_id) & (LabDirector.user_id == user_id),
         )
         .where(LabMember.user_id == user_id)
+        .order_by(LabMember.joined_at.asc())
     )
     result = await db.execute(member_stmt)
     rows = result.all()
@@ -101,8 +103,9 @@ async def load_user_labs(db: AsyncSession, user_id) -> list[dict]:
             "lab_id": lab.lab_id,
             "name": lab.name,
             "is_director": director is not None,
+            "joined_at": member.joined_at,
         }
-        for (lab, _member, director) in rows
+        for (lab, member, director) in rows
     ]
 
 
