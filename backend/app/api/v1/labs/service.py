@@ -196,6 +196,82 @@ async def create_invitation(
     raise RuntimeError("Failed to allocate a unique invitation code after retries")
 
 
+async def get_invitation_by_code(
+    db: AsyncSession, code: str
+) -> LabInvitation | None:
+    stmt = select(LabInvitation).where(LabInvitation.code == code)
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def get_invitation_by_token(
+    db: AsyncSession, token: str
+) -> LabInvitation | None:
+    stmt = select(LabInvitation).where(LabInvitation.token == token)
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def is_user_member(
+    db: AsyncSession, *, user_id: uuid.UUID, lab_id: uuid.UUID
+) -> bool:
+    stmt = select(LabMember).where(
+        LabMember.user_id == user_id, LabMember.lab_id == lab_id
+    )
+    return (await db.execute(stmt)).scalar_one_or_none() is not None
+
+
+async def is_user_director(
+    db: AsyncSession, *, user_id: uuid.UUID, lab_id: uuid.UUID
+) -> bool:
+    stmt = select(LabDirector).where(
+        LabDirector.user_id == user_id, LabDirector.lab_id == lab_id
+    )
+    return (await db.execute(stmt)).scalar_one_or_none() is not None
+
+
+async def get_lab(db: AsyncSession, lab_id: uuid.UUID) -> Lab | None:
+    return await db.get(Lab, lab_id)
+
+
+async def get_director_user(db: AsyncSession, lab_id: uuid.UUID) -> User | None:
+    stmt = (
+        select(User)
+        .join(LabDirector, LabDirector.user_id == User.user_id)
+        .where(LabDirector.lab_id == lab_id)
+    )
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def accept_invitation(
+    db: AsyncSession, *, invitation: LabInvitation, user_id: uuid.UUID
+) -> tuple[Lab, datetime]:
+    """Add the user as a LabMember and bump uses_count. Caller must have
+    already checked is_usable and "not already a member"."""
+    member = LabMember(user_id=user_id, lab_id=invitation.lab_id)
+    invitation.uses_count += 1
+    db.add(member)
+    await db.commit()
+    await db.refresh(member)
+
+    lab = await get_lab(db, invitation.lab_id)
+    return lab, member.joined_at
+
+
+async def remove_member(
+    db: AsyncSession, *, lab_id: uuid.UUID, user_id: uuid.UUID
+) -> bool:
+    """Delete the LabMember row. Returns False if the user isn't in this lab.
+    Caller is responsible for the self-remove / director-remove checks."""
+    stmt = select(LabMember).where(
+        LabMember.lab_id == lab_id, LabMember.user_id == user_id
+    )
+    member = (await db.execute(stmt)).scalar_one_or_none()
+    if member is None:
+        return False
+    await db.delete(member)
+    await db.commit()
+    return True
+
+
 async def revoke_invitation(
     db: AsyncSession, *, lab_id: uuid.UUID, invitation_id: uuid.UUID
 ) -> bool:

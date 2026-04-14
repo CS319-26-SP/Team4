@@ -7,8 +7,12 @@ from app.api.v1.labs import service
 from app.api.v1.labs.dependencies import get_active_lab, get_current_director_lab
 from app.api.v1.labs.schemas import (
     InvitationCreateRequest,
+    InvitationPreviewResponse,
     InvitationResponse,
     InvitationsList,
+    JoinByCodeRequest,
+    JoinByTokenRequest,
+    JoinResponse,
     LabMembersList,
     LabResponse,
     LabStatsResponse,
@@ -100,3 +104,111 @@ async def revoke_invitation(
             detail="Invitation not found in this lab",
         )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------------------------------------------------------------------------
+# Member removal — director-only
+# ---------------------------------------------------------------------------
+@router.delete(
+    "/current/members/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_member(
+    user_id: uuid.UUID,
+    lab: Lab = Depends(get_current_director_lab),
+    caller: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    if user_id == caller.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot remove yourself",
+        )
+    if await service.is_user_director(db, user_id=user_id, lab_id=lab.lab_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The lab director cannot be removed",
+        )
+    removed = await service.remove_member(db, lab_id=lab.lab_id, user_id=user_id)
+    if not removed:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User is not a member of this lab",
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------------------------------------------------------------------------
+# Join flow — any authenticated user (preview is public)
+# ---------------------------------------------------------------------------
+@router.get("/invitations/preview", response_model=InvitationPreviewResponse)
+async def preview_invitation(
+    token: str,
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Public preview for the /join?token=... landing page. Never echoes
+    the token itself; 404 covers both "no such token" and missing param."""
+    invitation = await service.get_invitation_by_token(db, token)
+    if invitation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Invitation not found",
+        )
+    lab = await service.get_lab(db, invitation.lab_id)
+    if lab is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Invitation not found",
+        )
+    director = await service.get_director_user(db, lab.lab_id)
+    return InvitationPreviewResponse(
+        lab_name=lab.name,
+        director_name=director.full_name if director else None,
+        is_usable=invitation.is_usable,
+    )
+
+
+async def _join_via_invitation(
+    db: AsyncSession, invitation, user: User
+) -> JoinResponse:
+    if invitation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Invitation not found",
+        )
+    if not invitation.is_usable:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="This invitation is no longer usable",
+        )
+    if await service.is_user_member(
+        db, user_id=user.user_id, lab_id=invitation.lab_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You are already a member of this lab",
+        )
+    lab, joined_at = await service.accept_invitation(
+        db, invitation=invitation, user_id=user.user_id
+    )
+    return JoinResponse(lab_id=lab.lab_id, lab_name=lab.name, joined_at=joined_at)
+
+
+@router.post("/join-by-code", response_model=JoinResponse)
+async def join_by_code(
+    body: JoinByCodeRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    invitation = await service.get_invitation_by_code(db, body.code)
+    return await _join_via_invitation(db, invitation, user)
+
+
+@router.post("/join-by-token", response_model=JoinResponse)
+async def join_by_token(
+    body: JoinByTokenRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    invitation = await service.get_invitation_by_token(db, body.token)
+    return await _join_via_invitation(db, invitation, user)

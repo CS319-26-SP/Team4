@@ -81,3 +81,30 @@ class InvitationCreateRequest(BaseModel):
 
     max_uses: int | None = Field(default=None, ge=1, le=10_000)
     expires_in_days: int | None = Field(default=None, ge=1, le=365)
+
+
+# ---------------------------------------------------------------------------
+# Join endpoints
+# ---------------------------------------------------------------------------
+class InvitationPreviewResponse(BaseModel):
+    """GET /labs/invitations/preview — shown on the public landing page."""
+
+    lab_name: str
+    director_name: str | None = None
+    is_usable: bool
+
+
+class JoinByCodeRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+
+
+class JoinByTokenRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=128)
+
+
+class JoinResponse(BaseModel):
+    """Returned after a successful join."""
+
+    lab_id: uuid.UUID
+    lab_name: str
+    joined_at: datetime
