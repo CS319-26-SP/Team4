@@ -109,6 +109,57 @@ function isUsable(inv) {
   return true;
 }
 
+/**
+ * Mirror a real /auth/me payload into the mock store so downstream mock
+ * endpoints (invitations, member list, stats) can find the user and lab.
+ * Safe to call repeatedly — it upserts.
+ */
+function syncMockStoreFromRealUser(user) {
+  if (!user?.user_id) return;
+  const store = loadStore();
+
+  store.users[user.user_id] = {
+    user_id:   user.user_id,
+    full_name: user.full_name ?? user.email,
+    email:     user.email,
+    role:      user.role,
+  };
+
+  const nowIso = new Date().toISOString();
+  for (const lab of user.labs ?? []) {
+    if (!store.labs[lab.lab_id]) {
+      store.labs[lab.lab_id] = {
+        lab_id:     lab.lab_id,
+        name:       lab.name,
+        created_at: nowIso,
+      };
+    } else {
+      store.labs[lab.lab_id].name = lab.name;
+    }
+    const exists = store.members.some(
+      (m) => m.user_id === user.user_id && m.lab_id === lab.lab_id,
+    );
+    if (!exists) {
+      store.members.push({
+        user_id:     user.user_id,
+        lab_id:      lab.lab_id,
+        is_director: !!lab.is_director,
+        joined_at:   nowIso,
+      });
+    } else {
+      // Keep director flag in sync if it flipped on the backend.
+      for (const m of store.members) {
+        if (m.user_id === user.user_id && m.lab_id === lab.lab_id) {
+          m.is_director = !!lab.is_director;
+        }
+      }
+    }
+  }
+
+  saveStore(store);
+  localStorage.setItem("mock_user_id", user.user_id);
+}
+
 function assertDirector(store, userId, labId) {
   const row = store.members.find((m) => m.user_id === userId && m.lab_id === labId);
   if (!row) throw new Error("You are not a member of this lab");
@@ -181,11 +232,14 @@ export function clearActiveLab() {
 
 /** GET /auth/me — returns current user with embedded labs[] list. */
 export async function getCurrentUser() {
-  // Real backend path — once a real JWT is stored, delegate to /auth/me so
-  // the dashboard/select-lab/etc keep working against the live API without
-  // touching the mock store at all.
+  // Real backend path — once a real JWT is stored, delegate to /auth/me.
+  // Lab-management endpoints aren't on the backend yet, so mirror the real
+  // user + labs into the mock store so createInvitation/removeMember/etc.
+  // keep working while those endpoints are being built.
   if (hasRealToken()) {
-    return apiRequest("/auth/me");
+    const user = await apiRequest("/auth/me");
+    syncMockStoreFromRealUser(user);
+    return user;
   }
 
   await latency();
