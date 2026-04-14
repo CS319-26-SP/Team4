@@ -51,8 +51,8 @@ function seedStore() {
       },
     },
     users: {
-      [directorA]: { user_id: directorA, full_name: "Prof. Aslı Yılmaz",  email: "asli@bilkent.edu.tr",  role: "lab_coordinator" },
-      [directorB]: { user_id: directorB, full_name: "Prof. Mehmet Kaya",  email: "mehmet@bilkent.edu.tr", role: "lab_coordinator" },
+      [directorA]: { user_id: directorA, full_name: "Prof. Aslı Yılmaz",  email: "asli@bilkent.edu.tr",  role: "lab_director" },
+      [directorB]: { user_id: directorB, full_name: "Prof. Mehmet Kaya",  email: "mehmet@bilkent.edu.tr", role: "lab_director" },
     },
     members: [
       { user_id: directorA, lab_id: labA, is_director: true,  joined_at: isoNow() },
@@ -134,7 +134,7 @@ export async function mockLogin({ email, mode = "reviewer" }) {
     if (!user) {
       throw new Error("No coordinator account with that email. Register your lab first.");
     }
-    if (user.role !== "lab_coordinator") {
+    if (user.role !== "lab_director") {
       throw new Error("This account is not a lab coordinator.");
     }
   } else if (!user) {
@@ -145,7 +145,7 @@ export async function mockLogin({ email, mode = "reviewer" }) {
       user_id: userId,
       full_name: email.split("@")[0] || "Demo User",
       email,
-      role: "researcher",
+      role: "author",
     };
     store.users[userId] = user;
     saveStore(store);
@@ -164,7 +164,7 @@ export async function mockRegister({ full_name, email }) {
     throw new Error("Email already in use");
   }
   const userId = uid();
-  store.users[userId] = { user_id: userId, full_name, email, role: "researcher" };
+  store.users[userId] = { user_id: userId, full_name, email, role: "author" };
   saveStore(store);
   localStorage.setItem("mock_user_id", userId);
   localStorage.setItem("access_token", "mock." + userId);
@@ -216,7 +216,7 @@ export async function registerCoordinator(payload) {
     user_id: userId,
     full_name: payload.full_name,
     email: payload.email,
-    role: "lab_coordinator",
+    role: "lab_director",
   };
   store.labs[labId] = { lab_id: labId, name: payload.lab_name, created_at: isoNow() };
   store.members.push({ user_id: userId, lab_id: labId, is_director: true, joined_at: isoNow() });
@@ -266,7 +266,7 @@ export async function getLabMembers() {
           user_id: m.user_id,
           full_name: u.full_name ?? "Unknown",
           email: u.email ?? "",
-          role: u.role ?? "researcher",
+          role: u.role ?? "author",
           is_director: m.is_director,
           joined_at: m.joined_at,
         };

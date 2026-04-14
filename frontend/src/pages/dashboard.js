@@ -20,7 +20,7 @@ export async function showDashboard(onLogout) {
     return;
   }
   // Normalize the shape so the rest of the dashboard code keeps working.
-  if (user && !user.role) user.role = "researcher";
+  if (user && !user.role) user.role = "author";
 
   // Show dashboard, hide other pages
   document.getElementById("welcome-page")?.classList.add("hidden");

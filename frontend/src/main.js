@@ -214,8 +214,8 @@ function goToDashboard(user, activeLab) {
   const onLogout = logout;
 
   // Dashboard choice is driven by whether the user is the director of the
-  // active lab. A lab_coordinator who is a plain member in some other lab
-  // should see the researcher dashboard when that lab is active.
+  // active lab. A lab_director who is a plain member in some other lab
+  // should see the author dashboard when that lab is active.
   const isDirectorHere = !!(activeLab && activeLab.is_director);
   if (isDirectorHere) {
     showLabDirectorDashboard(onLogout);
