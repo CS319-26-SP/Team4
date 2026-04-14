@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // login.js — Login form handler
 // ---------------------------------------------------------------------------
-import { mockLogin } from "../services/lab-api.js";
+import { login as apiLogin } from "../services/auth.js";
 import { showError, showSuccess, hideMessages } from "../components/banner.js";
 
 /**
@@ -29,7 +29,18 @@ export function initLoginForm(onLoginSuccess) {
     setLoading(btn, true);
 
     try {
-      const user = await mockLogin({ email, password, mode });
+      const user = await apiLogin({ email, password });
+      // The welcome page CTA splits sign-in into two visual modes, but the
+      // server decides the real role. Keep the user from accidentally using
+      // the "coordinator" entrance with an author account (or vice versa).
+      if (mode === "coordinator" && user.role !== "lab_director") {
+        showError("This account is not a lab coordinator.");
+        return;
+      }
+      if (mode !== "coordinator" && user.role === "lab_director") {
+        showError("Lab coordinators must use the coordinator sign-in.");
+        return;
+      }
       localStorage.setItem("remember_me", remember ? "1" : "0");
       showSuccess("Login successful! Redirecting…");
       setTimeout(() => onLoginSuccess(user), 400);

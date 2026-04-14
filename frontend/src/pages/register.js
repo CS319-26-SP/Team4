@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // register.js — Register form handler
 // ---------------------------------------------------------------------------
-import { mockRegister, registerCoordinator } from "../services/lab-api.js";
+import { registerAuthor, registerCoordinator } from "../services/auth.js";
 import { showError, showSuccess, hideMessages } from "../components/banner.js";
 
 /**
@@ -52,10 +52,13 @@ export function initRegisterForm(onRegisterSuccess) {
 
       setLoading(btn, true);
       try {
+        const website = document.getElementById("reg-website")?.value.trim() || null;
+        const notes   = document.getElementById("reg-notes")?.value.trim() || null;
         const user = await registerCoordinator({
           full_name, email, password,
           title, university: uni, department,
           lab_name: labName, research_area: area, team_size: team,
+          website, notes,
         });
         showSuccess("Lab created! Redirecting…");
         setTimeout(() => onRegisterSuccess(user), 400);
@@ -70,7 +73,7 @@ export function initRegisterForm(onRegisterSuccess) {
     // ─── Reviewer / Author branch ───────────────────────────────────────
     setLoading(btn, true);
     try {
-      const user = await mockRegister({ full_name, email, password });
+      const user = await registerAuthor({ full_name, email, password });
       showSuccess("Account created! Redirecting…");
       setTimeout(() => onRegisterSuccess(user), 400);
     } catch (err) {

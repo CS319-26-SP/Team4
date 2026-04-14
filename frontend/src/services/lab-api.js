@@ -12,6 +12,9 @@
 // don't reset lab state during development.
 // ---------------------------------------------------------------------------
 
+import { apiRequest } from "./api.js";
+import { hasRealToken } from "./auth.js";
+
 const LAB_MOCK_KEY = "lab_mock_store_v1";
 const FRONTEND_BASE = window.location.origin;
 
@@ -178,6 +181,13 @@ export function clearActiveLab() {
 
 /** GET /auth/me — returns current user with embedded labs[] list. */
 export async function getCurrentUser() {
+  // Real backend path — once a real JWT is stored, delegate to /auth/me so
+  // the dashboard/select-lab/etc keep working against the live API without
+  // touching the mock store at all.
+  if (hasRealToken()) {
+    return apiRequest("/auth/me");
+  }
+
   await latency();
   const store = loadStore();
   const userId = currentUserId();
