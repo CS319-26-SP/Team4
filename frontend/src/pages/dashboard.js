@@ -6,6 +6,7 @@ import { clearToken } from "../services/auth.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
 import { getCurrentUser } from "../services/lab-api.js";
 import { initJoinLab } from "./join-lab.js";
+import { showPaperSubmission } from "./paper-submission.js";
 
 let cachedData = null;
 let allPapers = [];
@@ -109,6 +110,11 @@ function initSidebarNav() {
       }
       // Update topbar title
       setText("topbar-title", clone.querySelector("span")?.textContent || "Overview");
+
+      // Section-specific mount hooks
+      if (section === "submit-paper") {
+        showPaperSubmission();
+      }
 
       // Close sidebar on mobile
       document.getElementById("dash-sidebar")?.classList.remove("open");
