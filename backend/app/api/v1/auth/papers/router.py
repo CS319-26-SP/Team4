@@ -138,7 +138,14 @@ async def create_paper(
     lab_result = await db.execute(lab_stmt)
     lab_id = lab_result.scalar_one_or_none()
     if not lab_id:
-        raise HTTPException(status_code=400, detail="User must belong to a lab to submit a paper")
+        # TEMP: lab-join endpoints aren't on the backend yet, so fall back to
+        # any existing lab so authors without a membership can still smoke
+        # test paper submission end-to-end.
+        from app.models.lab import Lab
+        any_lab = await db.execute(select(Lab.lab_id).limit(1))
+        lab_id = any_lab.scalar_one_or_none()
+        if not lab_id:
+            raise HTTPException(status_code=400, detail="No labs exist yet — register a coordinator first")
 
     paper = Paper(
         title=payload.title,
@@ -205,12 +212,23 @@ async def update_paper_status(
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
 
-    valid_statuses = ["draft", "submitted", "under_review", "accepted", "rejected", "revision_requested"]
+    valid_statuses = [
+        "draft",
+        "awaiting_ai",
+        "completing_details",
+        "pending_coordinator_approval",
+        "awaiting_assignment",
+        "under_review",
+        "pending_final_decision",
+        "accepted",
+        "rejected",
+    ]
     if payload.status not in valid_statuses:
         raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid_statuses}")
 
     paper.status = payload.status
-    if payload.status == "submitted" and paper.submitted_at is None:
+    # First time the paper leaves draft → stamp submitted_at.
+    if payload.status != "draft" and paper.submitted_at is None:
         paper.submitted_at = func.now()
 
     await db.commit()

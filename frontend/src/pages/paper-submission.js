@@ -134,8 +134,8 @@ async function handleSave({ submit }) {
     }
 
     if (submit) {
-      await updatePaperStatus(paper.paper_id, "submitted");
-      showSuccess("Paper submitted for review.");
+      await updatePaperStatus(paper.paper_id, "pending_coordinator_approval");
+      showSuccess("Paper submitted for coordinator approval.");
     } else {
       showSuccess("Draft saved.");
     }
