@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     secret_key: str = _INSECURE_KEY
     access_token_expire_minutes: int = 60 * 24  # 24 hours
 
+    # Frontend base URL (used to build invitation links)
+    frontend_base_url: str = "http://localhost:5173"
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     @model_validator(mode="after")

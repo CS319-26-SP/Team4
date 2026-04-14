@@ -6,6 +6,7 @@ from app.api.v1.auth.router import router as auth_router
 from app.api.v1.auth.users.router import router as users_router
 from app.api.v1.dashboard.router import router as dashboard_router
 from app.api.v1.health import router as health_router
+from app.api.v1.labs.router import router as labs_router
 from app.api.v1.venues.router import router as venues_router
 
 
@@ -28,6 +29,7 @@ def create_app() -> FastAPI:
     app.include_router(papers_router, prefix="/api/v1/auth/papers", tags=["papers"])
     app.include_router(users_router, prefix="/api/v1/auth/users", tags=["users"])
     app.include_router(venues_router, prefix="/api/v1/venues", tags=["venues"])
+    app.include_router(labs_router, prefix="/api/v1/labs", tags=["labs"])
 
     return app
 
