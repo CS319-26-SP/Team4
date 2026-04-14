@@ -46,6 +46,7 @@ class TestRegister:
             patch(f"{_SVC}.get_user_by_email", new_callable=AsyncMock, return_value=None),
             patch(f"{_SVC}.create_user", new_callable=AsyncMock, return_value=mock_user),
             patch(f"{_SVC}.create_token_for_user", return_value="fake-token"),
+            patch(f"{_SVC}.load_user_labs", new_callable=AsyncMock, return_value=[]),
             patch("app.core.db.get_db_session", return_value=AsyncMock()),
         ):
             client = TestClient(app)
@@ -58,6 +59,8 @@ class TestRegister:
         body = response.json()
         assert body["access_token"] == "fake-token"
         assert body["token_type"] == "bearer"
+        assert body["user"]["email"] == mock_user.email
+        assert body["user"]["labs"] == []
 
     def test_register_duplicate_email_returns_409(self):
         """Registering with an already-taken email returns 409 Conflict."""
@@ -102,6 +105,7 @@ class TestRegister:
             patch(f"{_SVC}.get_user_by_email", new_callable=AsyncMock, return_value=None),
             patch(f"{_SVC}.create_user", new_callable=AsyncMock, return_value=mock_user),
             patch(f"{_SVC}.create_token_for_user", return_value="fake-token"),
+            patch(f"{_SVC}.load_user_labs", new_callable=AsyncMock, return_value=[]),
             patch("app.core.db.get_db_session", return_value=AsyncMock()),
         ):
             client = TestClient(app)
@@ -112,7 +116,6 @@ class TestRegister:
                     "password": "securepass123",
                     "full_name": "Ege Doe",
                     "bilkent_id": "22001234",
-                    "role": "author",
                 },
             )
 
@@ -132,6 +135,7 @@ class TestLogin:
         with (
             patch(f"{_SVC}.authenticate_user", new_callable=AsyncMock, return_value=mock_user),
             patch(f"{_SVC}.create_token_for_user", return_value="login-token"),
+            patch(f"{_SVC}.load_user_labs", new_callable=AsyncMock, return_value=[]),
             patch("app.core.db.get_db_session", return_value=AsyncMock()),
         ):
             client = TestClient(app)
@@ -196,7 +200,10 @@ class TestGetMe:
             yield mock_db
 
         token_payload = {"sub": str(mock_user.user_id), "role": mock_user.role}
-        with patch("app.core.dependencies.decode_access_token", return_value=token_payload):
+        with (
+            patch("app.core.dependencies.decode_access_token", return_value=token_payload),
+            patch(f"{_SVC}.load_user_labs", new_callable=AsyncMock, return_value=[]),
+        ):
             from app.core.db import get_db_session
 
             app.dependency_overrides[get_db_session] = _override_db
