@@ -1,6 +1,6 @@
 from app.models.base import Base
 from app.models.user import User, UserRole
-from app.models.lab import Lab, LabMember, LabDirector
+from app.models.lab import Lab, LabMember, LabDirector, LabInvitation
 from app.models.session import Session
 from app.models.venue import Venue
 from app.models.paper_type import PaperType
@@ -18,6 +18,7 @@ __all__ = [
     "Lab",
     "LabMember",
     "LabDirector",
+    "LabInvitation",
     "Session",
     "Venue",
     "PaperType",
