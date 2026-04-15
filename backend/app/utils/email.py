@@ -87,15 +87,22 @@ def send_verification_email(to_email: str, name: str | None, token: str) -> None
         )
         return
 
+    import logging
     resend.api_key = settings.resend_api_key
 
     url = build_verification_url(token)
 
-    resend.Emails.send(
-        {
-            "from": settings.email_from,
-            "to": [to_email],
-            "subject": "Verify your email — BILSEN",
-            "html": _verification_html(name, url),
-        }
-    )
+    try:
+        resend.Emails.send(
+            {
+                "from": settings.email_from,
+                "to": [to_email],
+                "subject": "Verify your email — BILSEN",
+                "html": _verification_html(name, url),
+            }
+        )
+    except Exception as exc:
+        logging.getLogger(__name__).error(
+            "Failed to send verification email to %s: %s — verification URL: %s",
+            to_email, exc, url,
+        )

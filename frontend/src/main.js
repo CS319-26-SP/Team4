@@ -8,6 +8,7 @@ import "./styles/auth.css";
 import "./styles/dashboard.css";
 import "./styles/lab-director.css";
 import "./styles/welcome.css";
+import "./styles/email.css";
 
 // Components
 import { initTheme }           from "./components/theme.js";
@@ -48,6 +49,9 @@ if (urlJoinToken) {
 // ── Bootstrap ──────────────────────────────────────────────────────────────
 initTheme();
 
+const authPage    = document.getElementById("auth-page");
+const welcomePage = document.getElementById("welcome-page");
+
 // ── Email verification landing page ─────────────────────────────────────
 if (window.location.pathname === "/verify-email") {
   initVerifyEmailPage();
@@ -59,10 +63,6 @@ initTabs();
 initLabSelector();
 initLoginForm(routePostAuth);
 initRegisterForm(routePostAuth);
-
-// Auto-login if token exists
-const authPage    = document.getElementById("auth-page");
-const welcomePage = document.getElementById("welcome-page");
 
 // If an invite token is parked but the user isn't authenticated yet, jump
 // straight to the auth page so they can sign in and redeem it.
