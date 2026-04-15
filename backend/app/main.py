@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -13,10 +15,14 @@ from app.api.v1.venues.router import router as venues_router
 def create_app() -> FastAPI:
     app = FastAPI(title="BILSEN Review Automation API", version="0.1.0")
 
-    # CORS — allow frontend dev server
+    # CORS — configurable via ALLOWED_ORIGINS env var (comma-separated)
+    default_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    origins_env = os.getenv("ALLOWED_ORIGINS", "")
+    origins = [o.strip() for o in origins_env.split(",") if o.strip()] if origins_env else default_origins
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_origins=origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
