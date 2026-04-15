@@ -42,24 +42,38 @@ export async function login({ email, password }) {
   return data.user;
 }
 
-/** POST /auth/register → stores access_token, returns embedded user. */
+/** POST /auth/register → returns { detail } message (needs email verification). */
 export async function registerAuthor({ email, password, full_name, bilkent_id }) {
   const data = await apiRequest("/auth/register", {
     method: "POST",
     body: JSON.stringify({ email, password, full_name, bilkent_id }),
   });
-  saveToken(data.access_token);
-  return data.user;
+  return data;
 }
 
-/** POST /auth/register-coordinator → creates user + lab, stores token. */
+/** POST /auth/register-coordinator → returns { detail } message (needs email verification). */
 export async function registerCoordinator(payload) {
   const data = await apiRequest("/auth/register-coordinator", {
     method: "POST",
     body: JSON.stringify(payload),
   });
-  saveToken(data.access_token);
-  return data.user;
+  return data;
+}
+
+/** POST /auth/verify-email → verify the email using the token. */
+export async function verifyEmail(token) {
+  return apiRequest("/auth/verify-email", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+}
+
+/** POST /auth/resend-verification → resend verification email. */
+export async function resendVerification(email) {
+  return apiRequest("/auth/resend-verification", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
 }
 
 /** GET /auth/me — refresh the current user's profile + labs[]. */

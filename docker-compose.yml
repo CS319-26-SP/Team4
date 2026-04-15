@@ -29,6 +29,7 @@ services:
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
     volumes:
       - ./backend:/app
     ports:

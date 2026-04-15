@@ -22,6 +22,7 @@ import { initRegisterForm }        from "./pages/register.js";
 import { showDashboard }           from "./pages/dashboard.js";
 import { showLabDirectorDashboard } from "./pages/lab-director-dashboard.js";
 import { showSelectLabPage }       from "./pages/select-lab.js";
+import { initVerifyEmailPage }     from "./pages/verify-email.js";
 
 // Services
 import { isAuthenticated, clearToken } from "./services/auth.js";
@@ -46,6 +47,13 @@ if (urlJoinToken) {
 
 // ── Bootstrap ──────────────────────────────────────────────────────────────
 initTheme();
+
+// ── Email verification landing page ─────────────────────────────────────
+if (window.location.pathname === "/verify-email") {
+  initVerifyEmailPage();
+  // Stop here — don't render the normal app shell
+} else {
+
 initPasswordToggles();
 initTabs();
 initLabSelector();
@@ -92,6 +100,8 @@ if (isAuthenticated()) {
     }
   });
 }
+
+} // end verify-email else
 
 function getAuthMode() {
   return authPage?.dataset.authMode || "reviewer";

@@ -51,6 +51,18 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class VerifyEmailRequest(BaseModel):
+    """Body for POST /auth/verify-email."""
+
+    token: str
+
+
+class ResendVerificationRequest(BaseModel):
+    """Body for POST /auth/resend-verification."""
+
+    email: EmailStr
+
+
 # ---------------------------------------------------------------------------
 # Response schemas
 # ---------------------------------------------------------------------------
@@ -70,6 +82,7 @@ class UserResponse(BaseModel):
     email: str
     role: str
     is_active: bool
+    is_email_verified: bool = False
     full_name: str | None = None
     bilkent_id: str | None = None
     labs: list[LabMembershipResponse] = []

@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.lab import Lab, LabDirector, LabMember
 from app.models.user import User, UserRole
+from app.utils.email import generate_verification_token, send_verification_email
 
 
 async def get_user_by_email(db: AsyncSession, email: str) -> User | None:
@@ -21,23 +22,31 @@ async def create_user(
     full_name: str | None = None,
     bilkent_id: str | None = None,
 ) -> User:
-    """Hash the password and persist a new User row.
+    """Hash the password, generate an email-verification token, persist the
+    User row, and fire off a verification email via Resend.
 
     Callers decide the role — HTTP handlers must NOT forward a client-
     supplied role here. The public /auth/register endpoint always pins
     this to UserRole.AUTHOR; /auth/register-coordinator pins it to
     UserRole.LAB_DIRECTOR.
     """
+    token = generate_verification_token()
     user = User(
         email=email,
         password_hash=hash_password(password),
         role=role.value,
         full_name=full_name,
         bilkent_id=bilkent_id,
+        is_email_verified=False,
+        email_verification_token=token,
     )
     db.add(user)
     await db.commit()
     await db.refresh(user)
+
+    # Send verification email (non-blocking in dev when no API key)
+    send_verification_email(to_email=email, name=full_name, token=token)
+
     return user
 
 
@@ -58,11 +67,14 @@ async def create_coordinator_with_lab(
     """Create a lab_director user, a Lab, and the membership/director rows
     atomically. Caller is expected to have already validated email/lab-name
     uniqueness at the HTTP layer so we can 409 cleanly."""
+    token = generate_verification_token()
     user = User(
         email=email,
         password_hash=hash_password(password),
         role=UserRole.LAB_DIRECTOR.value,
         full_name=full_name,
+        is_email_verified=False,
+        email_verification_token=token,
     )
     lab = Lab(name=lab_name)
     db.add_all([user, lab])
@@ -78,6 +90,9 @@ async def create_coordinator_with_lab(
     await db.commit()
     await db.refresh(user)
     await db.refresh(lab)
+
+    send_verification_email(to_email=email, name=full_name, token=token)
+
     return user, lab
 
 
@@ -122,3 +137,40 @@ async def authenticate_user(db: AsyncSession, email: str, password: str) -> User
 def create_token_for_user(user: User) -> str:
     """Build a JWT whose 'sub' claim carries the user id."""
     return create_access_token(data={"sub": str(user.user_id), "role": user.role})
+
+
+async def verify_email(db: AsyncSession, token: str) -> User | None:
+    """Find and verify the user matching the given verification token.
+
+    Returns the user on success, or None if the token is invalid.
+    """
+    result = await db.execute(
+        select(User).where(User.email_verification_token == token)
+    )
+    user = result.scalar_one_or_none()
+    if user is None:
+        return None
+
+    user.is_email_verified = True
+    user.email_verification_token = None
+    await db.commit()
+    await db.refresh(user)
+    return user
+
+
+async def resend_verification_email(db: AsyncSession, email: str) -> bool:
+    """Re-generate a verification token and resend the email.
+
+    Returns True if the email was sent, False if user not found or already
+    verified.
+    """
+    user = await get_user_by_email(db, email)
+    if user is None or user.is_email_verified:
+        return False
+
+    new_token = generate_verification_token()
+    user.email_verification_token = new_token
+    await db.commit()
+
+    send_verification_email(to_email=user.email, name=user.full_name, token=new_token)
+    return True
