@@ -1,12 +1,26 @@
-FROM node:20-alpine
+# --- Build stage ---
+FROM node:20-alpine AS build
 
 WORKDIR /usr/src/app
 
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
 COPY . .
 
-EXPOSE 5173
+ARG VITE_API_BASE
+ENV VITE_API_BASE=$VITE_API_BASE
 
-CMD ["npm", "run", "dev"]
+RUN npm run build
+
+# --- Production stage ---
+FROM node:20-alpine
+
+RUN npm install -g serve
+
+WORKDIR /usr/src/app
+COPY --from=build /usr/src/app/dist ./dist
+
+EXPOSE ${PORT:-5173}
+
+CMD sh -c "serve -s dist -l ${PORT:-5173}"
