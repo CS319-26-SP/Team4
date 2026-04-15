@@ -1,12 +1,15 @@
 from app.models.base import Base
 from app.models.user import User, UserRole
-from app.models.lab import Lab, LabMember, LabDirector
+from app.models.lab import Lab, LabMember, LabDirector, LabInvitation
 from app.models.session import Session
 from app.models.venue import Venue
 from app.models.paper_type import PaperType
 from app.models.paper import Paper, CoAuthor, PaperReviewerHistory
 from app.models.assignment import Assignment
 from app.models.review import ReviewTemplate, Review
+from app.models.notification import Notification
+from app.models.badge import Badge, UserBadge
+from app.models.evaluation import EvaluationQuestion, ReviewerEvaluation
 
 __all__ = [
     "Base",
@@ -15,6 +18,7 @@ __all__ = [
     "Lab",
     "LabMember",
     "LabDirector",
+    "LabInvitation",
     "Session",
     "Venue",
     "PaperType",
@@ -24,4 +28,9 @@ __all__ = [
     "Assignment",
     "ReviewTemplate",
     "Review",
+    "Notification",
+    "Badge",
+    "UserBadge",
+    "EvaluationQuestion",
+    "ReviewerEvaluation",
 ]

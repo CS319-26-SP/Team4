@@ -1,8 +1,13 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1.auth.papers.router import router as papers_router
 from app.api.v1.auth.router import router as auth_router
+from app.api.v1.auth.users.router import router as users_router
+from app.api.v1.dashboard.router import router as dashboard_router
 from app.api.v1.health import router as health_router
+from app.api.v1.labs.router import router as labs_router
+from app.api.v1.venues.router import router as venues_router
 
 
 def create_app() -> FastAPI:
@@ -20,6 +25,11 @@ def create_app() -> FastAPI:
     # --- Routers ---
     app.include_router(health_router, prefix="/api/v1", tags=["health"])
     app.include_router(auth_router, prefix="/api/v1/auth", tags=["auth"])
+    app.include_router(dashboard_router, prefix="/api/v1/dashboard", tags=["dashboard"])
+    app.include_router(papers_router, prefix="/api/v1/auth/papers", tags=["papers"])
+    app.include_router(users_router, prefix="/api/v1/auth/users", tags=["users"])
+    app.include_router(venues_router, prefix="/api/v1/venues", tags=["venues"])
+    app.include_router(labs_router, prefix="/api/v1/labs", tags=["labs"])
 
     return app
 

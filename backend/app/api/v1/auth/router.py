@@ -3,11 +3,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.auth import service
 from app.api.v1.auth.schemas import (
+    CoordinatorRegisterRequest,
     LoginRequest,
     MessageResponse,
     RegisterRequest,
+    ResendVerificationRequest,
     TokenResponse,
     UserResponse,
+    VerifyEmailRequest,
 )
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
@@ -16,9 +19,26 @@ from app.models.user import User
 router = APIRouter()
 
 
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+async def _build_user_response(db: AsyncSession, user: User) -> UserResponse:
+    labs = await service.load_user_labs(db, user.user_id)
+    return UserResponse(
+        user_id=user.user_id,
+        email=user.email,
+        role=user.role,
+        is_active=user.is_active,
+        full_name=user.full_name,
+        bilkent_id=user.bilkent_id,
+        labs=labs,
+    )
+
+
+@router.post("/register", response_model=MessageResponse, status_code=status.HTTP_201_CREATED)
 async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db_session)):
-    """Create a new user account and return a JWT."""
+    """Create a new AUTHOR account and send a verification email.
+
+    Role is pinned server-side — clients cannot self-elevate. Coordinators
+    must use /auth/register-coordinator.
+    """
     existing = await service.get_user_by_email(db, body.email)
     if existing:
         raise HTTPException(
@@ -26,16 +46,46 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db_sess
             detail="A user with this email already exists",
         )
 
-    user = await service.create_user(
+    await service.create_user(
         db,
         email=body.email,
         password=body.password,
-        role=body.role,
         full_name=body.full_name,
         bilkent_id=body.bilkent_id,
     )
-    token = service.create_token_for_user(user)
-    return TokenResponse(access_token=token)
+    return MessageResponse(detail="Account created. Please check your email to verify your account.")
+
+
+@router.post(
+    "/register-coordinator",
+    response_model=MessageResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def register_coordinator(
+    body: CoordinatorRegisterRequest,
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Create a LAB_DIRECTOR user and their lab in a single transaction.
+    Sends a verification email — user must verify before logging in."""
+    if await service.get_user_by_email(db, body.email):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A user with this email already exists",
+        )
+    if await service.get_lab_by_name(db, body.lab_name):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A lab with this name already exists",
+        )
+
+    await service.create_coordinator_with_lab(
+        db,
+        email=body.email,
+        password=body.password,
+        full_name=body.full_name,
+        lab_name=body.lab_name,
+    )
+    return MessageResponse(detail="Lab created. Please check your email to verify your account.")
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -47,22 +97,52 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db_session)):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
+    if not user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email before logging in",
+        )
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is deactivated",
         )
     token = service.create_token_for_user(user)
-    return TokenResponse(access_token=token)
+    return TokenResponse(access_token=token, user=await _build_user_response(db, user))
 
 
 @router.get("/me", response_model=UserResponse)
-async def get_me(current_user: User = Depends(get_current_user)):
-    """Return the profile of the currently authenticated user."""
-    return current_user
+async def get_me(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Return the profile of the currently authenticated user, with labs."""
+    return await _build_user_response(db, current_user)
 
 
 @router.post("/logout", response_model=MessageResponse)
 async def logout(current_user: User = Depends(get_current_user)):
     """Placeholder logout (JWT is stateless -- client discards token)."""
     return MessageResponse(detail="Successfully logged out")
+
+
+@router.post("/verify-email", response_model=MessageResponse)
+async def verify_email(body: VerifyEmailRequest, db: AsyncSession = Depends(get_db_session)):
+    """Verify a user's email using the token from the verification link."""
+    user = await service.verify_email(db, body.token)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired verification token",
+        )
+    return MessageResponse(detail="Email verified successfully. You can now log in.")
+
+
+@router.post("/resend-verification", response_model=MessageResponse)
+async def resend_verification(
+    body: ResendVerificationRequest, db: AsyncSession = Depends(get_db_session)
+):
+    """Resend the verification email for an unverified account."""
+    # Always return success to prevent email enumeration
+    await service.resend_verification_email(db, body.email)
+    return MessageResponse(detail="If an account with that email exists, a verification email has been sent.")

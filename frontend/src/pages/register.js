@@ -1,9 +1,9 @@
 // ---------------------------------------------------------------------------
 // register.js — Register form handler
 // ---------------------------------------------------------------------------
-import { apiRequest } from "../services/api.js";
-import { saveToken } from "../services/auth.js";
+import { registerAuthor, registerCoordinator } from "../services/auth.js";
 import { showError, showSuccess, hideMessages } from "../components/banner.js";
+import { showCheckEmailScreen } from "./check-email.js";
 
 /**
  * @param {Function} onRegisterSuccess  callback after successful registration
@@ -16,15 +16,14 @@ export function initRegisterForm(onRegisterSuccess) {
     e.preventDefault();
     hideMessages();
 
-    const full_name  = document.getElementById("reg-name").value.trim();
-    const email      = document.getElementById("reg-email").value.trim();
-    const password   = document.getElementById("reg-password").value;
-    const confirm    = document.getElementById("reg-confirm-password").value;
-    const department = document.getElementById("reg-department").value;
-    const lab        = document.getElementById("reg-lab").value;
-    const bilkent_id = document.getElementById("reg-bilkent-id").value.trim() || null;
+    const authMode = document.getElementById("auth-page")?.dataset.authMode || "reviewer";
+    const btn = document.getElementById("register-btn");
 
-    // Client-side validation
+    const full_name = document.getElementById("reg-name").value.trim();
+    const email     = document.getElementById("reg-email").value.trim();
+    const password  = document.getElementById("reg-password").value;
+    const confirm   = document.getElementById("reg-confirm-password").value;
+
     if (!full_name || !email || !password || !confirm) {
       showError("Please fill in all required fields");
       return;
@@ -37,29 +36,45 @@ export function initRegisterForm(onRegisterSuccess) {
       showError("Passwords do not match");
       return;
     }
-    if (!department) {
-      showError("Please select a department");
-      return;
-    }
-    if (!lab) {
-      showError("Please select a laboratory");
+
+    // ─── Coordinator branch ─────────────────────────────────────────────
+    if (authMode === "coordinator") {
+      const title      = document.getElementById("reg-title")?.value;
+      const uni        = document.getElementById("reg-uni")?.value.trim();
+      const department = document.getElementById("reg-coord-department")?.value.trim();
+      const labName    = document.getElementById("reg-lab-name")?.value.trim();
+      const area       = document.getElementById("reg-area")?.value.trim();
+      const team       = document.getElementById("reg-team")?.value;
+
+      if (!title || !uni || !department || !labName || !area || !team) {
+        showError("Please fill in all lab details");
+        return;
+      }
+
+      setLoading(btn, true);
+      try {
+        const website = document.getElementById("reg-website")?.value.trim() || null;
+        const notes   = document.getElementById("reg-notes")?.value.trim() || null;
+        await registerCoordinator({
+          full_name, email, password,
+          title, university: uni, department,
+          lab_name: labName, research_area: area, team_size: team,
+          website, notes,
+        });
+        showCheckEmailScreen(email);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        setLoading(btn, false);
+      }
       return;
     }
 
-    const btn = document.getElementById("register-btn");
+    // ─── Reviewer / Author branch ───────────────────────────────────────
     setLoading(btn, true);
-
     try {
-      const data = await apiRequest("/auth/register", {
-        method: "POST",
-        body: JSON.stringify({ email, password, full_name, bilkent_id }),
-      });
-
-      saveToken(data.access_token);
-      localStorage.setItem("selected_lab", lab);
-      showSuccess("Account created! Redirecting…");
-
-      setTimeout(() => onRegisterSuccess(), 600);
+      await registerAuthor({ full_name, email, password });
+      showCheckEmailScreen(email);
     } catch (err) {
       showError(err.message);
     } finally {

@@ -6,7 +6,9 @@
 import "./styles/base.css";
 import "./styles/auth.css";
 import "./styles/dashboard.css";
+import "./styles/lab-director.css";
 import "./styles/welcome.css";
+import "./styles/email.css";
 
 // Components
 import { initTheme }           from "./components/theme.js";
@@ -16,39 +18,103 @@ import { initLabSelector }     from "./components/lab-selector.js";
 import { initWelcomePage }     from "./components/welcome.js";
 
 // Pages
-import { initLoginForm }    from "./pages/login.js";
-import { initRegisterForm } from "./pages/register.js";
-import { showDashboard }    from "./pages/dashboard.js";
+import { initLoginForm }           from "./pages/login.js";
+import { initRegisterForm }        from "./pages/register.js";
+import { showDashboard }           from "./pages/dashboard.js";
+import { showLabDirectorDashboard } from "./pages/lab-director-dashboard.js";
+import { showSelectLabPage }       from "./pages/select-lab.js";
+import { initVerifyEmailPage }     from "./pages/verify-email.js";
 
 // Services
-import { isAuthenticated } from "./services/auth.js";
+import { isAuthenticated, clearToken } from "./services/auth.js";
+import {
+  getCurrentUser,
+  clearActiveLab,
+  previewInvitation,
+  joinLabByToken,
+} from "./services/lab-api.js";
+
+// ── Invite link landing ───────────────────────────────────────────────────
+// If the URL carries ?join=<token>, park the token so the post-login flow
+// can redeem it. The token survives a full page reload / login round-trip.
+const urlJoinToken = new URL(window.location.href).searchParams.get("join");
+if (urlJoinToken) {
+  localStorage.setItem("pending_join_token", urlJoinToken);
+  // Strip the param so we don't re-trigger on every reload.
+  const clean = new URL(window.location.href);
+  clean.searchParams.delete("join");
+  window.history.replaceState({}, "", clean.toString());
+}
 
 // ── Bootstrap ──────────────────────────────────────────────────────────────
 initTheme();
-initPasswordToggles();
-initTabs();
-initLabSelector();
-initLoginForm(goToDashboard);
-initRegisterForm(goToDashboard);
 
-// Auto-login if token exists
 const authPage    = document.getElementById("auth-page");
 const welcomePage = document.getElementById("welcome-page");
 
+// ── Email verification landing page ─────────────────────────────────────
+if (window.location.pathname === "/verify-email") {
+  initVerifyEmailPage();
+  // Stop here — don't render the normal app shell
+} else {
+
+initPasswordToggles();
+initTabs();
+initLabSelector();
+initLoginForm(routePostAuth);
+initRegisterForm(routePostAuth);
+
+// If an invite token is parked but the user isn't authenticated yet, jump
+// straight to the auth page so they can sign in and redeem it.
+if (!isAuthenticated() && localStorage.getItem("pending_join_token")) {
+  showInvitePendingHint();
+}
+
 if (isAuthenticated()) {
   if (welcomePage) welcomePage.classList.add("hidden");
-  goToDashboard();
+  if (authPage) authPage.classList.add("hidden");
+  resumeSession();
 } else {
   // Show welcome page, hide auth page
   if (authPage) authPage.classList.add("hidden");
-  initWelcomePage(() => {
-    // Callback when user clicks "Login to System" on welcome page
+  initWelcomePage((mode) => {
+    applyAuthMode(mode || "reviewer");
+    if (welcomePage) welcomePage.classList.add("hidden");
     if (authPage) authPage.classList.remove("hidden");
     if (window.gsap) {
       gsap.from(".auth-logo", { y: -20, opacity: 0, duration: 0.6, ease: "power3.out" });
       gsap.from(".auth-card",  { y: 40,  opacity: 0, duration: 0.8, ease: "power3.out", delay: 0.05 });
     }
   });
+  // Back button on auth page → return to welcome
+  document.getElementById("auth-back-btn")?.addEventListener("click", () => {
+    if (authPage) authPage.classList.add("hidden");
+    if (welcomePage) {
+      welcomePage.classList.remove("hidden");
+      // The transitionToAuth() animation left inline opacity/transform on
+      // the welcome content — clear them so the page is visible again.
+      if (window.gsap) {
+        gsap.set(".welcome-content, .bg-orb, .bg-noise", { clearProps: "all" });
+      }
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+  });
+}
+
+} // end verify-email else
+
+function getAuthMode() {
+  return authPage?.dataset.authMode || "reviewer";
+}
+
+function applyAuthMode(mode) {
+  if (!authPage) return;
+  authPage.dataset.authMode = mode;
+  const tabRegister = document.getElementById("tab-register");
+  if (tabRegister) {
+    tabRegister.textContent = mode === "coordinator" ? "Register & Request Lab" : "Register";
+  }
+  switchTab("login");
 }
 
 // ── Tab switching ──────────────────────────────────────────────────────────
@@ -62,30 +128,140 @@ function initTabs() {
 
 function switchTab(tab) {
   const isLogin = tab === "login";
+  const mode    = getAuthMode();
 
   document.getElementById("tab-login")?.classList.toggle("active", isLogin);
   document.getElementById("tab-register")?.classList.toggle("active", !isLogin);
   document.getElementById("login-form")?.classList.toggle("hidden", !isLogin);
   document.getElementById("register-form")?.classList.toggle("hidden", isLogin);
+  authPage?.classList.toggle("register-active", !isLogin);
 
   const heading    = document.getElementById("auth-heading");
   const subheading = document.getElementById("auth-subheading");
-  if (heading)    heading.textContent    = isLogin ? "Welcome Back" : "Create Account";
-  if (subheading) subheading.textContent = isLogin
-    ? "Sign in to access your papers and reviews"
-    : "Join Bilsen to submit and review papers";
+
+  if (mode === "coordinator") {
+    if (heading)    heading.textContent    = isLogin ? "Coordinator Sign In" : "Request a Lab";
+    if (subheading) subheading.textContent = isLogin
+      ? "Sign in to manage your lab."
+      : "Register and submit a lab request for admin approval.";
+  } else {
+    if (heading)    heading.textContent    = isLogin ? "Welcome Back" : "Create Account";
+    if (subheading) subheading.textContent = isLogin
+      ? "Sign in to access your papers and reviews"
+      : "Join Bilsen to submit and review papers";
+  }
 
   hideMessages();
 }
 
 // ── Navigation ─────────────────────────────────────────────────────────────
-function goToDashboard() {
-  showDashboard(() => {
-    // On logout callback — reset forms and show auth page
-    document.getElementById("login-form")?.reset();
-    document.getElementById("register-form")?.reset();
-    const logo = document.querySelector(".auth-logo-text");
-    if (logo) logo.textContent = "Bilsen";
-    switchTab("login");
+
+/** Called after login/register — fetches /auth/me and routes. */
+async function routePostAuth(user) {
+  const authed = user ?? (await getCurrentUser().catch(() => null));
+  if (!authed) return logout();
+
+  // If the user arrived via an invite link, redeem the token before routing.
+  const pendingToken = localStorage.getItem("pending_join_token");
+  if (pendingToken) {
+    localStorage.removeItem("pending_join_token");
+    const ok = await tryRedeemInvite(pendingToken);
+    if (ok) {
+      // Refresh user so the new membership shows up in labs[].
+      const refreshed = await getCurrentUser().catch(() => authed);
+      return routePostAuth(refreshed);
+    }
+  }
+
+  showSelectLabPage(authed, {
+    onSelected: (lab) => goToDashboard(authed, lab),
+    onNoLabs:   () => goToDashboard(authed, null),
+    onLogout:   logout,
   });
+}
+
+async function tryRedeemInvite(token) {
+  try {
+    const info = await previewInvitation(token);
+    if (!info.is_usable) {
+      alert(`Invitation to ${info.lab_name} is no longer valid.`);
+      return false;
+    }
+    const ok = confirm(`Join ${info.lab_name} (director: ${info.director_name})?`);
+    if (!ok) return false;
+    const result = await joinLabByToken(token);
+    localStorage.setItem("active_lab_id", result.lab_id);
+    localStorage.setItem("active_lab_name", result.lab_name);
+    localStorage.setItem("active_lab_is_director", "0");
+    return true;
+  } catch (err) {
+    alert(err.message || "Could not redeem invitation.");
+    return false;
+  }
+}
+
+/** Called on reload when a token already exists. */
+async function resumeSession() {
+  try {
+    const user = await getCurrentUser();
+    const activeId = localStorage.getItem("active_lab_id");
+    const active = activeId && user.labs.find((l) => l.lab_id === activeId);
+    if (active) {
+      goToDashboard(user, active);
+    } else {
+      routePostAuth(user);
+    }
+  } catch {
+    logout();
+  }
+}
+
+function goToDashboard(user, activeLab) {
+  document.getElementById("welcome-page")?.classList.add("hidden");
+  document.getElementById("auth-page")?.classList.add("hidden");
+  document.getElementById("select-lab-page")?.classList.add("hidden");
+
+  const onLogout = logout;
+
+  // Dashboard choice is driven by whether the user is the director of the
+  // active lab. A lab_director who is a plain member in some other lab
+  // should see the author dashboard when that lab is active.
+  const isDirectorHere = !!(activeLab && activeLab.is_director);
+  if (isDirectorHere) {
+    showLabDirectorDashboard(onLogout);
+  } else {
+    showDashboard(onLogout);
+  }
+}
+
+async function showInvitePendingHint() {
+  // Preview the lab name asynchronously so the hint can mention it; fall
+  // back to generic text if the preview call fails.
+  const token = localStorage.getItem("pending_join_token");
+  let labName = "";
+  try {
+    const info = await previewInvitation(token);
+    labName = info.lab_name;
+  } catch {}
+  const sub = document.getElementById("auth-subheading");
+  if (sub) {
+    sub.textContent = labName
+      ? `Sign in or register to join ${labName}.`
+      : "Sign in or register to accept your lab invitation.";
+  }
+  if (welcomePage) welcomePage.classList.add("hidden");
+  if (authPage) authPage.classList.remove("hidden");
+}
+
+function logout() {
+  clearToken();
+  clearActiveLab();
+  document.getElementById("dashboard-page")?.classList.add("hidden");
+  document.getElementById("lab-director-page")?.classList.add("hidden");
+  document.getElementById("select-lab-page")?.classList.add("hidden");
+  document.getElementById("auth-page")?.classList.add("hidden");
+  welcomePage?.classList.remove("hidden");
+  document.getElementById("login-form")?.reset();
+  document.getElementById("register-form")?.reset();
+  switchTab("login");
 }

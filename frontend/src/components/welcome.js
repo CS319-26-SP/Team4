@@ -10,7 +10,8 @@ let rafId = null;
 
 /**
  * Initialize the Welcome Page
- * @param {Function} onLoginClick Callback triggered when user clicks "Login to System"
+ * @param {Function} onLoginClick Callback triggered when user clicks one of the auth CTAs.
+ *                                Called with a mode string: "reviewer" or "coordinator".
  */
 export function initWelcomePage(onLoginClick) {
   const welcomePage = document.getElementById("welcome-page");
@@ -35,8 +36,9 @@ export function initWelcomePage(onLoginClick) {
  */
 function initSmoothScroll() {
   lenisInstance = new Lenis({
-    duration: 1.1,
-    smoothWheel: true
+    duration: 0.7,
+    smoothWheel: true,
+    lerp: 0.12,
   });
 
   function raf(time) {
@@ -60,11 +62,11 @@ function initScrollAnimations() {
         trigger: "#features",
         start: "top 80%",
       },
-      y: 40,
+      y: 24,
       opacity: 0,
-      duration: 0.8,
-      stagger: 0.15,
-      ease: "power3.out"
+      duration: 0.45,
+      stagger: 0.08,
+      ease: "power2.out"
     });
 
     // Sub-elements with abstract scroll-fade class
@@ -75,10 +77,10 @@ function initScrollAnimations() {
           trigger: el,
           start: "top 85%",
         },
-        y: 30,
+        y: 18,
         opacity: 0,
-        duration: 0.8,
-        ease: "power3.out"
+        duration: 0.45,
+        ease: "power2.out"
       });
     });
   } else {
@@ -95,12 +97,12 @@ function playIntroSequence() {
     const titleTargets = split.lines && split.lines.length > 0 ? split.lines : ".hero-title";
     const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
 
-    tl.from(".welcome-logo", { y: -20, opacity: 0, duration: 0.7 })
-      .from(".welcome-nav-links", { y: -20, opacity: 0, duration: 0.7 }, "-=0.45")
-      .from(titleTargets, { y: 80, opacity: 0, duration: 1, stagger: 0.12, ease: "power4.out" }, "-=0.2")
-      .from(".eyebrow", { opacity: 0, duration: 0.5 }, "-=0.8")
-      .from(".hero-subtitle, .hero-features li", { y: 25, opacity: 0, duration: 0.8, stagger: 0.1 }, "-=0.55")
-      .from(".request-form-section", { x: 50, opacity: 0, scale: 0.98, duration: 1 }, "-=0.75");
+    tl.from(".welcome-logo", { y: -16, opacity: 0, duration: 0.4 })
+      .from(".welcome-nav-links", { y: -16, opacity: 0, duration: 0.4 }, "-=0.3")
+      .from(titleTargets, { y: 50, opacity: 0, duration: 0.55, stagger: 0.06, ease: "power3.out" }, "-=0.2")
+      .from(".eyebrow", { opacity: 0, duration: 0.3 }, "-=0.5")
+      .from(".hero-subtitle, .hero-features li", { y: 16, opacity: 0, duration: 0.45, stagger: 0.05 }, "-=0.4")
+      .from(".request-form-section", { x: 30, opacity: 0, duration: 0.55 }, "-=0.5");
   }
 }
 
@@ -119,11 +121,17 @@ function attachNavListeners(welcomePage, onLoginClick) {
     });
   });
 
-  // Login transitions
-  const loginBtn = document.getElementById("btn-goto-login");
-  if (loginBtn) {
-    loginBtn.addEventListener("click", () => {
-      transitionToAuth(welcomePage, onLoginClick);
+  // Auth transitions — two CTAs drive the same transition with different modes
+  const reviewerBtn = document.getElementById("btn-auth-reviewer");
+  const coordinatorBtn = document.getElementById("btn-auth-coordinator");
+  if (reviewerBtn) {
+    reviewerBtn.addEventListener("click", () => {
+      transitionToAuth(welcomePage, () => onLoginClick && onLoginClick("reviewer"));
+    });
+  }
+  if (coordinatorBtn) {
+    coordinatorBtn.addEventListener("click", () => {
+      transitionToAuth(welcomePage, () => onLoginClick && onLoginClick("coordinator"));
     });
   }
 }
@@ -175,23 +183,47 @@ function attachFormListener() {
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    const uni = document.getElementById("req-uni").value.trim();
-    const lab = document.getElementById("req-lab").value.trim();
-    const email = document.getElementById("req-email").value.trim();
-    const btn = form.querySelector('button[type="submit"]');
 
-    if (!uni || !lab || !email) {
-      showAlert(alertBox, "Please fill in all fields.", "error");
+    const fields = {
+      name:       document.getElementById("req-name")?.value.trim(),
+      title:      document.getElementById("req-title")?.value,
+      email:      document.getElementById("req-email")?.value.trim(),
+      password:   document.getElementById("req-password")?.value,
+      confirm:    document.getElementById("req-confirm")?.value,
+      uni:        document.getElementById("req-uni")?.value.trim(),
+      department: document.getElementById("req-department")?.value.trim(),
+      lab:        document.getElementById("req-lab")?.value.trim(),
+      area:       document.getElementById("req-area")?.value.trim(),
+      team:       document.getElementById("req-team")?.value,
+      website:    document.getElementById("req-website")?.value.trim(),
+      notes:      document.getElementById("req-notes")?.value.trim(),
+    };
+
+    const required = ["name", "title", "email", "password", "confirm", "uni", "department", "lab", "area", "team"];
+    for (const key of required) {
+      if (!fields[key]) {
+        showAlert(alertBox, "Please fill in all required fields.", "error");
+        return;
+      }
+    }
+    if (fields.password.length < 8) {
+      showAlert(alertBox, "Password must be at least 8 characters.", "error");
+      return;
+    }
+    if (fields.password !== fields.confirm) {
+      showAlert(alertBox, "Passwords do not match.", "error");
       return;
     }
 
+    const btn = form.querySelector('button[type="submit"]');
     const span = btn.querySelector("span");
-    const originalText = span ? span.textContent : "Submit Request";
+    const originalText = span ? span.textContent : "Submit Lab Request";
     if (span) span.textContent = "Sending...";
     btn.disabled = true;
 
+    // TODO: POST to /labs/request once backend exposes the endpoint.
     setTimeout(() => {
-      showAlert(alertBox, "Request sent successfully!", "success");
+      showAlert(alertBox, "Lab request submitted. An administrator will review it shortly.", "success");
       form.reset();
       if (span) span.textContent = originalText;
       btn.disabled = false;

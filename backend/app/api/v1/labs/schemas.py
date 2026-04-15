@@ -1,0 +1,110 @@
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+# ---------------------------------------------------------------------------
+# Lab / member shapes
+# ---------------------------------------------------------------------------
+class DirectorBrief(BaseModel):
+    """Summary of a lab's director, embedded in LabResponse."""
+
+    user_id: uuid.UUID
+    full_name: str | None = None
+    email: str
+
+
+class LabResponse(BaseModel):
+    """GET /labs/current — overview of the active lab."""
+
+    lab_id: uuid.UUID
+    name: str
+    created_at: datetime
+    member_count: int
+    director: DirectorBrief | None = None
+
+
+class LabMemberResponse(BaseModel):
+    """A single row in GET /labs/current/members."""
+
+    user_id: uuid.UUID
+    full_name: str | None = None
+    email: str
+    role: str
+    is_director: bool
+    joined_at: datetime
+
+
+class LabMembersList(BaseModel):
+    """Envelope for GET /labs/current/members."""
+
+    members: list[LabMemberResponse] = []
+
+
+class LabStatsResponse(BaseModel):
+    """GET /labs/current/stats — dashboard counters."""
+
+    member_count: int
+    pending_reviews: int
+    total_papers: int
+    active_invitations: int
+
+
+# ---------------------------------------------------------------------------
+# Invitations
+# ---------------------------------------------------------------------------
+class InvitationResponse(BaseModel):
+    """Single invitation, as returned by list and create endpoints."""
+
+    id: uuid.UUID
+    code: str
+    token: str
+    invite_url: str
+    created_at: datetime
+    expires_at: datetime | None = None
+    max_uses: int | None = None
+    uses_count: int
+    revoked: bool
+    is_usable: bool
+
+
+class InvitationsList(BaseModel):
+    """Envelope for GET /labs/current/invitations."""
+
+    invitations: list[InvitationResponse] = []
+
+
+class InvitationCreateRequest(BaseModel):
+    """Body for POST /labs/current/invitations. Both fields are optional:
+    null max_uses = unlimited, null expires_in_days = never expires."""
+
+    max_uses: int | None = Field(default=None, ge=1, le=10_000)
+    expires_in_days: int | None = Field(default=None, ge=1, le=365)
+
+
+# ---------------------------------------------------------------------------
+# Join endpoints
+# ---------------------------------------------------------------------------
+class InvitationPreviewResponse(BaseModel):
+    """GET /labs/invitations/preview — shown on the public landing page."""
+
+    lab_name: str
+    director_name: str | None = None
+    is_usable: bool
+
+
+class JoinByCodeRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+
+
+class JoinByTokenRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=128)
+
+
+class JoinResponse(BaseModel):
+    """Returned after a successful join."""
+
+    lab_id: uuid.UUID
+    lab_name: str
+    joined_at: datetime

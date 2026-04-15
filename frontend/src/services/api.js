@@ -13,10 +13,12 @@ const API_BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:8000/api/v1"
  */
 export async function apiRequest(endpoint, options = {}) {
   const token = localStorage.getItem("access_token");
+  const activeLabId = localStorage.getItem("active_lab_id");
 
   const headers = {
     "Content-Type": "application/json",
     ...(token && { Authorization: `Bearer ${token}` }),
+    ...(activeLabId && { "X-Lab-Id": activeLabId }),
     ...options.headers,
   };
 

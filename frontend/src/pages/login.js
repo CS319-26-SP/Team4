@@ -1,8 +1,7 @@
 // ---------------------------------------------------------------------------
 // login.js — Login form handler
 // ---------------------------------------------------------------------------
-import { apiRequest } from "../services/api.js";
-import { saveToken } from "../services/auth.js";
+import { login as apiLogin } from "../services/auth.js";
 import { showError, showSuccess, hideMessages } from "../components/banner.js";
 
 /**
@@ -18,14 +17,11 @@ export function initLoginForm(onLoginSuccess) {
 
     const email    = document.getElementById("login-email").value.trim();
     const password = document.getElementById("login-password").value;
-    const lab      = document.getElementById("login-lab").value;
+    const remember = document.getElementById("login-remember")?.checked || false;
+    const mode     = document.getElementById("auth-page")?.dataset.authMode || "reviewer";
 
     if (!email || !password) {
       showError("Please fill in all fields");
-      return;
-    }
-    if (!lab) {
-      showError("Please select a laboratory");
       return;
     }
 
@@ -33,16 +29,21 @@ export function initLoginForm(onLoginSuccess) {
     setLoading(btn, true);
 
     try {
-      const data = await apiRequest("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
-
-      saveToken(data.access_token);
-      localStorage.setItem("selected_lab", lab);
+      const user = await apiLogin({ email, password });
+      // The welcome page CTA splits sign-in into two visual modes, but the
+      // server decides the real role. Keep the user from accidentally using
+      // the "coordinator" entrance with an author account (or vice versa).
+      if (mode === "coordinator" && user.role !== "lab_director") {
+        showError("This account is not a lab coordinator.");
+        return;
+      }
+      if (mode !== "coordinator" && user.role === "lab_director") {
+        showError("Lab coordinators must use the coordinator sign-in.");
+        return;
+      }
+      localStorage.setItem("remember_me", remember ? "1" : "0");
       showSuccess("Login successful! Redirecting…");
-
-      setTimeout(() => onLoginSuccess(), 600);
+      setTimeout(() => onLoginSuccess(user), 400);
     } catch (err) {
       showError(err.message);
     } finally {
