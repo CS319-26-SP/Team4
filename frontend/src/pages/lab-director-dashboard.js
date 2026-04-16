@@ -9,7 +9,15 @@
 import { clearToken } from "../services/auth.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
 import { showLabManagement } from "./lab-management.js";
-import { getCurrentUser, getCurrentLab } from "../services/lab-api.js";
+import { showVenueManagement } from "./venue-management.js";
+import { clearActiveLab } from "../services/lab-api.js";
+import {
+  getCurrentUser,
+  getCurrentLab,
+  getLabMembers,
+  getLabPapers,
+  getLabStats,
+} from "../services/lab-api.js";
 
 const LAB_NAME_MAP = {
   bilsen: "BILSEN Lab",
@@ -44,8 +52,7 @@ const EMPTY_DATA = {
 let currentData = null;
 
 // ── Public entry point ─────────────────────────────────────────────────────
-export async function showLabDirectorDashboard(onLogout) {
-  // Hide every other top-level page, show this one
+export async function showLabDirectorDashboard(onLogout, onSwitchLab) {
   document.getElementById("welcome-page")?.classList.add("hidden");
   document.getElementById("auth-page")?.classList.add("hidden");
   document.getElementById("dashboard-page")?.classList.add("hidden");
@@ -54,14 +61,12 @@ export async function showLabDirectorDashboard(onLogout) {
   currentData = await loadLabDirectorData();
 
   populateHeader(currentData);
+  populateTopbarLab();
   renderKPI(currentData.kpi);
   renderOverviewPreviews(currentData);
-  renderMembers(currentData.members);
   renderPendingAssignments(currentData.pendingAssignments);
   renderActiveReviews(currentData.activeReviews);
   renderLabPapers(currentData.papers);
-  renderActivity(currentData.activities);
-  renderMessages(currentData.threads);
   wireSettingsForms(currentData.user, currentData.lab);
 
   initSidebarNav();
@@ -69,6 +74,7 @@ export async function showLabDirectorDashboard(onLogout) {
   initThemeToggle();
   initProfileButton();
   wireLogout(onLogout);
+  wireSwitchLab(onSwitchLab);
 }
 
 function initProfileButton() {
@@ -92,17 +98,50 @@ function initProfileButton() {
 
 // ── Data loader (swap for real API when backend is ready) ─────────────────
 async function loadLabDirectorData() {
-  // Pulls the authenticated user + active lab from the mock lab-api. When
-  // the real backend lands, swap these for /auth/me and /labs/current calls.
   try {
-    const [user, lab] = await Promise.all([
+    const [user, lab, membersRes, papersArr, stats] = await Promise.all([
       getCurrentUser().catch(() => null),
       getCurrentLab().catch(() => null),
+      getLabMembers().catch(() => ({ members: [] })),
+      getLabPapers().catch(() => []),
+      getLabStats().catch(() => null),
     ]);
+
+    const members = (membersRes.members || []).map((m) => ({
+      name: m.full_name || m.email,
+      role: m.role,
+      is_director: m.is_director,
+      activeReviews: 0,
+      papersAuthored: 0,
+      avgScore: null,
+      lastActivity: m.joined_at,
+    }));
+
+    const papers = (papersArr || []).map((p) => ({
+      title: p.title,
+      author: "—",
+      status: p.status,
+      version: p.version || "v1",
+      submittedAt: p.submitted_at,
+      score: null,
+    }));
+
+    const kpi = [
+      { label: "Lab Members", value: stats?.member_count ?? "—", sub: "Active researchers" },
+      { label: "Papers in Review", value: stats?.pending_reviews ?? "—", sub: "Currently under review" },
+      { label: "Total Papers", value: stats?.total_papers ?? "—", sub: "In this lab" },
+      { label: "Active Invitations", value: stats?.active_invitations ?? "—", sub: "Pending use" },
+      { label: "Acceptance Rate", value: "—", sub: "Last 30 days" },
+      { label: "On-time Reviews", value: "—", sub: "Submitted by deadline" },
+    ];
+
     return {
       ...EMPTY_DATA,
       user: user ? { name: user.full_name, email: user.email } : EMPTY_DATA.user,
       lab: lab ? { name: lab.name } : EMPTY_DATA.lab,
+      kpi,
+      members,
+      papers,
     };
   } catch {
     return EMPTY_DATA;
@@ -124,6 +163,25 @@ function populateHeader(data) {
   setText("ld-greeting", name.split(" ")[0] || "Director");
   setText("ld-lab-name", data.lab?.name || "Your Lab");
   setText("ld-avatar", initials);
+}
+
+function populateTopbarLab() {
+  const labName = localStorage.getItem("active_lab_name") || currentData?.lab?.name || "Lab";
+  const isDir = localStorage.getItem("active_lab_is_director") === "1";
+  const role = isDir ? "Lab Coordinator" : "Author";
+  setText("ld-topbar-lab", labName);
+  setText("ld-topbar-role", role);
+}
+
+function wireSwitchLab(onSwitchLab) {
+  const btn = document.getElementById("ld-switch-lab-btn");
+  if (!btn || !onSwitchLab) return;
+  const clone = btn.cloneNode(true);
+  btn.parentNode.replaceChild(clone, btn);
+  clone.addEventListener("click", () => {
+    clearActiveLab();
+    onSwitchLab();
+  });
 }
 
 // ── KPI cards ──────────────────────────────────────────────────────────────
@@ -187,32 +245,19 @@ function renderOverviewPreviews(data) {
   }
 }
 
-// ── Lab members table ──────────────────────────────────────────────────────
-function renderMembers(members) {
-  const tbody = document.getElementById("ld-members-tbody");
-  const empty = document.getElementById("ld-members-empty");
-  if (!tbody) return;
-
-  if (!members?.length) {
-    tbody.innerHTML = "";
-    empty?.classList.remove("hidden");
-    return;
+async function refreshLabPapers() {
+  try {
+    const papersArr = await getLabPapers();
+    const papers = (papersArr || []).map((p) => ({
+      title: p.title,
+      status: p.status,
+      version: p.version || "v1",
+      submittedAt: p.submitted_at,
+    }));
+    renderLabPapers(papers);
+  } catch (err) {
+    console.error("[lab-director] refreshLabPapers failed:", err);
   }
-
-  empty?.classList.add("hidden");
-  tbody.innerHTML = members
-    .map(
-      (m) => `
-    <tr>
-      <td>${escapeHtml(m.name)}</td>
-      <td><span class="ld-role-tag ${escapeHtml(m.role || "author")}">${escapeHtml(m.role || "author")}</span></td>
-      <td>${m.activeReviews ?? 0}</td>
-      <td>${m.papersAuthored ?? 0}</td>
-      <td>${m.avgScore != null ? Number(m.avgScore).toFixed(1) : "—"}</td>
-      <td>${m.lastActivity ? formatRelative(m.lastActivity) : "—"}</td>
-    </tr>`,
-    )
-    .join("");
 }
 
 // ── Pending assignments list ───────────────────────────────────────────────
@@ -277,139 +322,12 @@ function renderLabPapers(papers) {
       (p) => `
     <tr>
       <td title="${escapeHtml(p.title)}" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(p.title)}</td>
-      <td>${escapeHtml(p.author || "—")}</td>
-      <td><span class="ld-status-badge ${escapeHtml(p.status || "submitted")}">${escapeHtml((p.status || "submitted").replace(/_/g, " "))}</span></td>
-      <td>${escapeHtml(p.version || "—")}</td>
+      <td><span class="ld-status-badge ${escapeHtml(p.status || "draft")}">${escapeHtml((p.status || "draft").replace(/_/g, " "))}</span></td>
+      <td>${escapeHtml(p.version || "v1")}</td>
       <td>${p.submittedAt ? new Date(p.submittedAt).toLocaleDateString() : "—"}</td>
-      <td>${p.score != null ? `${p.score}/5` : "—"}</td>
     </tr>`,
     )
     .join("");
-}
-
-// ── Activity feed ──────────────────────────────────────────────────────────
-function renderActivity(items) {
-  const list = document.getElementById("ld-activity-list");
-  if (!list) return;
-  if (!items?.length) {
-    list.innerHTML = '<div class="ld-empty">No lab activity recorded yet.</div>';
-    return;
-  }
-  list.innerHTML = items
-    .map(
-      (a) => `
-    <div class="ld-activity-item">
-      <span class="ld-activity-dot"></span>
-      <div class="ld-activity-text">
-        <div class="ld-activity-title">${escapeHtml(a.title)}</div>
-        <div class="ld-activity-meta">${escapeHtml(a.details || "")}</div>
-      </div>
-      <span class="ld-activity-time">${a.timestamp ? formatRelative(a.timestamp) : ""}</span>
-    </div>`,
-    )
-    .join("");
-}
-
-// ── Messages ───────────────────────────────────────────────────────────────
-let selectedThreadId = null;
-
-function renderMessages(threads) {
-  const list = document.getElementById("ld-thread-items");
-  const badge = document.getElementById("ld-messages-badge");
-  const search = document.getElementById("ld-thread-search");
-
-  if (!list) return;
-
-  const normalized = Array.isArray(threads) ? threads : [];
-  const unreadCount = normalized.reduce((n, t) => n + (t.unread ? 1 : 0), 0);
-  if (badge) {
-    badge.textContent = String(unreadCount);
-    badge.classList.toggle("hidden", unreadCount === 0);
-  }
-
-  function renderThreadItems(items) {
-    if (!items.length) {
-      list.innerHTML = '<div class="ld-empty">No conversations yet.</div>';
-      return;
-    }
-    list.innerHTML = items
-      .map(
-        (t) => `
-      <div class="ld-thread-item ${t.id === selectedThreadId ? "active" : ""}" data-ld-thread="${escapeHtml(t.id)}">
-        <div class="ld-thread-top">
-          <span class="ld-thread-name">${escapeHtml(t.name)}${t.unread ? '<span class="ld-thread-unread"></span>' : ""}</span>
-          <span class="ld-thread-time">${t.updatedAt ? formatRelative(t.updatedAt) : ""}</span>
-        </div>
-        <div class="ld-thread-preview">${escapeHtml(t.preview || "")}</div>
-      </div>`,
-      )
-      .join("");
-    list.querySelectorAll("[data-ld-thread]").forEach((el) => {
-      el.addEventListener("click", () => openThread(el.dataset.ldThread));
-    });
-  }
-
-  renderThreadItems(normalized);
-
-  if (search) {
-    const clone = search.cloneNode(true);
-    search.parentNode.replaceChild(clone, search);
-    clone.addEventListener("input", (e) => {
-      const q = e.target.value.trim().toLowerCase();
-      const filtered = normalized.filter(
-        (t) =>
-          t.name.toLowerCase().includes(q) ||
-          (t.preview || "").toLowerCase().includes(q),
-      );
-      renderThreadItems(filtered);
-    });
-  }
-
-  // Composer — disabled until backend wires up sending
-  const form = document.getElementById("ld-conv-form");
-  if (form) {
-    const clone = form.cloneNode(true);
-    form.parentNode.replaceChild(clone, form);
-    clone.addEventListener("submit", (e) => {
-      e.preventDefault();
-      // TODO(backend-integration): POST new message to /messages/:threadId
-    });
-  }
-}
-
-function openThread(threadId) {
-  if (!currentData) return;
-  const thread = (currentData.threads || []).find((t) => t.id === threadId);
-  selectedThreadId = threadId;
-
-  document
-    .querySelectorAll("#ld-thread-items [data-ld-thread]")
-    .forEach((el) => el.classList.toggle("active", el.dataset.ldThread === threadId));
-
-  setText("ld-conv-title", thread?.name || "Conversation");
-  setText("ld-conv-sub", thread?.subtitle || "");
-
-  const body = document.getElementById("ld-conv-body");
-  if (body) {
-    const messages = thread?.messages || [];
-    body.innerHTML = messages.length
-      ? messages
-          .map(
-            (m) => `
-        <div class="ld-msg ${m.direction === "outgoing" ? "outgoing" : "incoming"}">
-          ${escapeHtml(m.text)}
-          <span class="ld-msg-time">${m.timestamp ? formatRelative(m.timestamp) : ""}</span>
-        </div>`,
-          )
-          .join("")
-      : '<div class="ld-empty">No messages in this conversation yet.</div>';
-    body.scrollTop = body.scrollHeight;
-  }
-
-  const input = document.getElementById("ld-conv-input");
-  const send = document.getElementById("ld-conv-send");
-  if (input) input.disabled = !thread;
-  if (send) send.disabled = !thread;
 }
 
 // ── Settings ───────────────────────────────────────────────────────────────
@@ -451,6 +369,19 @@ function wireSettingsForms(user, lab) {
 
 // ── Sidebar navigation ─────────────────────────────────────────────────────
 function initSidebarNav() {
+  // Expandable Lab Management group
+  const toggle = document.getElementById("ld-lab-mgmt-toggle");
+  const sub = document.getElementById("ld-lab-mgmt-sub");
+  if (toggle && sub) {
+    const toggleClone = toggle.cloneNode(true);
+    toggle.parentNode.replaceChild(toggleClone, toggle);
+    toggleClone.addEventListener("click", () => {
+      sub.classList.toggle("hidden");
+      toggleClone.classList.toggle("expanded");
+    });
+  }
+
+  // All section links (including sub-items)
   const links = document.querySelectorAll("#lab-director-page .sidebar-link[data-ld-section]");
   links.forEach((link) => {
     const clone = link.cloneNode(true);
@@ -469,15 +400,20 @@ function initSidebarNav() {
       if (target) {
         target.classList.remove("hidden");
         target.style.animation = "none";
-        // eslint-disable-next-line no-void
         void target.offsetHeight;
         target.style.animation = "";
       }
       setText("ld-topbar-title", clone.querySelector("span")?.textContent || "");
       document.getElementById("ld-sidebar")?.classList.remove("open");
 
-      if (section === "lab-management") {
-        showLabManagement();
+      if (section === "lab-members" || section === "lab-settings") {
+        showLabManagement(section);
+      }
+      if (section === "lab-papers") {
+        refreshLabPapers();
+      }
+      if (section === "venues") {
+        showVenueManagement();
       }
     });
   });

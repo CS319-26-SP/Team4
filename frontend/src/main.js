@@ -222,15 +222,13 @@ function goToDashboard(user, activeLab) {
   document.getElementById("select-lab-page")?.classList.add("hidden");
 
   const onLogout = logout;
+  const onSwitchLab = () => routePostAuth(user);
 
-  // Dashboard choice is driven by whether the user is the director of the
-  // active lab. A lab_director who is a plain member in some other lab
-  // should see the author dashboard when that lab is active.
   const isDirectorHere = !!(activeLab && activeLab.is_director);
   if (isDirectorHere) {
-    showLabDirectorDashboard(onLogout);
+    showLabDirectorDashboard(onLogout, onSwitchLab);
   } else {
-    showDashboard(onLogout);
+    showDashboard(onLogout, onSwitchLab);
   }
 }
 

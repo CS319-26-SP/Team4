@@ -635,11 +635,14 @@
           </button>
           <h2 id="topbar-title" class="topbar-title">Overview</h2>
           <div class="topbar-right">
+            <button id="dash-switch-lab-btn" class="topbar-lab-switcher" type="button" title="Switch lab">
+              <span id="dash-topbar-lab" class="topbar-lab-name">Lab</span>
+              <span id="dash-topbar-role" class="topbar-role-label">Author</span>
+            </button>
             <div class="topbar-user">
               <div class="topbar-avatar" id="dash-avatar">U</div>
               <div class="topbar-user-info">
                 <span id="dash-user-name" class="topbar-name"></span>
-                <span id="dash-user-role" class="topbar-role-label"></span>
               </div>
             </div>
           </div>
@@ -914,30 +917,35 @@
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/></svg>
             <span>Overview</span>
           </button>
-          <button class="sidebar-link" data-ld-section="members">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <span>Lab Members</span>
-          </button>
-          <button class="sidebar-link" data-ld-section="lab-management">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
-            <span>Lab Management</span>
-          </button>
+          <div class="sidebar-group">
+            <button class="sidebar-link sidebar-parent" id="ld-lab-mgmt-toggle">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+              <span>Lab Management</span>
+              <svg class="sidebar-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="sidebar-sub hidden" id="ld-lab-mgmt-sub">
+              <button class="sidebar-link sidebar-child" data-ld-section="lab-members">
+                <span>Lab Members</span>
+              </button>
+              <button class="sidebar-link sidebar-child" data-ld-section="lab-papers">
+                <span>Lab Papers</span>
+              </button>
+              <button class="sidebar-link sidebar-child" data-ld-section="lab-settings">
+                <span>Lab Settings</span>
+              </button>
+            </div>
+          </div>
           <button class="sidebar-link" data-ld-section="assignments">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 14l2 2 4-4"/></svg>
             <span>Assignments</span>
           </button>
-          <button class="sidebar-link" data-ld-section="papers">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>
-            <span>Lab Papers</span>
+          <button class="sidebar-link" data-ld-section="venues">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <span>Venues</span>
           </button>
-          <button class="sidebar-link" data-ld-section="activity">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-            <span>Activity</span>
-          </button>
-          <button class="sidebar-link" data-ld-section="messages">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            <span>Messages</span>
-            <span id="ld-messages-badge" class="ld-nav-badge hidden">0</span>
+          <button class="sidebar-link" data-ld-section="profile">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span>Profile</span>
           </button>
           <button class="sidebar-link" data-ld-section="settings">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -974,11 +982,14 @@
           </button>
           <h2 id="ld-topbar-title" class="topbar-title">Overview</h2>
           <div class="topbar-right">
+            <button id="ld-switch-lab-btn" class="topbar-lab-switcher" type="button" title="Switch lab">
+              <span id="ld-topbar-lab" class="topbar-lab-name">Lab</span>
+              <span id="ld-topbar-role" class="topbar-role-label">Coordinator</span>
+            </button>
             <button id="ld-profile-btn" class="topbar-user ld-topbar-user-btn" type="button" aria-label="Open profile">
               <div class="topbar-avatar" id="ld-avatar">LD</div>
               <div class="topbar-user-info">
                 <span id="ld-user-name" class="topbar-name">Lab Director</span>
-                <span class="topbar-role-label">Lab Coordinator</span>
               </div>
             </button>
           </div>
@@ -1022,32 +1033,51 @@
             </div>
           </section>
 
-          <!-- ===== LAB MEMBERS ===== -->
-          <section id="ld-section-members" class="dash-section hidden">
+          <!-- ===== LAB MEMBERS (under Lab Management) ===== -->
+          <section id="ld-section-lab-members" class="dash-section hidden">
             <h2>Lab Members</h2>
-            <p class="section-desc">Researchers in your lab and their current workload.</p>
+            <p class="section-desc">Researchers in your lab. Manage membership and monitor workload.</p>
             <div class="ld-table-card">
               <table class="ld-table">
                 <thead>
                   <tr>
                     <th>Name</th>
+                    <th>Email</th>
                     <th>Role</th>
-                    <th>Active Reviews</th>
-                    <th>Papers Authored</th>
-                    <th>Avg Score Given</th>
-                    <th>Last Activity</th>
+                    <th>Joined</th>
+                    <th style="text-align:right;">Actions</th>
                   </tr>
                 </thead>
-                <tbody id="ld-members-tbody"></tbody>
+                <tbody id="lm-members-tbody"></tbody>
               </table>
-              <div id="ld-members-empty" class="ld-empty hidden">No lab members yet.</div>
+              <div id="lm-members-empty" class="ld-empty hidden">No members yet.</div>
             </div>
           </section>
 
-          <!-- ===== LAB MANAGEMENT ===== -->
-          <section id="ld-section-lab-management" class="dash-section hidden">
-            <h2>Lab Management</h2>
-            <p class="section-desc">Invite researchers, review members, and monitor your lab.</p>
+          <!-- ===== LAB PAPERS (under Lab Management) ===== -->
+          <section id="ld-section-lab-papers" class="dash-section hidden">
+            <h2>Lab Papers</h2>
+            <p class="section-desc">All papers authored by members of your lab.</p>
+            <div class="ld-table-card">
+              <table class="ld-table">
+                <thead>
+                  <tr>
+                    <th>Title</th>
+                    <th>Status</th>
+                    <th>Version</th>
+                    <th>Submitted</th>
+                  </tr>
+                </thead>
+                <tbody id="ld-papers-tbody"></tbody>
+              </table>
+              <div id="ld-papers-empty" class="ld-empty hidden">No lab papers yet.</div>
+            </div>
+          </section>
+
+          <!-- ===== LAB SETTINGS (under Lab Management) ===== -->
+          <section id="ld-section-lab-settings" class="dash-section hidden">
+            <h2>Lab Settings</h2>
+            <p class="section-desc">Invitations, lab stats, and configuration.</p>
 
             <!-- Overview cards -->
             <div class="lm-stats-grid">
@@ -1066,28 +1096,6 @@
               <div class="lm-stat-card">
                 <span class="lm-stat-label">Pending Reviews</span>
                 <span class="lm-stat-value" id="lm-stat-reviews">—</span>
-              </div>
-            </div>
-
-            <!-- Members card -->
-            <div class="ld-subsection">
-              <div class="lm-subsection-header">
-                <h3 class="ld-subsection-title">Members</h3>
-              </div>
-              <div class="ld-table-card">
-                <table class="ld-table">
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Email</th>
-                      <th>Role</th>
-                      <th>Joined</th>
-                      <th style="text-align:right;">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody id="lm-members-tbody"></tbody>
-                </table>
-                <div id="lm-members-empty" class="ld-empty hidden">No members yet.</div>
               </div>
             </div>
 
@@ -1166,61 +1174,67 @@
             </div>
           </section>
 
-          <!-- ===== LAB PAPERS ===== -->
-          <section id="ld-section-papers" class="dash-section hidden">
-            <h2>Lab Papers</h2>
-            <p class="section-desc">All papers authored by members of your lab.</p>
+          <!-- ===== VENUES ===== -->
+          <section id="ld-section-venues" class="dash-section hidden">
+            <h2>Venues</h2>
+            <p class="section-desc">Manage conferences, journals, and workshops where papers can be submitted.</p>
+
+            <div class="lm-subsection-header" style="margin-bottom:1rem">
+              <h3 class="ld-subsection-title">All Venues</h3>
+              <button id="vm-new-btn" class="ld-btn" type="button">+ Add Venue</button>
+            </div>
+
             <div class="ld-table-card">
               <table class="ld-table">
                 <thead>
                   <tr>
-                    <th>Title</th>
-                    <th>Author</th>
-                    <th>Status</th>
-                    <th>Version</th>
-                    <th>Submitted</th>
-                    <th>Score</th>
+                    <th>Name</th>
+                    <th>Type</th>
+                    <th>Deadline</th>
+                    <th>AI Recommended</th>
                   </tr>
                 </thead>
-                <tbody id="ld-papers-tbody"></tbody>
+                <tbody id="vm-venues-tbody"></tbody>
               </table>
-              <div id="ld-papers-empty" class="ld-empty hidden">No lab papers yet.</div>
+              <div id="vm-venues-empty" class="ld-empty hidden">No venues added yet.</div>
             </div>
-          </section>
 
-          <!-- ===== ACTIVITY ===== -->
-          <section id="ld-section-activity" class="dash-section hidden">
-            <h2>Lab Activity</h2>
-            <p class="section-desc">A chronological feed of events across your lab.</p>
-            <div id="ld-activity-list" class="ld-activity-list"></div>
-          </section>
-
-          <!-- ===== MESSAGES ===== -->
-          <section id="ld-section-messages" class="dash-section hidden">
-            <h2>Messages</h2>
-            <p class="section-desc">Conversations with lab members, reviewers, and authors.</p>
-
-            <div class="ld-messages-layout">
-              <aside class="ld-thread-list" id="ld-thread-list">
-                <div class="ld-thread-head">
-                  <input type="search" id="ld-thread-search" class="ld-input" placeholder="Search conversations…" />
-                </div>
-                <div id="ld-thread-items" class="ld-thread-items"></div>
-              </aside>
-
-              <section class="ld-conversation" id="ld-conversation">
-                <header class="ld-conversation-head">
-                  <div class="ld-conversation-title" id="ld-conv-title">Select a conversation</div>
-                  <div class="ld-conversation-sub" id="ld-conv-sub"></div>
-                </header>
-                <div class="ld-conversation-body" id="ld-conv-body">
-                  <div class="ld-empty">No conversation selected.</div>
-                </div>
-                <form id="ld-conv-form" class="ld-conversation-composer">
-                  <input type="text" id="ld-conv-input" class="ld-input" placeholder="Write a message…" disabled />
-                  <button type="submit" class="ld-btn" id="ld-conv-send" disabled>Send</button>
+            <!-- Create venue modal -->
+            <div id="vm-modal-create" class="lm-modal hidden">
+              <div class="lm-modal-backdrop" data-vm-close></div>
+              <div class="lm-modal-card">
+                <h3>Add Venue</h3>
+                <form id="vm-create-form">
+                  <div class="form-group">
+                    <label>Name *</label>
+                    <div class="input-wrapper">
+                      <input type="text" id="vm-name" required placeholder="e.g. CVPR 2026" />
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label>Type</label>
+                    <div class="input-wrapper">
+                      <input type="text" id="vm-type" placeholder="e.g. conference, journal, workshop" />
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label>Deadline</label>
+                    <div class="input-wrapper">
+                      <input type="datetime-local" id="vm-deadline" />
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label style="display:flex;align-items:center;gap:.5rem">
+                      <input type="checkbox" id="vm-ai" />
+                      AI Recommended
+                    </label>
+                  </div>
+                  <div style="display:flex;gap:.5rem;justify-content:flex-end">
+                    <button type="button" class="ld-btn secondary" data-vm-close>Cancel</button>
+                    <button type="submit" class="ld-btn lm-modal-submit">Create</button>
+                  </div>
                 </form>
-              </section>
+              </div>
             </div>
           </section>
 

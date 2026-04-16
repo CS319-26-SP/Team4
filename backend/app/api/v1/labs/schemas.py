@@ -52,6 +52,24 @@ class LabStatsResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Lab switching — author can navigate between labs
+# ---------------------------------------------------------------------------
+class MyLabResponse(BaseModel):
+    """Single entry in GET /labs/my-labs — used by the lab switcher."""
+
+    lab_id: uuid.UUID
+    name: str
+    is_director: bool
+    joined_at: datetime
+
+
+class MyLabsList(BaseModel):
+    """Envelope for GET /labs/my-labs."""
+
+    labs: list[MyLabResponse] = []
+
+
+# ---------------------------------------------------------------------------
 # Invitations
 # ---------------------------------------------------------------------------
 class InvitationResponse(BaseModel):

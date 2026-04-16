@@ -16,6 +16,7 @@ from app.api.v1.labs.schemas import (
     LabMembersList,
     LabResponse,
     LabStatsResponse,
+    MyLabsList,
 )
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
@@ -23,6 +24,23 @@ from app.models.lab import Lab
 from app.models.user import User
 
 router = APIRouter()
+
+
+# ---------------------------------------------------------------------------
+# Lab switching — author can navigate between their labs
+# ---------------------------------------------------------------------------
+@router.get("/my-labs", response_model=MyLabsList)
+async def list_my_labs(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Return all labs the current user is a member of.
+
+    Used by the dashboard lab switcher so an author can go back and
+    forward between labs without re-logging.
+    """
+    labs = await service.list_user_labs(db, user.user_id)
+    return MyLabsList(labs=labs)
 
 
 # ---------------------------------------------------------------------------
@@ -36,6 +54,7 @@ async def get_current_lab(
     return await service.get_lab_overview(db, lab)
 
 
+# lab member
 @router.get("/current/members", response_model=LabMembersList)
 async def list_members(
     lab: Lab = Depends(get_current_director_lab),
@@ -43,6 +62,21 @@ async def list_members(
 ):
     members = await service.list_lab_members(db, lab.lab_id)
     return LabMembersList(members=members)
+
+
+from app.api.v1.auth.papers.router import PaperOut
+from sqlalchemy import select
+from app.models.paper import Paper
+
+# lab paper presenter
+@router.get("/current/papers", response_model=list[PaperOut])
+async def list_papers(
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    stmt = select(Paper).where(Paper.lab_id == lab.lab_id).order_by(Paper.created_at.desc())
+    result = await db.execute(stmt)
+    return result.scalars().all()
 
 
 @router.get("/current/stats", response_model=LabStatsResponse)

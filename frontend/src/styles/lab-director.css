@@ -845,6 +845,7 @@
   position: relative;
   width: 100%;
   max-width: 440px;
+  margin: auto;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
