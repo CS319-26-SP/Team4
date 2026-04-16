@@ -4,7 +4,7 @@
 import { apiRequest } from "../services/api.js";
 import { clearToken } from "../services/auth.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
-import { getCurrentUser } from "../services/lab-api.js";
+import { getCurrentUser, clearActiveLab } from "../services/lab-api.js";
 import { initJoinLab } from "./join-lab.js";
 import { showPaperSubmission } from "./paper-submission.js";
 
@@ -12,7 +12,7 @@ let cachedData = null;
 let allPapers = [];
 
 // ── Public entry point ─────────────────────────────────────────────────────
-export async function showDashboard(onLogout) {
+export async function showDashboard(onLogout, onSwitchLab) {
   let user;
   try {
     user = await getCurrentUser();
@@ -31,11 +31,13 @@ export async function showDashboard(onLogout) {
   document.getElementById("dashboard-page")?.classList.remove("hidden");
 
   populateUserInfo(user);
+  populateDashTopbarLab();
   showRoleSidebar(user.role);
   initSidebarNav();
   initSidebarToggle();
   initDashThemeToggle();
   wireLogout(onLogout);
+  wireDashSwitchLab(onSwitchLab);
   initJoinLab(user);
 
   // Load dashboard data from API
@@ -61,17 +63,30 @@ function populateUserInfo(user) {
     .slice(0, 2);
 
   setText("dash-user-name", displayName);
-  setText("dash-user-role", user.role.replace(/_/g, " "));
   setText("dash-greeting", displayName.split(" ")[0]);
   setText("dash-avatar", initials);
 
-  const labName = localStorage.getItem("selected_lab");
-  const labMap = {
-    bilsen: "BILSEN Lab", cs_ai: "AI Lab", cs_systems: "Systems Lab",
-    cs_theory: "Theory Lab", ee_signals: "Signals Lab", ee_comm: "Comm. Lab",
-    me_robotics: "Robotics Lab",
-  };
-  setText("dash-lab-name", labMap[labName] || "Bilsen");
+  const labName = localStorage.getItem("active_lab_name");
+  setText("dash-lab-name", labName || "Bilsen");
+}
+
+function populateDashTopbarLab() {
+  const labName = localStorage.getItem("active_lab_name") || "Lab";
+  const isDir = localStorage.getItem("active_lab_is_director") === "1";
+  const role = isDir ? "Lab Coordinator" : "Author";
+  setText("dash-topbar-lab", labName);
+  setText("dash-topbar-role", role);
+}
+
+function wireDashSwitchLab(onSwitchLab) {
+  const btn = document.getElementById("dash-switch-lab-btn");
+  if (!btn || !onSwitchLab) return;
+  const clone = btn.cloneNode(true);
+  btn.parentNode.replaceChild(clone, btn);
+  clone.addEventListener("click", () => {
+    clearActiveLab();
+    onSwitchLab();
+  });
 }
 
 // ── Role-based sidebar items ───────────────────────────────────────────────

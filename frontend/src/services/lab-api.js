@@ -312,6 +312,24 @@ export async function getLabStats() {
   return apiRequest("/labs/current/stats");
 }
 
+/** GET /labs/current/papers */
+export async function getLabPapers() {
+  return apiRequest("/labs/current/papers");
+}
+
+/** GET /venues */
+export async function getVenues() {
+  return apiRequest("/venues");
+}
+
+/** POST /venues */
+export async function createVenue({ name, type = null, deadline = null, is_ai_recommended = false }) {
+  return apiRequest("/venues", {
+    method: "POST",
+    body: JSON.stringify({ name, type, deadline, is_ai_recommended }),
+  });
+}
+
 /** GET /labs/current/invitations */
 export async function getInvitations() {
   return apiRequest("/labs/current/invitations");

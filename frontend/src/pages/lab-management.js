@@ -22,12 +22,18 @@ let inited = false;
  * becomes visible. First call wires event listeners; subsequent calls just
  * refresh data.
  */
-export async function showLabManagement() {
+export async function showLabManagement(subSection) {
   if (!inited) {
     wireStaticHandlers();
     inited = true;
   }
-  await refresh();
+  if (subSection === "lab-members") {
+    await refreshMembers();
+  } else if (subSection === "lab-settings") {
+    await refreshSettings();
+  } else {
+    await refresh();
+  }
 }
 
 async function refresh() {
@@ -42,6 +48,28 @@ async function refresh() {
     renderInvites(invitesRes.invitations);
   } catch (err) {
     console.error("[lab-management] refresh failed:", err);
+  }
+}
+
+async function refreshMembers() {
+  try {
+    const membersRes = await getLabMembers();
+    renderMembers(membersRes.members);
+  } catch (err) {
+    console.error("[lab-management] refreshMembers failed:", err);
+  }
+}
+
+async function refreshSettings() {
+  try {
+    const [stats, invitesRes] = await Promise.all([
+      getLabStats(),
+      getInvitations(),
+    ]);
+    renderStats(stats);
+    renderInvites(invitesRes.invitations);
+  } catch (err) {
+    console.error("[lab-management] refreshSettings failed:", err);
   }
 }
 
