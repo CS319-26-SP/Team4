@@ -36,6 +36,7 @@ async def get_current_lab(
     return await service.get_lab_overview(db, lab)
 
 
+# lab member
 @router.get("/current/members", response_model=LabMembersList)
 async def list_members(
     lab: Lab = Depends(get_current_director_lab),
@@ -43,6 +44,21 @@ async def list_members(
 ):
     members = await service.list_lab_members(db, lab.lab_id)
     return LabMembersList(members=members)
+
+
+from app.api.v1.auth.papers.router import PaperOut
+from sqlalchemy import select
+from app.models.paper import Paper
+
+# lab paper presenter
+@router.get("/current/papers", response_model=list[PaperOut])
+async def list_papers(
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    stmt = select(Paper).where(Paper.lab_id == lab.lab_id).order_by(Paper.created_at.desc())
+    result = await db.execute(stmt)
+    return result.scalars().all()
 
 
 @router.get("/current/stats", response_model=LabStatsResponse)
