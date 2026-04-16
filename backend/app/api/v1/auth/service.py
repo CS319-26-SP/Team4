@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.lab import Lab, LabDirector, LabMember
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.utils.email import generate_verification_token, send_verification_email
 
 
@@ -18,23 +18,20 @@ async def create_user(
     *,
     email: str,
     password: str,
-    role: UserRole = UserRole.AUTHOR,
     full_name: str | None = None,
     bilkent_id: str | None = None,
 ) -> User:
     """Hash the password, generate an email-verification token, persist the
     User row, and fire off a verification email via Resend.
 
-    Callers decide the role — HTTP handlers must NOT forward a client-
-    supplied role here. The public /auth/register endpoint always pins
-    this to UserRole.AUTHOR; /auth/register-coordinator pins it to
-    UserRole.LAB_DIRECTOR.
+    Roles are now derived from lab membership + ``is_system_admin``, so
+    no role is pinned here. Lab-director onboarding goes through
+    ``create_coordinator_with_lab`` which inserts the LabDirector row.
     """
     token = generate_verification_token()
     user = User(
         email=email,
         password_hash=hash_password(password),
-        role=role.value,
         full_name=full_name,
         bilkent_id=bilkent_id,
         is_email_verified=False,
@@ -71,7 +68,6 @@ async def create_coordinator_with_lab(
     user = User(
         email=email,
         password_hash=hash_password(password),
-        role=UserRole.LAB_DIRECTOR.value,
         full_name=full_name,
         is_email_verified=False,
         email_verification_token=token,
@@ -81,6 +77,8 @@ async def create_coordinator_with_lab(
     # Flush so both rows have their primary keys before we reference them.
     await db.flush()
 
+    # Directors are also lab_members so that the X-Lab-Id membership check
+    # in get_active_lab keeps working. Workload/point stay at 0 for them.
     db.add_all(
         [
             LabMember(user_id=user.user_id, lab_id=lab.lab_id),
@@ -136,7 +134,9 @@ async def authenticate_user(db: AsyncSession, email: str, password: str) -> User
 
 def create_token_for_user(user: User) -> str:
     """Build a JWT whose 'sub' claim carries the user id."""
-    return create_access_token(data={"sub": str(user.user_id), "role": user.role})
+    return create_access_token(
+        data={"sub": str(user.user_id), "is_system_admin": user.is_system_admin}
+    )
 
 
 async def verify_email(db: AsyncSession, token: str) -> User | None:

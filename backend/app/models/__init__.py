@@ -1,5 +1,5 @@
 from app.models.base import Base
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.models.lab import Lab, LabMember, LabDirector, LabInvitation
 from app.models.session import Session
 from app.models.venue import Venue
@@ -14,7 +14,6 @@ from app.models.evaluation import EvaluationQuestion, ReviewerEvaluation
 __all__ = [
     "Base",
     "User",
-    "UserRole",
     "Lab",
     "LabMember",
     "LabDirector",

@@ -108,9 +108,13 @@ async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID) -> DashboardS
     accepted = sum(1 for p in papers if p.status == "accepted")
     rejected = sum(1 for p in papers if p.status == "rejected")
 
-    # Reviewer points from user record
-    user_q = await db.execute(select(User.reviewer_point).where(User.user_id == uid))
-    reviewer_points = user_q.scalar() or 0.0
+    # Reviewer points are now per-lab on lab_members; aggregate across all
+    # labs the user belongs to for the personal dashboard header.
+    points_q = await db.execute(
+        select(func.coalesce(func.sum(LabMember.reviewer_point), 0.0))
+        .where(LabMember.user_id == uid)
+    )
+    reviewer_points = float(points_q.scalar() or 0.0)
 
     return DashboardStats(
         total_papers_authored=total_authored,

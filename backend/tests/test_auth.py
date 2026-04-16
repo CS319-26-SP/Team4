@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.models.user import User, UserRole
+from app.models.user import User
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -20,8 +20,9 @@ def _make_user(**kwargs) -> User:
         user_id=uuid.uuid4(),
         email="test@bilkent.edu.tr",
         password_hash="$2b$12$hashedvalue",
-        role=UserRole.AUTHOR.value,
+        is_system_admin=False,
         is_active=True,
+        is_email_verified=True,
         full_name="Test User",
         bilkent_id=None,
     )
@@ -199,7 +200,10 @@ class TestGetMe:
             mock_db.execute = AsyncMock(return_value=mock_result)
             yield mock_db
 
-        token_payload = {"sub": str(mock_user.user_id), "role": mock_user.role}
+        token_payload = {
+            "sub": str(mock_user.user_id),
+            "is_system_admin": mock_user.is_system_admin,
+        }
         with (
             patch("app.core.dependencies.decode_access_token", return_value=token_payload),
             patch(f"{_SVC}.load_user_labs", new_callable=AsyncMock, return_value=[]),
@@ -219,7 +223,7 @@ class TestGetMe:
         assert response.status_code == 200
         body = response.json()
         assert body["email"] == mock_user.email
-        assert body["role"] == mock_user.role
+        assert body["is_system_admin"] == mock_user.is_system_admin
 
     def test_get_me_no_token_returns_401(self):
         """Missing Authorization header returns 401."""

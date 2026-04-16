@@ -24,8 +24,9 @@ async def _build_user_response(db: AsyncSession, user: User) -> UserResponse:
     return UserResponse(
         user_id=user.user_id,
         email=user.email,
-        role=user.role,
+        is_system_admin=user.is_system_admin,
         is_active=user.is_active,
+        is_email_verified=user.is_email_verified,
         full_name=user.full_name,
         bilkent_id=user.bilkent_id,
         labs=labs,

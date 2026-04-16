@@ -132,7 +132,6 @@ async def list_lab_members(db: AsyncSession, lab_id: uuid.UUID) -> list[LabMembe
             user_id=user.user_id,
             full_name=user.full_name,
             email=user.email,
-            role=user.role,
             is_director=director_uid is not None,
             joined_at=joined_at,
         )

@@ -16,7 +16,7 @@ class UserOut(BaseModel):
     user_id: UUID
     email: str
     full_name: Optional[str] = None
-    role: str
+    is_system_admin: bool = False
     department: Optional[str] = None
     bilkent_id: Optional[str] = None
     is_active: bool = True

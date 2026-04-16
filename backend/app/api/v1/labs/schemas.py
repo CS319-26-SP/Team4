@@ -31,7 +31,6 @@ class LabMemberResponse(BaseModel):
     user_id: uuid.UUID
     full_name: str | None = None
     email: str
-    role: str
     is_director: bool
     joined_at: datetime
 

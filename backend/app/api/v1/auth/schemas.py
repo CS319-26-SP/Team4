@@ -76,11 +76,16 @@ class LabMembershipResponse(BaseModel):
 
 
 class UserResponse(BaseModel):
-    """Public user representation (no password)."""
+    """Public user representation (no password).
+
+    The old ``role`` string is gone — roles are derived: ``is_system_admin``
+    for admins, and ``labs[].is_director`` for director status on each lab.
+    Author/reviewer is per-paper, not per-user.
+    """
 
     user_id: uuid.UUID
     email: str
-    role: str
+    is_system_admin: bool = False
     is_active: bool
     is_email_verified: bool = False
     full_name: str | None = None

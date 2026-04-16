@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -21,7 +21,12 @@ class Lab(Base):
 
 
 class LabMember(Base):
-    """Junction table: which users belong to which labs."""
+    """Junction table: which users belong to which labs.
+
+    Carries the per-lab reviewer/author data (expertise, workload, points).
+    Directors are tracked in ``lab_directors`` and typically do not have a
+    row here — if they do, the app layer keeps workload/point at 0.
+    """
 
     __tablename__ = "lab_members"
 
@@ -34,6 +39,9 @@ class LabMember(Base):
     joined_at: Mapped[str] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    expertise_topics: Mapped[list[str] | None] = mapped_column(ARRAY(Text), nullable=True)
+    current_workload: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    reviewer_point: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
 
 
 class LabDirector(Base):
