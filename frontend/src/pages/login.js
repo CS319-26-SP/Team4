@@ -15,10 +15,10 @@ export function initLoginForm(onLoginSuccess) {
     e.preventDefault();
     hideMessages();
 
-    const email    = document.getElementById("login-email").value.trim();
+    const email = document.getElementById("login-email").value.trim();
     const password = document.getElementById("login-password").value;
     const remember = document.getElementById("login-remember")?.checked || false;
-    const mode     = document.getElementById("auth-page")?.dataset.authMode || "reviewer";
+    const mode = document.getElementById("auth-page")?.dataset.authMode || "reviewer";
 
     if (!email || !password) {
       showError("Please fill in all fields");
@@ -31,13 +31,14 @@ export function initLoginForm(onLoginSuccess) {
     try {
       const user = await apiLogin({ email, password });
       // The welcome page CTA splits sign-in into two visual modes, but the
-      // server decides the real role. Keep the user from accidentally using
-      // the "coordinator" entrance with an author account (or vice versa).
-      if (mode === "coordinator" && user.role !== "lab_director") {
+      // server decides the real role. Coordinator status is derived from
+      // lab membership: a user is a coordinator if they direct at least one lab.
+      const isDirector = (user.labs ?? []).some((l) => l.is_director);
+      if (mode === "coordinator" && !isDirector) {
         showError("This account is not a lab coordinator.");
         return;
       }
-      if (mode !== "coordinator" && user.role === "lab_director") {
+      if (mode !== "coordinator" && isDirector) {
         showError("Lab coordinators must use the coordinator sign-in.");
         return;
       }
@@ -55,10 +56,10 @@ export function initLoginForm(onLoginSuccess) {
 function setLoading(btn, loading) {
   if (!btn) return;
   btn.disabled = loading;
-  const text    = btn.querySelector(".btn-text");
-  const arrow   = btn.querySelector(".btn-arrow") || btn.querySelector(".btn-icon");
+  const text = btn.querySelector(".btn-text");
+  const arrow = btn.querySelector(".btn-arrow") || btn.querySelector(".btn-icon");
   const spinner = btn.querySelector(".btn-spinner");
-  if (text)    text.style.opacity = loading ? "0" : "1";
-  if (arrow)   arrow.classList.toggle("hidden", loading);
+  if (text) text.style.opacity = loading ? "0" : "1";
+  if (arrow) arrow.classList.toggle("hidden", loading);
   if (spinner) spinner.classList.toggle("hidden", !loading);
 }

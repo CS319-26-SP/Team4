@@ -24,7 +24,7 @@ function loadStore() {
   try {
     const raw = localStorage.getItem(LAB_MOCK_KEY);
     if (raw) return JSON.parse(raw);
-  } catch (_) {}
+  } catch (_) { }
   return seedStore();
 }
 
@@ -54,12 +54,12 @@ function seedStore() {
       },
     },
     users: {
-      [directorA]: { user_id: directorA, full_name: "Prof. Aslı Yılmaz",  email: "asli@bilkent.edu.tr",  role: "lab_director" },
-      [directorB]: { user_id: directorB, full_name: "Prof. Mehmet Kaya",  email: "mehmet@bilkent.edu.tr", role: "lab_director" },
+      [directorA]: { user_id: directorA, full_name: "Prof. Aslı Yılmaz", email: "asli@bilkent.edu.tr", role: "lab_director" },
+      [directorB]: { user_id: directorB, full_name: "Prof. Mehmet Kaya", email: "mehmet@bilkent.edu.tr", role: "lab_director" },
     },
     members: [
-      { user_id: directorA, lab_id: labA, is_director: true,  joined_at: isoNow() },
-      { user_id: directorB, lab_id: labB, is_director: true,  joined_at: isoNow() },
+      { user_id: directorA, lab_id: labA, is_director: true, joined_at: isoNow() },
+      { user_id: directorB, lab_id: labB, is_director: true, joined_at: isoNow() },
     ],
     invitations: [],
   };
@@ -119,18 +119,18 @@ function syncMockStoreFromRealUser(user) {
   const store = loadStore();
 
   store.users[user.user_id] = {
-    user_id:   user.user_id,
+    user_id: user.user_id,
     full_name: user.full_name ?? user.email,
-    email:     user.email,
-    role:      user.role,
+    email: user.email,
+    role: user.role,
   };
 
   const nowIso = new Date().toISOString();
   for (const lab of user.labs ?? []) {
     if (!store.labs[lab.lab_id]) {
       store.labs[lab.lab_id] = {
-        lab_id:     lab.lab_id,
-        name:       lab.name,
+        lab_id: lab.lab_id,
+        name: lab.name,
         created_at: nowIso,
       };
     } else {
@@ -141,10 +141,10 @@ function syncMockStoreFromRealUser(user) {
     );
     if (!exists) {
       store.members.push({
-        user_id:     user.user_id,
-        lab_id:      lab.lab_id,
+        user_id: user.user_id,
+        lab_id: lab.lab_id,
         is_director: !!lab.is_director,
-        joined_at:   nowIso,
+        joined_at: nowIso,
       });
     } else {
       // Keep director flag in sync if it flipped on the backend.
@@ -189,7 +189,10 @@ export async function mockLogin({ email, mode = "reviewer" }) {
       throw new Error("No coordinator account with that email. Register your lab first.");
     }
     if (user.role !== "lab_director") {
-      throw new Error("This account is not a lab coordinator.");
+      const memberOfLab = store.members.some((m) => m.user_id === user.user_id && m.is_director);
+      if (!memberOfLab) {
+        throw new Error("This account is not a lab coordinator.");
+      }
     }
   } else if (!user) {
     // Reviewer mode dev convenience: unknown email → auto-create a researcher
