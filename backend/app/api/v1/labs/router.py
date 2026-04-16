@@ -16,6 +16,7 @@ from app.api.v1.labs.schemas import (
     LabMembersList,
     LabResponse,
     LabStatsResponse,
+    MyLabsList,
 )
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
@@ -23,6 +24,23 @@ from app.models.lab import Lab
 from app.models.user import User
 
 router = APIRouter()
+
+
+# ---------------------------------------------------------------------------
+# Lab switching — author can navigate between their labs
+# ---------------------------------------------------------------------------
+@router.get("/my-labs", response_model=MyLabsList)
+async def list_my_labs(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Return all labs the current user is a member of.
+
+    Used by the dashboard lab switcher so an author can go back and
+    forward between labs without re-logging.
+    """
+    labs = await service.list_user_labs(db, user.user_id)
+    return MyLabsList(labs=labs)
 
 
 # ---------------------------------------------------------------------------

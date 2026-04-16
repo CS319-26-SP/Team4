@@ -11,6 +11,7 @@ from app.api.v1.labs.schemas import (
     InvitationResponse,
     LabMemberResponse,
     LabResponse,
+    MyLabResponse,
 )
 from app.core.config import settings
 from app.models.lab import Lab, LabDirector, LabInvitation, LabMember
@@ -49,6 +50,37 @@ def _to_invitation_response(inv: LabInvitation) -> InvitationResponse:
         revoked=inv.revoked,
         is_usable=inv.is_usable,
     )
+
+
+# ---------------------------------------------------------------------------
+# Lab switching — list all labs a user belongs to
+# ---------------------------------------------------------------------------
+async def list_user_labs(
+    db: AsyncSession, user_id: uuid.UUID
+) -> list[MyLabResponse]:
+    """Return every lab the user is a member of, with director flag.
+    Used by the dashboard lab switcher."""
+    stmt = (
+        select(Lab, LabMember.joined_at, LabDirector.user_id)
+        .join(LabMember, LabMember.lab_id == Lab.lab_id)
+        .outerjoin(
+            LabDirector,
+            (LabDirector.lab_id == Lab.lab_id)
+            & (LabDirector.user_id == user_id),
+        )
+        .where(LabMember.user_id == user_id)
+        .order_by(LabMember.joined_at.asc())
+    )
+    rows = (await db.execute(stmt)).all()
+    return [
+        MyLabResponse(
+            lab_id=lab.lab_id,
+            name=lab.name,
+            is_director=director_uid is not None,
+            joined_at=joined_at,
+        )
+        for lab, joined_at, director_uid in rows
+    ]
 
 
 # ---------------------------------------------------------------------------
