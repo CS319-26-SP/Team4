@@ -193,6 +193,8 @@ function renderKeyboard() {
 }
 
 // ── Keyboard input ─────────────────────────────────────────────────────────
+let physicalKbAttached = false;
+
 function attachKeyboard() {
   // On-screen keyboard clicks
   document.getElementById("wordle-keyboard")?.addEventListener("click", (e) => {
@@ -201,25 +203,22 @@ function attachKeyboard() {
     handleKey(btn.dataset.key);
   });
 
-  // Physical keyboard
-  const handler = (e) => {
-    if (wState?.done) return;
-    if (e.key === "Enter") handleKey("ENTER");
-    else if (e.key === "Backspace") handleKey("⌫");
-    else if (/^[a-zA-Z]$/.test(e.key)) handleKey(e.key.toUpperCase());
-  };
-  document.addEventListener("keydown", handler);
+  // Physical keyboard — attach once, check visibility inline
+  if (!physicalKbAttached) {
+    physicalKbAttached = true;
+    document.addEventListener("keydown", (e) => {
+      if (!wState || wState.done) return;
+      // Only handle when wordle panel is visible
+      const section = document.getElementById("section-game");
+      const panel = document.getElementById("game-panel-wordle");
+      if (!section || section.classList.contains("hidden")) return;
+      if (!panel || panel.classList.contains("hidden")) return;
 
-  // Clean up when section is hidden
-  const observer = new MutationObserver(() => {
-    const section = document.getElementById("section-game");
-    if (section?.classList.contains("hidden")) {
-      document.removeEventListener("keydown", handler);
-      observer.disconnect();
-    }
-  });
-  const section = document.getElementById("section-game");
-  if (section) observer.observe(section, { attributes: true, attributeFilter: ["class"] });
+      if (e.key === "Enter") { e.preventDefault(); handleKey("ENTER"); }
+      else if (e.key === "Backspace") handleKey("⌫");
+      else if (/^[a-zA-Z]$/.test(e.key)) handleKey(e.key.toUpperCase());
+    });
+  }
 }
 
 function handleKey(key) {

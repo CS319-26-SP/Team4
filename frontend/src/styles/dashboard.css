@@ -916,6 +916,9 @@
 .wordle-correct { background: #16a34a; border-color: #16a34a; color: #fff; }
 .wordle-present { background: #ca8a04; border-color: #ca8a04; color: #fff; }
 .wordle-absent  { background: #6b7280; border-color: #6b7280; color: #fff; }
+[data-theme="dark"] .wordle-cell.wordle-correct { background: #16a34a; border-color: #16a34a; color: #fff; }
+[data-theme="dark"] .wordle-cell.wordle-present { background: #ca8a04; border-color: #ca8a04; color: #fff; }
+[data-theme="dark"] .wordle-cell.wordle-absent  { background: #6b7280; border-color: #6b7280; color: #fff; }
 
 .wordle-flip {
   animation: wlFlip .35s ease forwards;
