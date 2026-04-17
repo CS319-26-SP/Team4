@@ -320,6 +320,11 @@ export async function getLabPapers() {
   return apiRequest("/labs/current/papers");
 }
 
+/** GET /auth/papers/{paper_id} */
+export async function getPaperDetails(paperId) {
+  return apiRequest(`/auth/papers/${paperId}`);
+}
+
 /** GET /venues */
 export async function getVenues() {
   return apiRequest("/venues");

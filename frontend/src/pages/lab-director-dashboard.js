@@ -12,12 +12,14 @@ import { showLabManagement } from "./lab-management.js";
 import { showVenueManagement } from "./venue-management.js";
 import { showAssignmentManagement } from "./assignment-management.js";
 import { mountLabSwitcher } from "../components/lab-switcher.js";
+import { showPaperDetails } from "./paper-details.js";
 import {
   getCurrentUser,
   getCurrentLab,
   getLabMembers,
   getLabPapers,
   getLabStats,
+  getLabAssignments,
 } from "../services/lab-api.js";
 
 const LAB_NAME_MAP = {
@@ -100,12 +102,13 @@ function initProfileButton() {
 // ── Data loader (swap for real API when backend is ready) ─────────────────
 async function loadLabDirectorData() {
   try {
-    const [user, lab, membersRes, papersArr, stats] = await Promise.all([
+    const [user, lab, membersRes, papersArr, stats, assignments] = await Promise.all([
       getCurrentUser().catch(() => null),
       getCurrentLab().catch(() => null),
       getLabMembers().catch(() => ({ members: [] })),
       getLabPapers().catch(() => []),
       getLabStats().catch(() => null),
+      getLabAssignments().catch(() => []),
     ]);
 
     const members = (membersRes.members || []).map((m) => ({
@@ -119,6 +122,7 @@ async function loadLabDirectorData() {
     }));
 
     const papers = (papersArr || []).map((p) => ({
+      paper_id: p.paper_id,
       title: p.title,
       author: "—",
       status: p.status,
@@ -126,6 +130,26 @@ async function loadLabDirectorData() {
       submittedAt: p.submitted_at,
       score: null,
     }));
+
+    // Split assignments into pending (submitted status) and active (under_review status)
+    const pendingAssignments = (assignments || [])
+      .filter((a) => a.status === "submitted" || a.status === "pending_coordinator_approval")
+      .map((a) => ({
+        paper_id: a.paper_id,
+        title: a.title,
+        author: a.author_name || "—",
+        submittedAt: a.submitted_at,
+      }));
+
+    const activeReviews = (assignments || [])
+      .filter((a) => a.status === "under_review" || a.status === "revision_requested")
+      .map((a) => ({
+        paper_id: a.paper_id,
+        title: a.title,
+        reviewer: a.reviewer_name || "—",
+        dueAt: a.due_at,
+        status: a.status,
+      }));
 
     const kpi = [
       { label: "Lab Members", value: stats?.member_count ?? "—", sub: "Active researchers" },
@@ -143,6 +167,8 @@ async function loadLabDirectorData() {
       kpi,
       members,
       papers,
+      pendingAssignments,
+      activeReviews,
     };
   } catch {
     return EMPTY_DATA;
@@ -214,7 +240,10 @@ function renderOverviewPreviews(data) {
             <span class="ld-list-item-title">${escapeHtml(p.title)}</span>
             <span class="ld-list-item-meta">${escapeHtml(p.author || "")} · ${p.submittedAt ? formatRelative(p.submittedAt) : ""}</span>
           </div>
-          <button class="ld-btn secondary">Assign</button>
+          <div style="display:flex; gap:8px;">
+            <button class="ld-btn btn-view-ld-details" data-id="${p.paper_id}" style="padding: 4px 8px; font-size: 0.75rem;">View</button>
+            <button class="ld-btn secondary" style="padding: 4px 8px; font-size: 0.75rem;">Assign</button>
+          </div>
         </div>`,
           )
           .join("")
@@ -233,18 +262,29 @@ function renderOverviewPreviews(data) {
             <span class="ld-list-item-title">${escapeHtml(r.title)}</span>
             <span class="ld-list-item-meta">Reviewer: ${escapeHtml(r.reviewer || "—")} · Due ${r.dueAt ? formatRelative(r.dueAt) : "—"}</span>
           </div>
-          <span class="ld-status-badge ${escapeHtml(r.status || "under_review")}">${escapeHtml((r.status || "under_review").replace(/_/g, " "))}</span>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button class="ld-btn btn-view-ld-details" data-id="${r.paper_id}" style="padding: 4px 8px; font-size: 0.75rem;">View</button>
+            <span class="ld-status-badge ${escapeHtml(r.status || "under_review")}">${escapeHtml((r.status || "under_review").replace(/_/g, " "))}</span>
+          </div>
         </div>`,
           )
           .join("")
       : '<div class="ld-empty">No active reviews yet.</div>';
   }
+
+  // Attach listeners to newly rendered buttons
+  document.querySelectorAll(".btn-view-ld-details").forEach(btn => {
+    btn.addEventListener("click", () => {
+      showPaperDetails(btn.dataset.id);
+    });
+  });
 }
 
 async function refreshLabPapers() {
   try {
     const papersArr = await getLabPapers();
     const papers = (papersArr || []).map((p) => ({
+      paper_id: p.paper_id,
       title: p.title,
       status: p.status,
       version: p.version || "v1",
@@ -272,10 +312,19 @@ function renderPendingAssignments(items) {
         <span class="ld-list-item-title">${escapeHtml(p.title)}</span>
         <span class="ld-list-item-meta">${escapeHtml(p.author || "—")} · Submitted ${p.submittedAt ? formatRelative(p.submittedAt) : "—"}</span>
       </div>
-      <button class="ld-btn">Assign Reviewer</button>
+      <div style="display:flex; gap:8px;">
+        <button class="ld-btn btn-view-ld-details" data-id="${p.paper_id}">View Paper</button>
+        <button class="ld-btn secondary">Assign Reviewer</button>
+      </div>
     </div>`,
     )
     .join("");
+
+  list.querySelectorAll(".btn-view-ld-details").forEach(btn => {
+    btn.addEventListener("click", () => {
+      showPaperDetails(btn.dataset.id);
+    });
+  });
 }
 
 // ── Active reviews list ────────────────────────────────────────────────────
@@ -294,10 +343,19 @@ function renderActiveReviews(items) {
         <span class="ld-list-item-title">${escapeHtml(r.title)}</span>
         <span class="ld-list-item-meta">Reviewer: ${escapeHtml(r.reviewer || "—")} · Due ${r.dueAt ? formatRelative(r.dueAt) : "—"}</span>
       </div>
-      <span class="ld-status-badge ${escapeHtml(r.status || "under_review")}">${escapeHtml((r.status || "under_review").replace(/_/g, " "))}</span>
+      <div style="display:flex; align-items:center; gap:12px;">
+        <button class="ld-btn btn-view-ld-details" data-id="${r.paper_id}" style="padding: 6px 12px; font-size: 0.85rem;">View Paper</button>
+        <span class="ld-status-badge ${escapeHtml(r.status || "under_review")}">${escapeHtml((r.status || "under_review").replace(/_/g, " "))}</span>
+      </div>
     </div>`,
     )
     .join("");
+
+  list.querySelectorAll(".btn-view-ld-details").forEach(btn => {
+    btn.addEventListener("click", () => {
+      showPaperDetails(btn.dataset.id);
+    });
+  });
 }
 
 // ── Lab papers table ───────────────────────────────────────────────────────
@@ -321,9 +379,17 @@ function renderLabPapers(papers) {
       <td><span class="ld-status-badge ${escapeHtml(p.status || "draft")}">${escapeHtml((p.status || "draft").replace(/_/g, " "))}</span></td>
       <td>${escapeHtml(p.version || "v1")}</td>
       <td>${p.submittedAt ? new Date(p.submittedAt).toLocaleDateString() : "—"}</td>
+      <td><button class="ld-btn secondary btn-view-ld-paper" data-id="${p.paper_id}">View</button></td>
     </tr>`,
     )
     .join("");
+
+  // Attach listeners
+  tbody.querySelectorAll(".btn-view-ld-paper").forEach(btn => {
+    btn.addEventListener("click", () => {
+      showPaperDetails(btn.dataset.id);
+    });
+  });
 }
 
 // ── Settings ───────────────────────────────────────────────────────────────

@@ -750,6 +750,7 @@
                     <th>Version</th>
                     <th>Score</th>
                     <th>Date</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody id="papers-tbody"></tbody>
@@ -839,6 +840,57 @@
 
           <!-- ===== MY REVIEWS SECTION ===== -->
           <section id="section-my-reviews" class="dash-section hidden"></section>
+
+          <!-- ===== PAPER DETAILS SECTION ===== -->
+          <section id="section-paper-details" class="dash-section hidden">
+            <div class="section-header" style="display:flex; justify-content:space-between; align-items:flex-start;">
+              <div>
+                <button type="button" class="btn btn-ghost btn-sm" id="pd-back-btn" style="margin-bottom: 12px; padding-left: 0;">&larr; Back</button>
+                <h2 id="pd-title" style="margin-bottom: 8px;">Paper Title</h2>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <span id="pd-status" class="am-status pending">Status</span>
+                  <span id="pd-version" style="font-size:.85rem; color:var(--text-secondary);">Version</span>
+                  <span id="pd-submitted" style="font-size:.85rem; color:var(--text-secondary);"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="ld-card" style="margin-bottom: 24px;">
+              <h3 class="ld-card-title" style="margin-bottom: 12px;">Paper Details</h3>
+              <p id="pd-desc" style="font-size:.9rem; color:var(--text-secondary); margin-bottom: 20px;">No description provided.</p>
+              
+              <div class="lm-stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+                <div class="lm-stat-card">
+                  <span class="lm-stat-label">Subject Area</span>
+                  <span class="lm-stat-value" id="pd-subject" style="font-size:1rem; font-weight:500;">—</span>
+                </div>
+                <div class="lm-stat-card">
+                  <span class="lm-stat-label">Keywords</span>
+                  <span class="lm-stat-value" id="pd-keywords" style="font-size:1rem; font-weight:500;">—</span>
+                </div>
+                <div class="lm-stat-card">
+                  <span class="lm-stat-label">Venue</span>
+                  <span class="lm-stat-value" id="pd-venue" style="font-size:1rem; font-weight:500;">—</span>
+                </div>
+                <div class="lm-stat-card">
+                  <span class="lm-stat-label">Co-authors</span>
+                  <span class="lm-stat-value" id="pd-authors" style="font-size:1rem; font-weight:500;">—</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="ld-card" id="pd-overleaf-card" style="margin-bottom: 24px; display: none;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                  <h3 class="ld-card-title">Overleaf Source</h3>
+                  <p class="ld-card-desc">The author has provided an Overleaf link for this paper.</p>
+                </div>
+                <a id="pd-overleaf-link" href="#" target="_blank" class="btn btn-secondary">Open Overleaf</a>
+              </div>
+            </div>
+
+
+          </section>
 
           <!-- ===== VENUES (author) ===== -->
           <section id="section-venues" class="dash-section hidden">
@@ -1130,6 +1182,7 @@
                     <th>Status</th>
                     <th>Version</th>
                     <th>Submitted</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody id="ld-papers-tbody"></tbody>

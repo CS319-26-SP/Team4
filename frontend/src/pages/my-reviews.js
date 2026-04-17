@@ -8,6 +8,7 @@ import {
   requestExtension,
   submitReview,
 } from "../services/lab-api.js";
+import { showPaperDetails } from "./paper-details.js";
 
 export async function showMyReviews() {
   const section = document.getElementById("section-my-reviews");
@@ -126,7 +127,10 @@ async function loadMyAssignments() {
             </div>
             <span class="am-status ${a.status}">${a.status.replace(/_/g, " ")}</span>
           </div>
-          ${actions ? `<div class="mr-card-actions">${actions}</div>` : ""}
+          <div class="mr-card-actions">
+            <button class="btn btn-ghost btn-sm mr-view-paper" data-paper-id="${a.paper_id}">View Paper</button>
+            ${actions}
+          </div>
         </div>`;
     }).join("");
 
@@ -151,6 +155,13 @@ function buildActions(a) {
 }
 
 function wireCardActions(assignments) {
+  // View Paper
+  document.querySelectorAll(".mr-view-paper").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      showPaperDetails(btn.dataset.paperId);
+    });
+  });
+
   // Accept
   document.querySelectorAll(".mr-accept").forEach((btn) => {
     btn.addEventListener("click", async () => {
