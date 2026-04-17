@@ -769,37 +769,37 @@
             <div id="submit-paper-success" class="form-success hidden"></div>
 
             <form id="submit-paper-form" class="paper-form" novalidate>
-              <div class="form-row">
-                <label class="form-field full">
+              <!-- Row 1: Title (2/3) + Venue (1/3) -->
+              <div class="form-row" style="grid-template-columns: 2fr 1fr;">
+                <label class="form-field">
                   <span class="form-label">Title *</span>
                   <input type="text" id="sp-title" required maxlength="500" placeholder="Paper title" />
                 </label>
-              </div>
-
-              <div class="form-row">
-                <label class="form-field full">
-                  <span class="form-label">Short description</span>
-                  <textarea id="sp-desc" rows="3" placeholder="One-paragraph summary"></textarea>
-                </label>
-              </div>
-
-              <div class="form-row">
-                <label class="form-field">
-                  <span class="form-label">Subject area</span>
-                  <input type="text" id="sp-subject" placeholder="e.g. Computer Vision" />
-                </label>
-                <label class="form-field">
-                  <span class="form-label">Keywords (comma separated)</span>
-                  <input type="text" id="sp-keywords" placeholder="vision, transformers, NeRF" />
-                </label>
-              </div>
-
-              <div class="form-row">
                 <label class="form-field">
                   <span class="form-label">Venue</span>
                   <select id="sp-venue">
                     <option value="">— None —</option>
                   </select>
+                </label>
+              </div>
+
+              <!-- Row 2: Short desc -->
+              <div class="form-row">
+                <label class="form-field full">
+                  <span class="form-label">Short description</span>
+                  <textarea id="sp-desc" rows="2" placeholder="One-paragraph summary"></textarea>
+                </label>
+              </div>
+
+              <!-- Row 3: Subject | Keywords | Overleaf -->
+              <div class="form-row" style="grid-template-columns: 1fr 1fr 1fr;">
+                <label class="form-field">
+                  <span class="form-label">Subject area</span>
+                  <input type="text" id="sp-subject" placeholder="e.g. Computer Vision" />
+                </label>
+                <label class="form-field">
+                  <span class="form-label">Keywords</span>
+                  <input type="text" id="sp-keywords" placeholder="vision, transformers, NeRF" />
                 </label>
                 <label class="form-field">
                   <span class="form-label">Overleaf link</span>
@@ -807,29 +807,30 @@
                 </label>
               </div>
 
-              <div class="form-row">
-                <label class="form-field check">
-                  <input type="checkbox" id="sp-use-ai" />
-                  <span>Enable AI-assisted review suggestions</span>
-                </label>
-              </div>
-
-              <div class="form-row">
-                <div class="form-field full">
-                  <span class="form-label">Co-authors</span>
-                  <div id="sp-coauthors" class="coauthor-list"></div>
-                  <button type="button" id="sp-coauthor-add" class="btn btn-ghost btn-sm">+ Add co-author</button>
+              <!-- Row 4: Co-authors and File upload + AI check -->
+              <div class="form-row" style="grid-template-columns: 1fr 1fr; align-items: start;">
+                <!-- Left column: Co-authors -->
+                <div class="form-field">
+                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                    <span class="form-label" style="margin-bottom:0;">Co-authors</span>
+                    <button type="button" id="sp-coauthor-add" class="btn btn-ghost btn-sm" style="padding:2px 8px;">+ Add co-author</button>
+                  </div>
+                  <div id="sp-coauthors" class="coauthor-list" style="margin-bottom:0;"></div>
+                </div>
+                <!-- Right column: File & AI -->
+                <div class="form-field" style="gap:14px;">
+                  <label class="form-field" style="margin:0;">
+                    <span class="form-label">Upload PDF</span>
+                    <input type="file" id="sp-file" accept="application/pdf,.pdf,.doc,.docx" />
+                  </label>
+                  <label class="form-field check" style="margin:0; background: var(--bg-input); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-input);">
+                    <input type="checkbox" id="sp-use-ai" />
+                    <span style="font-size: .8rem; font-weight: 600; color: var(--text-primary);">Enable AI-assisted review suggestions</span>
+                  </label>
                 </div>
               </div>
 
-              <div class="form-row">
-                <label class="form-field full">
-                  <span class="form-label">Upload PDF</span>
-                  <input type="file" id="sp-file" accept="application/pdf,.pdf,.doc,.docx" />
-                </label>
-              </div>
-
-              <div class="form-actions">
+              <div class="form-actions" style="margin-top: 8px; border-top: 1px solid var(--gray-200); padding-top: 16px;">
                 <button type="button" id="sp-save-draft" class="btn btn-secondary">Save Draft</button>
                 <button type="submit" id="sp-submit" class="btn btn-primary">Submit for Review</button>
               </div>

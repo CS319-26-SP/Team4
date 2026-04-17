@@ -28,28 +28,34 @@ export async function showAssignmentManagement() {
     <div id="am-assigned-list" class="am-card-list">
       <div class="am-loading">Loading...</div>
     </div>
+  `;
 
-    <!-- Assign modal -->
-    <div class="lm-modal hidden" id="am-modal">
-      <div class="lm-modal-backdrop"></div>
-      <div class="lm-modal-card">
-        <button type="button" class="lm-modal-close" id="am-modal-close">&times;</button>
-        <h3>Assign Reviewer</h3>
-        <p class="lm-modal-desc">Select a lab member to review this paper.</p>
-        <div class="am-modal-paper" id="am-modal-paper-name"></div>
-        <div class="form-group">
-          <label class="am-label">Reviewer</label>
-          <select id="am-reviewer-select" class="ld-input"></select>
-        </div>
-        <div class="form-group">
-          <label class="am-label">Deadline (optional)</label>
-          <input type="date" id="am-deadline" class="ld-input" />
-        </div>
-        <div class="am-modal-error hidden" id="am-modal-error"></div>
-        <button type="button" class="btn btn-primary lm-modal-submit" id="am-submit-btn">Assign</button>
+  // Mount modal on document.body so it isn't affected by ancestor transforms
+  let modal = document.getElementById("am-modal");
+  if (modal) modal.remove();
+  modal = document.createElement("div");
+  modal.className = "lm-modal hidden";
+  modal.id = "am-modal";
+  modal.innerHTML = `
+    <div class="lm-modal-backdrop"></div>
+    <div class="lm-modal-card">
+      <button type="button" class="lm-modal-close" id="am-modal-close">&times;</button>
+      <h3>Assign Reviewer</h3>
+      <p class="lm-modal-desc">Select a lab member to review this paper.</p>
+      <div class="am-modal-paper" id="am-modal-paper-name"></div>
+      <div class="form-group">
+        <label class="am-label">Reviewer</label>
+        <select id="am-reviewer-select" class="ld-input"></select>
       </div>
+      <div class="form-group">
+        <label class="am-label">Deadline (optional)</label>
+        <input type="date" id="am-deadline" class="ld-input" />
+      </div>
+      <div class="am-modal-error hidden" id="am-modal-error"></div>
+      <button type="button" class="btn btn-primary lm-modal-submit" id="am-submit-btn">Assign</button>
     </div>
   `;
+  document.body.appendChild(modal);
 
   await loadAll();
 }
@@ -65,11 +71,13 @@ async function loadAll() {
     ]);
     cachedMembers = (membersRes.members || []).filter((m) => !m.is_director);
 
-    const assignedPaperIds = new Set(assignments.map((a) => String(a.paper_id)));
+    // Declined assignments don't count — paper should go back to "Waiting"
+    const activeAssignments = assignments.filter((a) => a.status !== "declined");
+    const assignedPaperIds = new Set(activeAssignments.map((a) => String(a.paper_id)));
     const unassigned = papers.filter((p) => !assignedPaperIds.has(String(p.paper_id)));
 
     renderUnassigned(unassigned);
-    renderAssigned(assignments);
+    renderAssigned(activeAssignments);
     wireModal();
   } catch {
     document.getElementById("am-unassigned-list").innerHTML = '<div class="am-empty-card">Failed to load data.</div>';
