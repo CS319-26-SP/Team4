@@ -1,0 +1,6 @@
+docker compose exec -T postgres psql -U postgres -d lab_papers -c \
+"UPDATE users
+ SET is_email_verified = true,
+     is_active = true,
+     email_verification_token = NULL
+ WHERE email = 'abc@gmail.com';"
