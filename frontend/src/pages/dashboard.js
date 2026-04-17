@@ -9,6 +9,7 @@ import { mountLabSwitcher } from "../components/lab-switcher.js";
 import { initJoinLab } from "./join-lab.js";
 import { showPaperSubmission } from "./paper-submission.js";
 import { showAuthorVenues } from "./author-venue.js";
+import { showMyReviews } from "./my-reviews.js";
 
 let cachedData = null;
 let allPapers = [];
@@ -125,6 +126,9 @@ function initSidebarNav() {
       }
       if (section === "venues") {
         showAuthorVenues();
+      }
+      if (section === "my-reviews") {
+        showMyReviews();
       }
 
       // Close sidebar on mobile

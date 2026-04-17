@@ -372,6 +372,60 @@ export async function joinLabByToken(token) {
   });
 }
 
+// ─── Assignments & Reviews ───────────────────────────────────────────────
+
+/** GET /auth/assignments — reviewer's own assignments */
+export async function getMyAssignments() {
+  return apiRequest("/auth/assignments");
+}
+
+/** GET /auth/assignments/lab — all assignments in director's lab */
+export async function getLabAssignments() {
+  return apiRequest("/auth/assignments/lab");
+}
+
+/** POST /auth/assignments — director assigns reviewer to paper */
+export async function createAssignment({ paper_id, reviewer_id, deadline = null }) {
+  return apiRequest("/auth/assignments", {
+    method: "POST",
+    body: JSON.stringify({ paper_id, reviewer_id, deadline }),
+  });
+}
+
+/** PATCH /auth/assignments/{id}/accept */
+export async function acceptAssignment(id) {
+  return apiRequest(`/auth/assignments/${id}/accept`, { method: "PATCH" });
+}
+
+/** PATCH /auth/assignments/{id}/decline */
+export async function declineAssignment(id, { reason, comments = null }) {
+  return apiRequest(`/auth/assignments/${id}/decline`, {
+    method: "PATCH",
+    body: JSON.stringify({ reason, comments }),
+  });
+}
+
+/** POST /auth/assignments/{id}/extension */
+export async function requestExtension(id, { reason, days }) {
+  return apiRequest(`/auth/assignments/${id}/extension`, {
+    method: "POST",
+    body: JSON.stringify({ reason, days }),
+  });
+}
+
+/** POST /auth/assignments/{id}/review */
+export async function submitReview(assignmentId, { score, comments = null, confidential_remarks = null, recommendation }) {
+  return apiRequest(`/auth/assignments/${assignmentId}/review`, {
+    method: "POST",
+    body: JSON.stringify({ score, comments, confidential_remarks, recommendation }),
+  });
+}
+
+/** GET /auth/assignments/{id}/review */
+export async function getReview(assignmentId) {
+  return apiRequest(`/auth/assignments/${assignmentId}/review`);
+}
+
 // ─── Serialization ────────────────────────────────────────────────────────
 
 function serializeInvitation(inv) {

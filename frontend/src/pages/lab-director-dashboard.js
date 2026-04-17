@@ -10,6 +10,7 @@ import { clearToken } from "../services/auth.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
 import { showLabManagement } from "./lab-management.js";
 import { showVenueManagement } from "./venue-management.js";
+import { showAssignmentManagement } from "./assignment-management.js";
 import { mountLabSwitcher } from "../components/lab-switcher.js";
 import {
   getCurrentUser,
@@ -409,6 +410,9 @@ function initSidebarNav() {
       }
       if (section === "venues") {
         showVenueManagement();
+      }
+      if (section === "assign-reviewer") {
+        showAssignmentManagement();
       }
     });
   });

@@ -1,0 +1,287 @@
+// ---------------------------------------------------------------------------
+// my-reviews.js — Reviewer: view assignments, accept/decline, submit review
+// ---------------------------------------------------------------------------
+import {
+  getMyAssignments,
+  acceptAssignment,
+  declineAssignment,
+  requestExtension,
+  submitReview,
+} from "../services/lab-api.js";
+
+export async function showMyReviews() {
+  const section = document.getElementById("section-my-reviews");
+  if (!section) return;
+
+  section.innerHTML = `
+    <h2 class="mr-title">My Reviews</h2>
+    <div id="mr-list" class="mr-list"><div class="mr-loading">Loading assignments...</div></div>
+
+    <!-- Decline modal -->
+    <div class="lm-modal hidden" id="mr-decline-modal">
+      <div class="lm-modal-backdrop"></div>
+      <div class="lm-modal-card">
+        <button type="button" class="lm-modal-close" id="mr-decline-close">&times;</button>
+        <h3>Decline Assignment</h3>
+        <div class="form-group">
+          <label class="am-label">Reason</label>
+          <select id="mr-decline-reason" class="ld-input">
+            <option value="conflict_of_interest">Conflict of Interest</option>
+            <option value="workload">Too Much Workload</option>
+            <option value="out_of_expertise">Out of My Expertise</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="am-label">Comments (optional)</label>
+          <textarea id="mr-decline-comments" class="ld-input" rows="3" placeholder="Additional comments..."></textarea>
+        </div>
+        <div class="am-modal-error hidden" id="mr-decline-error"></div>
+        <button type="button" class="btn btn-primary lm-modal-submit" id="mr-decline-submit">Decline</button>
+      </div>
+    </div>
+
+    <!-- Extension modal -->
+    <div class="lm-modal hidden" id="mr-ext-modal">
+      <div class="lm-modal-backdrop"></div>
+      <div class="lm-modal-card">
+        <button type="button" class="lm-modal-close" id="mr-ext-close">&times;</button>
+        <h3>Request Extension</h3>
+        <div class="form-group">
+          <label class="am-label">Extra Days</label>
+          <input type="number" id="mr-ext-days" class="ld-input" min="1" max="30" value="7" />
+        </div>
+        <div class="form-group">
+          <label class="am-label">Reason</label>
+          <textarea id="mr-ext-reason" class="ld-input" rows="3" placeholder="Why do you need more time?"></textarea>
+        </div>
+        <div class="am-modal-error hidden" id="mr-ext-error"></div>
+        <button type="button" class="btn btn-primary lm-modal-submit" id="mr-ext-submit">Request</button>
+      </div>
+    </div>
+
+    <!-- Review submit modal -->
+    <div class="lm-modal hidden" id="mr-review-modal">
+      <div class="lm-modal-backdrop"></div>
+      <div class="lm-modal-card">
+        <button type="button" class="lm-modal-close" id="mr-review-close">&times;</button>
+        <h3>Submit Review</h3>
+        <div class="form-group">
+          <label class="am-label">Score (1-5)</label>
+          <select id="mr-review-score" class="ld-input">
+            <option value="1">1 - Poor</option>
+            <option value="2">2 - Below Average</option>
+            <option value="3" selected>3 - Average</option>
+            <option value="4">4 - Good</option>
+            <option value="5">5 - Excellent</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="am-label">Recommendation</label>
+          <select id="mr-review-rec" class="ld-input">
+            <option value="accept">Accept</option>
+            <option value="revision">Needs Revision</option>
+            <option value="reject">Reject</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="am-label">Comments</label>
+          <textarea id="mr-review-comments" class="ld-input" rows="4" placeholder="Your review comments..."></textarea>
+        </div>
+        <div class="form-group">
+          <label class="am-label">Confidential Remarks (visible to coordinator only)</label>
+          <textarea id="mr-review-confidential" class="ld-input" rows="2" placeholder="Optional private notes..."></textarea>
+        </div>
+        <div class="am-modal-error hidden" id="mr-review-error"></div>
+        <button type="button" class="btn btn-primary lm-modal-submit" id="mr-review-submit">Submit Review</button>
+      </div>
+    </div>
+  `;
+
+  await loadMyAssignments();
+}
+
+let currentAssignmentId = null;
+
+async function loadMyAssignments() {
+  const list = document.getElementById("mr-list");
+  if (!list) return;
+
+  try {
+    const assignments = await getMyAssignments();
+    if (!assignments.length) {
+      list.innerHTML = '<div class="mr-empty">No review assignments yet.</div>';
+      return;
+    }
+
+    list.innerHTML = assignments.map((a) => {
+      const deadline = a.deadline ? new Date(a.deadline).toLocaleDateString() : "No deadline";
+      const actions = buildActions(a);
+      return `
+        <div class="mr-card" data-id="${a.assignment_id}">
+          <div class="mr-card-top">
+            <div class="mr-card-info">
+              <span class="mr-card-title">${esc(a.title)}</span>
+              <span class="mr-card-meta">Version ${esc(a.version)} &middot; Deadline: ${deadline}</span>
+            </div>
+            <span class="am-status ${a.status}">${a.status.replace(/_/g, " ")}</span>
+          </div>
+          ${actions ? `<div class="mr-card-actions">${actions}</div>` : ""}
+        </div>`;
+    }).join("");
+
+    wireCardActions(assignments);
+  } catch {
+    list.innerHTML = '<div class="mr-empty">Failed to load assignments.</div>';
+  }
+}
+
+function buildActions(a) {
+  if (a.status === "pending") {
+    return `
+      <button class="btn btn-primary btn-sm mr-accept" data-id="${a.assignment_id}">Accept</button>
+      <button class="btn btn-secondary btn-sm mr-decline" data-id="${a.assignment_id}">Decline</button>`;
+  }
+  if (a.status === "in_progress") {
+    return `
+      <button class="btn btn-primary btn-sm mr-submit-review" data-id="${a.assignment_id}">Submit Review</button>
+      <button class="btn btn-ghost btn-sm mr-extension" data-id="${a.assignment_id}">Request Extension</button>`;
+  }
+  return "";
+}
+
+function wireCardActions(assignments) {
+  // Accept
+  document.querySelectorAll(".mr-accept").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        await acceptAssignment(btn.dataset.id);
+        await loadMyAssignments();
+      } catch (err) {
+        alert(err.message || "Failed to accept");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  // Decline
+  document.querySelectorAll(".mr-decline").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      currentAssignmentId = btn.dataset.id;
+      document.getElementById("mr-decline-modal")?.classList.remove("hidden");
+    });
+  });
+
+  // Submit review
+  document.querySelectorAll(".mr-submit-review").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      currentAssignmentId = btn.dataset.id;
+      document.getElementById("mr-review-modal")?.classList.remove("hidden");
+    });
+  });
+
+  // Extension
+  document.querySelectorAll(".mr-extension").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      currentAssignmentId = btn.dataset.id;
+      document.getElementById("mr-ext-modal")?.classList.remove("hidden");
+    });
+  });
+
+  wireDeclineModal();
+  wireExtensionModal();
+  wireReviewModal();
+}
+
+function wireDeclineModal() {
+  const modal = document.getElementById("mr-decline-modal");
+  const close = () => modal?.classList.add("hidden");
+  document.getElementById("mr-decline-close")?.addEventListener("click", close);
+  modal?.querySelector(".lm-modal-backdrop")?.addEventListener("click", close);
+
+  document.getElementById("mr-decline-submit")?.addEventListener("click", async () => {
+    const reason = document.getElementById("mr-decline-reason")?.value;
+    const comments = document.getElementById("mr-decline-comments")?.value || null;
+    const errorEl = document.getElementById("mr-decline-error");
+    const btn = document.getElementById("mr-decline-submit");
+
+    btn.disabled = true;
+    errorEl?.classList.add("hidden");
+    try {
+      await declineAssignment(currentAssignmentId, { reason, comments });
+      close();
+      await loadMyAssignments();
+    } catch (err) {
+      if (errorEl) { errorEl.textContent = err.message; errorEl.classList.remove("hidden"); }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function wireExtensionModal() {
+  const modal = document.getElementById("mr-ext-modal");
+  const close = () => modal?.classList.add("hidden");
+  document.getElementById("mr-ext-close")?.addEventListener("click", close);
+  modal?.querySelector(".lm-modal-backdrop")?.addEventListener("click", close);
+
+  document.getElementById("mr-ext-submit")?.addEventListener("click", async () => {
+    const days = parseInt(document.getElementById("mr-ext-days")?.value || "7", 10);
+    const reason = document.getElementById("mr-ext-reason")?.value || "";
+    const errorEl = document.getElementById("mr-ext-error");
+    const btn = document.getElementById("mr-ext-submit");
+
+    if (!reason.trim()) {
+      if (errorEl) { errorEl.textContent = "Please provide a reason."; errorEl.classList.remove("hidden"); }
+      return;
+    }
+
+    btn.disabled = true;
+    errorEl?.classList.add("hidden");
+    try {
+      await requestExtension(currentAssignmentId, { reason, days });
+      close();
+      await loadMyAssignments();
+    } catch (err) {
+      if (errorEl) { errorEl.textContent = err.message; errorEl.classList.remove("hidden"); }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function wireReviewModal() {
+  const modal = document.getElementById("mr-review-modal");
+  const close = () => modal?.classList.add("hidden");
+  document.getElementById("mr-review-close")?.addEventListener("click", close);
+  modal?.querySelector(".lm-modal-backdrop")?.addEventListener("click", close);
+
+  document.getElementById("mr-review-submit")?.addEventListener("click", async () => {
+    const score = parseInt(document.getElementById("mr-review-score")?.value || "3", 10);
+    const recommendation = document.getElementById("mr-review-rec")?.value;
+    const comments = document.getElementById("mr-review-comments")?.value || null;
+    const confidential_remarks = document.getElementById("mr-review-confidential")?.value || null;
+    const errorEl = document.getElementById("mr-review-error");
+    const btn = document.getElementById("mr-review-submit");
+
+    btn.disabled = true;
+    errorEl?.classList.add("hidden");
+    try {
+      await submitReview(currentAssignmentId, { score, comments, confidential_remarks, recommendation });
+      close();
+      await loadMyAssignments();
+    } catch (err) {
+      if (errorEl) { errorEl.textContent = err.message; errorEl.classList.remove("hidden"); }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function esc(s) {
+  const d = document.createElement("div");
+  d.textContent = s ?? "";
+  return d.innerHTML;
+}

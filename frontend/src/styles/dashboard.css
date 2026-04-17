@@ -794,3 +794,55 @@
   font-size: .82rem;
   padding: 7px 14px;
 }
+
+/* ── Assignment Management (coordinator) ───────────────────────────────── */
+.am-section-title { font-size: 1.2rem; font-weight: 700; margin-bottom: 20px; }
+.am-card-list { display: flex; flex-direction: column; gap: 10px; }
+.am-card {
+  background: var(--bg-card); border: 1px solid var(--border-subtle);
+  border-radius: 10px; padding: 16px 18px;
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap;
+}
+.am-card-main { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 6px; }
+.am-card-top { display: flex; align-items: center; gap: 12px; }
+.am-card-title { font-size: .9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 360px; }
+.am-card-meta { font-size: .78rem; color: var(--text-secondary); }
+.am-card-actions { display: flex; gap: 8px; align-items: center; }
+.am-empty-card { color: var(--text-secondary); font-size: .88rem; padding: 20px 0; }
+.am-loading { color: var(--text-secondary); font-size: .88rem; padding: 16px 0; }
+.am-modal-paper {
+  font-weight: 600; font-size: .92rem; padding: 8px 12px; margin-bottom: 14px;
+  background: var(--brand-50); border: 1px solid var(--brand-100);
+  border-radius: 8px; color: var(--brand-700);
+}
+.am-status {
+  display: inline-block; padding: 3px 10px; border-radius: var(--radius-full);
+  font-size: .7rem; font-weight: 600; text-transform: capitalize; letter-spacing: .04em;
+}
+.am-status.pending, .am-status.waiting { background: #fef3c7; color: #92400e; }
+.am-status.in_progress        { background: var(--brand-50); color: var(--brand-700); }
+.am-status.declined           { background: #fee2e2; color: #991b1b; }
+.am-status.extension_requested { background: #ffedd5; color: #9a3412; }
+[data-theme="dark"] .am-status.pending, [data-theme="dark"] .am-status.waiting { background: rgba(251,191,36,.15); color: #fbbf24; }
+[data-theme="dark"] .am-status.in_progress        { background: rgba(139,92,246,.15); color: var(--brand-400); }
+[data-theme="dark"] .am-status.declined           { background: rgba(239,68,68,.15); color: #fca5a5; }
+[data-theme="dark"] .am-status.extension_requested { background: rgba(251,146,60,.15); color: #fdba74; }
+.am-label { display: block; font-size: .82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px; }
+.am-modal-error { font-size: .82rem; color: #ef4444; margin-top: 6px; }
+.am-modal-error.hidden { display: none; }
+
+/* ── My Reviews (reviewer) ─────────────────────────────────────────────── */
+.mr-title { font-size: 1.2rem; font-weight: 700; margin-bottom: 16px; }
+.mr-list { display: flex; flex-direction: column; gap: 10px; }
+.mr-loading, .mr-empty { color: var(--text-secondary); font-size: .88rem; padding: 24px 0; text-align: center; }
+.mr-card {
+  background: var(--bg-card); border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md); padding: 16px; transition: border-color .15s ease;
+}
+.mr-card:hover { border-color: var(--brand-400); }
+.mr-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.mr-card-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mr-card-title { font-size: .92rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mr-card-meta { font-size: .78rem; color: var(--text-secondary); }
+.mr-card-actions { display: flex; gap: 8px; margin-top: 12px; }
