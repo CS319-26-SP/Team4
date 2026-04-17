@@ -771,6 +771,11 @@
   font-size: .8rem;
 }
 .btn-ghost:hover { color: var(--brand-400, #a78bfa); }
+.btn-danger {
+  background: #dc2626;
+  color: #fff;
+}
+.btn-danger:hover { background: #b91c1c; }
 .btn-sm { padding: 5px 10px; font-size: .78rem; }
 .coauthor-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 0px; max-height: 92px; overflow-y: auto; padding-right: 6px; }
 .coauthor-list::-webkit-scrollbar { width: 6px; }

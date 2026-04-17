@@ -6,6 +6,8 @@ import {
   createAssignment,
   getLabPapers,
   getLabMembers,
+  acceptExtension,
+  rejectExtension,
 } from "../services/lab-api.js";
 
 export async function showAssignmentManagement() {
@@ -122,7 +124,7 @@ function renderAssigned(assignments) {
   }
 
   list.innerHTML = assignments.map((a) => `
-    <div class="am-card">
+    <div class="am-card" ${a.status === "extension_requested" ? 'style="border-color: #fbbf24;"' : ''}>
       <div class="am-card-main">
         <div class="am-card-top">
           <span class="am-card-title">${esc(a.title)}</span>
@@ -134,8 +136,116 @@ function renderAssigned(assignments) {
           Assigned ${a.created_at ? new Date(a.created_at).toLocaleDateString() : "—"}
         </div>
       </div>
+      ${a.status === "extension_requested" ? `
+        <div class="am-card-actions" style="display:flex; gap:8px;">
+          <button class="btn btn-sm btn-primary am-ext-accept" data-id="${a.assignment_id}">Accept</button>
+          <button class="btn btn-sm btn-ghost am-ext-reject" data-id="${a.assignment_id}">Reject</button>
+        </div>
+      ` : ""}
     </div>
   `).join("");
+
+  list.querySelectorAll(".am-ext-accept").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      showExtModal(btn.dataset.id, "accept");
+    });
+  });
+
+  list.querySelectorAll(".am-ext-reject").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      showExtModal(btn.dataset.id, "reject");
+    });
+  });
+}
+
+let extModalConfig = null;
+
+function showExtModal(assignmentId, type) {
+  let modal = document.getElementById("am-ext-modal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.className = "lm-modal hidden";
+    modal.id = "am-ext-modal";
+    modal.innerHTML = `
+      <div class="lm-modal-backdrop" id="am-ext-backdrop"></div>
+      <div class="lm-modal-card">
+        <button type="button" class="lm-modal-close" id="am-ext-close">&times;</button>
+        <h3 id="am-ext-title"></h3>
+        <p class="lm-modal-desc" id="am-ext-desc"></p>
+        <div class="form-group" id="am-ext-input-group">
+          <label class="am-label">Days</label>
+          <input type="number" id="am-ext-days" class="ld-input" value="7" min="1" max="60" />
+        </div>
+        <div class="am-modal-error hidden" id="am-ext-error"></div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top: 16px;">
+          <button type="button" class="btn btn-secondary" id="am-ext-cancel">Cancel</button>
+          <button type="button" class="btn btn-primary" id="am-ext-submit">Confirm</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const closeExt = () => {
+      modal.classList.add("hidden");
+      extModalConfig = null;
+    };
+    
+    document.getElementById("am-ext-backdrop").addEventListener("click", closeExt);
+    document.getElementById("am-ext-close").addEventListener("click", closeExt);
+    document.getElementById("am-ext-cancel").addEventListener("click", closeExt);
+
+    document.getElementById("am-ext-submit").addEventListener("click", async () => {
+      if (!extModalConfig) return;
+      const { id, type } = extModalConfig;
+      const errorEl = document.getElementById("am-ext-error");
+      const submitBtn = document.getElementById("am-ext-submit");
+      
+      errorEl.classList.add("hidden");
+      submitBtn.disabled = true;
+      
+      try {
+        if (type === "accept") {
+          const days = document.getElementById("am-ext-days").value;
+          if (!days) throw new Error("Please enter a valid number of days.");
+          await acceptExtension(id, { days: parseInt(days, 10) });
+        } else {
+          await rejectExtension(id);
+        }
+        closeExt();
+        await loadAll();
+      } catch (err) {
+        errorEl.textContent = err.message || "Operation failed.";
+        errorEl.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  }
+
+  extModalConfig = { id: assignmentId, type };
+  const title = document.getElementById("am-ext-title");
+  const desc = document.getElementById("am-ext-desc");
+  const inputGrp = document.getElementById("am-ext-input-group");
+  const submitBtn = document.getElementById("am-ext-submit");
+
+  document.getElementById("am-ext-error").classList.add("hidden");
+  submitBtn.disabled = false;
+
+  if (type === "accept") {
+    title.textContent = "Accept Extension";
+    desc.textContent = "How many days to extend the deadline?";
+    inputGrp.classList.remove("hidden");
+    submitBtn.textContent = "Accept Extension";
+    submitBtn.className = "btn btn-primary";
+  } else {
+    title.textContent = "Reject Extension";
+    desc.textContent = "Are you sure you want to reject this extension request? The deadline will remain unchanged.";
+    inputGrp.classList.add("hidden");
+    submitBtn.textContent = "Reject Extension";
+    submitBtn.className = "btn btn-danger";
+  }
+
+  modal.classList.remove("hidden");
 }
 
 let selectedPaperId = null;

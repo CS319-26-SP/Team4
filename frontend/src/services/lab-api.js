@@ -413,6 +413,21 @@ export async function requestExtension(id, { reason, days }) {
   });
 }
 
+/** PATCH /auth/assignments/{id}/extension/accept */
+export async function acceptExtension(id, { days }) {
+  return apiRequest(`/auth/assignments/${id}/extension/accept`, {
+    method: "PATCH",
+    body: JSON.stringify({ days }),
+  });
+}
+
+/** PATCH /auth/assignments/{id}/extension/reject */
+export async function rejectExtension(id) {
+  return apiRequest(`/auth/assignments/${id}/extension/reject`, {
+    method: "PATCH",
+  });
+}
+
 /** POST /auth/assignments/{id}/review */
 export async function submitReview(assignmentId, { score, comments = null, confidential_remarks = null, recommendation }) {
   return apiRequest(`/auth/assignments/${assignmentId}/review`, {
