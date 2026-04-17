@@ -4,9 +4,11 @@
 import { apiRequest } from "../services/api.js";
 import { clearToken } from "../services/auth.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
-import { getCurrentUser, clearActiveLab } from "../services/lab-api.js";
+import { getCurrentUser } from "../services/lab-api.js";
+import { mountLabSwitcher } from "../components/lab-switcher.js";
 import { initJoinLab } from "./join-lab.js";
 import { showPaperSubmission } from "./paper-submission.js";
+import { showAuthorVenues } from "./author-venue.js";
 
 let cachedData = null;
 let allPapers = [];
@@ -20,9 +22,6 @@ export async function showDashboard(onLogout, onSwitchLab) {
     clearToken();
     return;
   }
-  // Normalize the shape so the rest of the dashboard code keeps working.
-  if (user && !user.role) user.role = "author";
-
   // Show dashboard, hide other pages
   document.getElementById("welcome-page")?.classList.add("hidden");
   document.getElementById("auth-page")?.classList.add("hidden");
@@ -32,7 +31,7 @@ export async function showDashboard(onLogout, onSwitchLab) {
 
   populateUserInfo(user);
   populateDashTopbarLab();
-  showRoleSidebar(user.role);
+  showRoleSidebar(user);
   initSidebarNav();
   initSidebarToggle();
   initDashThemeToggle();
@@ -79,25 +78,20 @@ function populateDashTopbarLab() {
 }
 
 function wireDashSwitchLab(onSwitchLab) {
-  const btn = document.getElementById("dash-switch-lab-btn");
-  if (!btn || !onSwitchLab) return;
-  const clone = btn.cloneNode(true);
-  btn.parentNode.replaceChild(clone, btn);
-  clone.addEventListener("click", () => {
-    clearActiveLab();
-    onSwitchLab();
+  mountLabSwitcher("dash-switch-lab-btn", {
+    onLabSelected: () => { if (onSwitchLab) onSwitchLab(); },
   });
 }
 
 // ── Role-based sidebar items ───────────────────────────────────────────────
-function showRoleSidebar(role) {
-  // Hide all role-specific items first
+function showRoleSidebar(user) {
   document.querySelectorAll("[class*='sidebar-role-']").forEach((el) => el.classList.add("hidden"));
 
-  if (role === "lab_director") {
+  const isDirector = localStorage.getItem("active_lab_is_director") === "1";
+  if (isDirector) {
     document.querySelectorAll(".sidebar-role-lab_director").forEach((el) => el.classList.remove("hidden"));
   }
-  if (role === "system_admin") {
+  if (user.is_system_admin) {
     document.querySelectorAll(".sidebar-role-system_admin").forEach((el) => el.classList.remove("hidden"));
   }
 }
@@ -126,9 +120,11 @@ function initSidebarNav() {
       // Update topbar title
       setText("topbar-title", clone.querySelector("span")?.textContent || "Overview");
 
-      // Section-specific mount hooks
       if (section === "submit-paper") {
         showPaperSubmission();
+      }
+      if (section === "venues") {
+        showAuthorVenues();
       }
 
       // Close sidebar on mobile
@@ -214,7 +210,7 @@ function renderOverview(data, user) {
   }
 
   // Admin stats
-  if (data?.admin_stats && user.role === "system_admin") {
+  if (data?.admin_stats && user.is_system_admin) {
     const section = document.getElementById("admin-stats-section");
     const grid = document.getElementById("admin-stat-grid");
     if (section && grid) {
@@ -238,7 +234,8 @@ function renderOverview(data, user) {
   }
 
   // Lab director stats
-  if (data?.lab_stats && user.role === "lab_director") {
+  const isDirectorHere = localStorage.getItem("active_lab_is_director") === "1";
+  if (data?.lab_stats && isDirectorHere) {
     const section = document.getElementById("lab-stats-section");
     const grid = document.getElementById("lab-stat-grid");
     const title = document.getElementById("lab-stats-title");

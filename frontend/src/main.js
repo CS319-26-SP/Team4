@@ -222,7 +222,19 @@ function goToDashboard(user, activeLab) {
   document.getElementById("select-lab-page")?.classList.add("hidden");
 
   const onLogout = logout;
-  const onSwitchLab = () => routePostAuth(user);
+  const onSwitchLab = () => {
+    const labId = localStorage.getItem("active_lab_id");
+    if (labId) {
+      const lab = {
+        lab_id: labId,
+        name: localStorage.getItem("active_lab_name") || "Lab",
+        is_director: localStorage.getItem("active_lab_is_director") === "1",
+      };
+      goToDashboard(user, lab);
+    } else {
+      routePostAuth();
+    }
+  };
 
   const isDirectorHere = !!(activeLab && activeLab.is_director);
   if (isDirectorHere) {
@@ -258,7 +270,22 @@ function logout() {
   document.getElementById("lab-director-page")?.classList.add("hidden");
   document.getElementById("select-lab-page")?.classList.add("hidden");
   document.getElementById("auth-page")?.classList.add("hidden");
-  welcomePage?.classList.remove("hidden");
+  if (welcomePage) {
+    welcomePage.classList.remove("hidden");
+    if (window.gsap) {
+      gsap.set(".welcome-content, .bg-orb, .bg-noise", { clearProps: "all" });
+    }
+    window.scrollTo({ top: 0, behavior: "auto" });
+    initWelcomePage((mode) => {
+      applyAuthMode(mode || "reviewer");
+      if (welcomePage) welcomePage.classList.add("hidden");
+      if (authPage) authPage.classList.remove("hidden");
+      if (window.gsap) {
+        gsap.from(".auth-logo", { y: -20, opacity: 0, duration: 0.6, ease: "power3.out" });
+        gsap.from(".auth-card",  { y: 40,  opacity: 0, duration: 0.8, ease: "power3.out", delay: 0.05 });
+      }
+    });
+  }
   document.getElementById("login-form")?.reset();
   document.getElementById("register-form")?.reset();
   switchTab("login");

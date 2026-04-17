@@ -10,7 +10,7 @@ import { clearToken } from "../services/auth.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
 import { showLabManagement } from "./lab-management.js";
 import { showVenueManagement } from "./venue-management.js";
-import { clearActiveLab } from "../services/lab-api.js";
+import { mountLabSwitcher } from "../components/lab-switcher.js";
 import {
   getCurrentUser,
   getCurrentLab,
@@ -109,7 +109,7 @@ async function loadLabDirectorData() {
 
     const members = (membersRes.members || []).map((m) => ({
       name: m.full_name || m.email,
-      role: m.role,
+      role: m.is_director ? "Director" : "Member",
       is_director: m.is_director,
       activeReviews: 0,
       papersAuthored: 0,
@@ -174,13 +174,8 @@ function populateTopbarLab() {
 }
 
 function wireSwitchLab(onSwitchLab) {
-  const btn = document.getElementById("ld-switch-lab-btn");
-  if (!btn || !onSwitchLab) return;
-  const clone = btn.cloneNode(true);
-  btn.parentNode.replaceChild(clone, btn);
-  clone.addEventListener("click", () => {
-    clearActiveLab();
-    onSwitchLab();
+  mountLabSwitcher("ld-switch-lab-btn", {
+    onLabSelected: () => { if (onSwitchLab) onSwitchLab(); },
   });
 }
 

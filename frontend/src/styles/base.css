@@ -4,12 +4,12 @@
 
 /* ---------- Light Theme ---------- */
 :root {
-  --brand-700: #1d4ed8;
-  --brand-600: #1e40af;
-  --brand-500: #2563eb;
-  --brand-400: #3b82f6;
-  --brand-100: #dbeafe;
-  --brand-50:  #eff6ff;
+  --brand-700: #6d28d9;
+  --brand-600: #7c3aed;
+  --brand-500: #8b5cf6;
+  --brand-400: #a78bfa;
+  --brand-100: #ede9fe;
+  --brand-50:  #f5f3ff;
 
   --gray-900: #0f172a;
   --gray-800: #1e293b;
@@ -31,8 +31,9 @@
   --text-secondary: var(--gray-500);
   --text-placeholder: var(--gray-400);
   --text-on-brand: #ffffff;
+  --border-subtle: var(--gray-200);
   --shadow-card:   0 1px 3px rgba(0,0,0,.06), 0 6px 16px rgba(0,0,0,.04);
-  --shadow-focus:  0 0 0 3px rgba(37,99,235,.15);
+  --shadow-focus:  0 0 0 3px rgba(139,92,246,.15);
 
   --color-error:        #dc2626;
   --color-error-bg:     #fef2f2;
@@ -55,20 +56,21 @@
   --bg-input:      #1c1f2e;
   --border-input:  #2a2e3f;
   --border-card:   #232738;
+  --border-subtle: rgba(255,255,255,.1);
   --text-primary:  #e8ecf4;
   --text-secondary: #8892a8;
   --text-placeholder: #5a6278;
   --shadow-card:   0 2px 8px rgba(0,0,0,.35), 0 0 1px rgba(255,255,255,.04);
-  --shadow-focus:  0 0 0 3px rgba(59,130,246,.25);
+  --shadow-focus:  0 0 0 3px rgba(139,92,246,.25);
   --color-error-bg:     #1f1215;
   --color-error-border: #4a1c1c;
   --color-success-bg:   #0f1f15;
   --color-success-border: #1a3a24;
-  --brand-600: #3b82f6;
-  --brand-500: #60a5fa;
-  --brand-400: #93bbfd;
-  --brand-100: #1e3a5f;
-  --brand-50:  #172340;
+  --brand-600: #a78bfa;
+  --brand-500: #8b5cf6;
+  --brand-400: #c4b5fd;
+  --brand-100: #2e1f5e;
+  --brand-50:  #1a1233;
 }
 
 /* ---------- Reset ---------- */

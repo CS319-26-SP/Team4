@@ -898,8 +898,8 @@
   padding: 10px 12px;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 0.8rem;
-  border: 1px solid var(--border-subtle);
-  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--border-input);
+  background: var(--bg-input);
   color: var(--text-primary);
   border-radius: 6px;
   min-width: 0;
@@ -907,8 +907,8 @@
 .lm-modal .form-group { margin-bottom: 14px; }
 .lm-modal .form-group .input-wrapper input {
   padding: 10px 14px;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  border: 1px solid var(--border-input);
   border-radius: 6px;
   color: var(--text-primary);
   font-size: 0.88rem;
@@ -959,7 +959,7 @@
 .join-tabs {
   display: flex;
   gap: 4px;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--gray-100);
   padding: 4px;
   border-radius: 8px;
   margin-bottom: 18px;

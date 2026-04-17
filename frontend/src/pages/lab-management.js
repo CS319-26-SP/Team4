@@ -102,7 +102,7 @@ function renderMembers(members) {
       <tr data-member-id="${escapeHtml(m.user_id)}">
         <td>${escapeHtml(m.full_name)}${m.is_director ? ' <span class="lm-badge">Director</span>' : ""}</td>
         <td>${escapeHtml(m.email)}</td>
-        <td>${escapeHtml(m.role)}</td>
+        <td>${m.is_director ? "Director" : "Member"}</td>
         <td>${formatDate(m.joined_at)}</td>
         <td style="text-align:right;">
           ${

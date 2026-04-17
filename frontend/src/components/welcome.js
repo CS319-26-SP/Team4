@@ -112,7 +112,9 @@ function playIntroSequence() {
 function attachNavListeners(welcomePage, onLoginClick) {
   // Smooth scroll anchors using Lenis
   document.querySelectorAll('a.nav-link').forEach(anchor => {
-    anchor.addEventListener('click', function (e) {
+    const fresh = anchor.cloneNode(true);
+    anchor.parentNode.replaceChild(fresh, anchor);
+    fresh.addEventListener('click', function (e) {
       e.preventDefault();
       const targetId = this.getAttribute('href');
       if (lenisInstance) {
@@ -122,18 +124,17 @@ function attachNavListeners(welcomePage, onLoginClick) {
   });
 
   // Auth transitions — two CTAs drive the same transition with different modes
-  const reviewerBtn = document.getElementById("btn-auth-reviewer");
-  const coordinatorBtn = document.getElementById("btn-auth-coordinator");
-  if (reviewerBtn) {
-    reviewerBtn.addEventListener("click", () => {
-      transitionToAuth(welcomePage, () => onLoginClick && onLoginClick("reviewer"));
+  function rebind(id, mode) {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    const fresh = btn.cloneNode(true);
+    btn.parentNode.replaceChild(fresh, btn);
+    fresh.addEventListener("click", () => {
+      transitionToAuth(welcomePage, () => onLoginClick && onLoginClick(mode));
     });
   }
-  if (coordinatorBtn) {
-    coordinatorBtn.addEventListener("click", () => {
-      transitionToAuth(welcomePage, () => onLoginClick && onLoginClick("coordinator"));
-    });
-  }
+  rebind("btn-auth-reviewer", "reviewer");
+  rebind("btn-auth-coordinator", "coordinator");
 }
 
 /**

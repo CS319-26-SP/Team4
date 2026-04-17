@@ -66,6 +66,24 @@
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
   padding: 40px 36px 36px;
   color: #f3f4f6;
+
+  --bg-input: #1c1f2e;
+  --border-input: #2a2e3f;
+  --text-primary: #e8ecf4;
+  --text-secondary: #8892a8;
+  --text-placeholder: #5a6278;
+  --brand-400: #c4b5fd;
+  --shadow-focus: 0 0 0 3px rgba(139,92,246,.25);
+  --gray-100: #1e2536;
+  --bg-card: #151823;
+}
+
+.select-lab-card {
+  --bg-input: #1c1f2e;
+  --border-input: #2a2e3f;
+  --text-primary: #e8ecf4;
+  --text-secondary: #8892a8;
+  --text-placeholder: #5a6278;
 }
 
 @media (max-width: 480px) {
@@ -264,9 +282,8 @@
 }
 .input-wrapper input::placeholder { color: #4b5563; }
 .input-wrapper input:focus {
-  border-color: #a78bfa;
-  background: rgba(0, 0, 0, 0.5);
-  box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.15);
+  border-color: var(--brand-400);
+  box-shadow: var(--shadow-focus);
 }
 
 .input-wrapper input::placeholder {

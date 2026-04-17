@@ -594,6 +594,10 @@
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838.838-2.872a2 2 0 0 1 .506-.855z"/></svg>
             <span>Reviews</span>
           </button>
+          <button class="sidebar-link" data-section="venues">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <span>Venues</span>
+          </button>
           <!-- Lab Director only -->
           <button class="sidebar-link sidebar-role-lab_director hidden" data-section="lab-management">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -837,6 +841,69 @@
             <h2>My Reviews</h2>
             <p class="section-desc">Review assignments and their statuses will appear here.</p>
             <div id="reviews-list" class="reviews-list"></div>
+          </section>
+
+          <!-- ===== VENUES (author) ===== -->
+          <section id="section-venues" class="dash-section hidden">
+            <h2>Venues</h2>
+            <p class="section-desc">Conferences, journals, and workshops where papers can be submitted.</p>
+
+            <div style="display:flex;justify-content:flex-end;margin-bottom:1rem">
+              <button id="dash-vm-new-btn" class="btn btn-primary" type="button">+ Add Venue</button>
+            </div>
+
+            <div class="ld-table-card">
+              <table class="ld-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Type</th>
+                    <th>Deadline</th>
+                    <th>AI Recommended</th>
+                  </tr>
+                </thead>
+                <tbody id="dash-vm-venues-tbody"></tbody>
+              </table>
+              <div id="dash-vm-venues-empty" class="ld-empty hidden">No venues added yet.</div>
+            </div>
+
+            <!-- Create venue modal (author) -->
+            <div id="dash-vm-modal-create" class="lm-modal hidden">
+              <div class="lm-modal-backdrop" data-dash-vm-close></div>
+              <div class="lm-modal-card">
+                <h3>Add Venue</h3>
+                <form id="dash-vm-create-form">
+                  <div class="form-group">
+                    <label>Name *</label>
+                    <div class="input-wrapper">
+                      <input type="text" id="dash-vm-name" required placeholder="e.g. CVPR 2026" />
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label>Type</label>
+                    <div class="input-wrapper">
+                      <input type="text" id="dash-vm-type" placeholder="e.g. conference, journal, workshop" />
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label>Deadline</label>
+                    <div class="input-wrapper">
+                      <input type="datetime-local" id="dash-vm-deadline" />
+                    </div>
+                  </div>
+                  <div class="form-group">
+                    <label style="display:flex;align-items:center;gap:.5rem">
+                      <input type="checkbox" id="dash-vm-ai" />
+                      AI Recommended
+                    </label>
+                  </div>
+                  <div style="display:flex;gap:.5rem;justify-content:flex-end">
+                    <button type="button" class="btn btn-secondary" data-dash-vm-close>Cancel</button>
+                    <button type="submit" class="btn btn-primary dash-vm-submit">Create</button>
+                  </div>
+                </form>
+              </div>
+            </div>
           </section>
 
           <!-- ===== LAB MANAGEMENT (lab_director) ===== -->
