@@ -79,6 +79,25 @@ async def list_papers(
     return result.scalars().all()
 
 
+# papers still awaiting a reviewer (drives the coordinator's "Assign Reviewer" list)
+@router.get("/current/papers/unassigned", response_model=list[PaperOut])
+async def list_unassigned_papers(
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    stmt = (
+        select(Paper)
+        .where(
+            Paper.lab_id == lab.lab_id,
+            Paper.is_assigned.is_(False),
+            Paper.status != "draft",
+        )
+        .order_by(Paper.submitted_at.desc().nullslast(), Paper.created_at.desc())
+    )
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+
 @router.get("/current/stats", response_model=LabStatsResponse)
 async def get_stats(
     lab: Lab = Depends(get_current_director_lab),

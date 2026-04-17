@@ -1267,6 +1267,36 @@
             </div>
           </section>
 
+          <!-- Assign Reviewer modal -->
+          <div id="ar-modal" class="lm-modal hidden">
+            <div class="lm-modal-backdrop" data-ar-close></div>
+            <div class="lm-modal-card">
+              <button class="lm-modal-close" type="button" data-ar-close aria-label="Close">×</button>
+              <h3>Assign Reviewers</h3>
+              <p class="lm-modal-desc" id="ar-paper-title">Pick one or more reviewers from your lab.</p>
+              <form id="ar-form">
+                <div class="form-group">
+                  <label for="ar-paper-select">Paper</label>
+                  <div class="input-wrapper">
+                    <select id="ar-paper-select" required></select>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label>Reviewers <span class="optional">(select one or more)</span></label>
+                  <div id="ar-reviewer-list" class="ar-reviewer-list"></div>
+                </div>
+                <div class="form-group">
+                  <label for="ar-deadline">Deadline <span class="optional">(defaults to 14 days)</span></label>
+                  <div class="input-wrapper">
+                    <input type="date" id="ar-deadline" />
+                  </div>
+                </div>
+                <div id="ar-error" class="form-error hidden" style="color:var(--danger,#e55);margin-bottom:10px;font-size:.9rem;"></div>
+                <button class="ld-btn lm-modal-submit" type="submit" id="ar-submit">Assign</button>
+              </form>
+            </div>
+          </div>
+
           <!-- ===== VENUES ===== -->
           <section id="ld-section-venues" class="dash-section hidden">
             <h2>Venues</h2>
