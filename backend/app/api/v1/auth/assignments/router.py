@@ -1,0 +1,337 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import BaseModel
+from typing import Optional
+from uuid import UUID
+from datetime import datetime, timedelta, timezone
+
+from app.core.db import get_db_session
+from app.core.dependencies import get_current_user
+from app.models.user import User
+from app.models.assignment import Assignment
+from app.models.paper import Paper
+from app.models.lab import LabDirector, LabMember
+
+router = APIRouter()
+
+
+# ---------------------------------------------------------------------------
+# Schemas
+# ---------------------------------------------------------------------------
+
+class AssignmentOut(BaseModel):
+    assignment_id: UUID
+    paper_id: UUID
+    reviewer_id: UUID
+    title: Optional[str] = None
+    status: str = "pending"
+    deadline: Optional[datetime] = None
+    accepted: Optional[bool] = None
+    version: str = "v1.0"
+    created_at: Optional[datetime] = None
+    assigned_by: Optional[UUID] = None
+    reviewer_email: Optional[str] = None
+    reviewer_name: Optional[str] = None
+
+
+class DeclinePayload(BaseModel):
+    reason: str
+    comments: Optional[str] = None
+
+
+class ExtensionPayload(BaseModel):
+    reason: str
+    days: int
+
+
+class AssignmentCreate(BaseModel):
+    paper_id: UUID
+    reviewer_id: UUID
+    deadline: Optional[datetime] = None
+
+
+# ---------------------------------------------------------------------------
+# Helper: derive status string from Assignment fields
+# ---------------------------------------------------------------------------
+
+def _derive_status(assignment: Assignment) -> str:
+    """Derive a human-readable status from the Assignment model fields.
+
+    The Assignment model has no 'status' column — state is derived:
+      - accepted IS NULL  → pending
+      - accepted = TRUE   → in_progress
+      - accepted = FALSE  → declined
+      - extension_requested = TRUE → extension_requested
+    """
+    if assignment.accepted is None:
+        return "pending"
+    if assignment.accepted is False:
+        return "declined"
+    # accepted is True
+    if assignment.extension_requested and assignment.extension_approved is None:
+        return "extension_requested"
+    return "in_progress"
+
+
+# ---------------------------------------------------------------------------
+# Reviewer endpoints — reviewer assignment
+# ---------------------------------------------------------------------------
+
+# reviewer assignment: list my assignments
+@router.get("", response_model=list[AssignmentOut])
+async def list_assignments(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """List all assignments for the current reviewer."""
+    stmt = (
+        select(Assignment, Paper.title, Paper.version, User.email, User.full_name)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .outerjoin(User, User.user_id == Assignment.reviewer_id)
+        .where(Assignment.reviewer_id == current_user.user_id)
+        .order_by(Assignment.created_at.desc())
+    )
+    result = await db.execute(stmt)
+    rows = result.all()
+
+    return [
+        AssignmentOut(
+            assignment_id=a.assignment_id,
+            paper_id=a.paper_id,
+            reviewer_id=a.reviewer_id,
+            title=title,
+            status=_derive_status(a),
+            deadline=a.deadline,
+            accepted=a.accepted,
+            version=version or "v1.0",
+            created_at=a.created_at,
+            assigned_by=a.assigned_by,
+            reviewer_email=email,
+            reviewer_name=name,
+        )
+        for a, title, version, email, name in rows
+    ]
+
+
+# reviewer assignment: lab coordinator creates assignment
+@router.post("", response_model=AssignmentOut, status_code=201)
+async def create_assignment(
+    payload: AssignmentCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Assign a reviewer to a paper (Lab Coordinator only).
+
+    The caller must be a lab director for the lab that owns the paper.
+    The reviewer must be a member of the same lab.
+    """
+    # 1. Verify the paper exists and get its lab_id
+    paper_result = await db.execute(
+        select(Paper).where(Paper.paper_id == payload.paper_id)
+    )
+    paper = paper_result.scalar_one_or_none()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+
+    # 2. Verify the caller is a lab director for this paper's lab
+    director_result = await db.execute(
+        select(LabDirector).where(
+            LabDirector.user_id == current_user.user_id,
+            LabDirector.lab_id == paper.lab_id,
+        )
+    )
+    if director_result.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the lab director can assign reviewers",
+        )
+
+    # 3. Verify the reviewer exists
+    reviewer_result = await db.execute(
+        select(User).where(User.user_id == payload.reviewer_id)
+    )
+    reviewer = reviewer_result.scalar_one_or_none()
+    if not reviewer:
+        raise HTTPException(status_code=404, detail="Reviewer user not found")
+
+    # 4. Verify the reviewer is a member of the same lab
+    member_result = await db.execute(
+        select(LabMember).where(
+            LabMember.user_id == payload.reviewer_id,
+            LabMember.lab_id == paper.lab_id,
+        )
+    )
+    if member_result.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Reviewer must be a member of the paper's lab",
+        )
+
+    # 5. Prevent duplicate assignment (same reviewer + same paper)
+    dup_result = await db.execute(
+        select(Assignment).where(
+            Assignment.paper_id == payload.paper_id,
+            Assignment.reviewer_id == payload.reviewer_id,
+        )
+    )
+    if dup_result.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="This reviewer is already assigned to this paper",
+        )
+
+    # 6. Default deadline to 14 days from now if not provided
+    deadline = payload.deadline or (datetime.now(timezone.utc) + timedelta(days=14))
+
+    # 7. Create the assignment
+    assignment = Assignment(
+        paper_id=payload.paper_id,
+        reviewer_id=payload.reviewer_id,
+        assigned_by=current_user.user_id,
+        deadline=deadline,
+    )
+    db.add(assignment)
+    await db.commit()
+    await db.refresh(assignment)
+
+    return AssignmentOut(
+        assignment_id=assignment.assignment_id,
+        paper_id=assignment.paper_id,
+        reviewer_id=assignment.reviewer_id,
+        title=paper.title,
+        status="pending",
+        deadline=assignment.deadline,
+        accepted=assignment.accepted,
+        version=paper.version or "v1.0",
+        created_at=assignment.created_at,
+        assigned_by=assignment.assigned_by,
+        reviewer_email=reviewer.email,
+        reviewer_name=reviewer.full_name,
+    )
+
+
+# reviewer assignment: lab coordinator lists all assignments for their lab
+@router.get("/lab", response_model=list[AssignmentOut])
+async def list_lab_assignments(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """List all assignments for papers in the director's lab.
+
+    Only accessible by lab directors. Returns every assignment for
+    every paper belonging to the caller's lab.
+    """
+    # Get the lab(s) the user directs
+    director_result = await db.execute(
+        select(LabDirector.lab_id).where(LabDirector.user_id == current_user.user_id)
+    )
+    lab_ids = [row[0] for row in director_result.all()]
+    if not lab_ids:
+        raise HTTPException(
+            status_code=403,
+            detail="Only lab directors can view lab assignments",
+        )
+
+    stmt = (
+        select(Assignment, Paper.title, Paper.version, User.email, User.full_name)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .outerjoin(User, User.user_id == Assignment.reviewer_id)
+        .where(Paper.lab_id.in_(lab_ids))
+        .order_by(Assignment.created_at.desc())
+    )
+    result = await db.execute(stmt)
+    rows = result.all()
+
+    return [
+        AssignmentOut(
+            assignment_id=a.assignment_id,
+            paper_id=a.paper_id,
+            reviewer_id=a.reviewer_id,
+            title=title,
+            status=_derive_status(a),
+            deadline=a.deadline,
+            accepted=a.accepted,
+            version=version or "v1.0",
+            created_at=a.created_at,
+            assigned_by=a.assigned_by,
+            reviewer_email=email,
+            reviewer_name=name,
+        )
+        for a, title, version, email, name in rows
+    ]
+
+
+# reviewer assignment: accept
+@router.patch("/{assignment_id}/accept")
+async def accept_assignment(
+    assignment_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Accept a review assignment."""
+    result = await db.execute(
+        select(Assignment).where(
+            Assignment.assignment_id == assignment_id,
+            Assignment.reviewer_id == current_user.user_id,
+        )
+    )
+    assignment = result.scalar_one_or_none()
+    if not assignment:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+
+    assignment.accepted = True
+    await db.commit()
+    return {"detail": "Assignment accepted"}
+
+
+# reviewer assignment: decline
+@router.patch("/{assignment_id}/decline")
+async def decline_assignment(
+    assignment_id: UUID,
+    payload: DeclinePayload,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Decline a review assignment with a reason."""
+    result = await db.execute(
+        select(Assignment).where(
+            Assignment.assignment_id == assignment_id,
+            Assignment.reviewer_id == current_user.user_id,
+        )
+    )
+    assignment = result.scalar_one_or_none()
+    if not assignment:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+
+    assignment.accepted = False
+    assignment.decline_reason = payload.reason
+    assignment.decline_comments = payload.comments
+    await db.commit()
+    return {"detail": "Assignment declined"}
+
+
+# reviewer assignment: request extension
+@router.post("/{assignment_id}/extension")
+async def request_extension(
+    assignment_id: UUID,
+    payload: ExtensionPayload,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Request a deadline extension for an assignment."""
+    result = await db.execute(
+        select(Assignment).where(
+            Assignment.assignment_id == assignment_id,
+            Assignment.reviewer_id == current_user.user_id,
+        )
+    )
+    assignment = result.scalar_one_or_none()
+    if not assignment:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+
+    assignment.extension_requested = True
+    assignment.extension_reason = payload.reason
+    assignment.extension_days = payload.days
+    await db.commit()
+    return {"detail": "Extension requested", "days": payload.days}
