@@ -598,6 +598,10 @@
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
             <span>Venues</span>
           </button>
+          <button class="sidebar-link" data-section="game">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15" cy="13" r="1"/><circle cx="18" cy="11" r="1"/><rect x="2" y="6" width="20" height="12" rx="2"/></svg>
+            <span>Games 🎮</span>
+          </button>
           <!-- Lab Director only -->
           <button class="sidebar-link sidebar-role-lab_director hidden" data-section="lab-management">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -911,6 +915,28 @@
             <h2>Lab Management</h2>
             <p class="section-desc">Manage your lab members, track lab paper performance, and oversee review quality.</p>
             <div id="lab-management-content"></div>
+          </section>
+
+          <!-- ===== GAMES HUB ===== -->
+          <section id="section-game" class="dash-section hidden">
+            <h2>Games 🎮</h2>
+            <p class="section-desc">Daily mini-games for the academic soul. One play per game per day.</p>
+
+            <!-- Game tabs -->
+            <div class="game-tabs">
+              <button class="game-tab active" data-game-tab="quiz">📄 Paper or Nah?</button>
+              <button class="game-tab" data-game-tab="wordle">🟩 CS Wordle</button>
+            </div>
+
+            <!-- Quiz panel -->
+            <div id="game-panel-quiz" class="game-panel">
+              <div id="quiz-game"></div>
+            </div>
+
+            <!-- Wordle panel -->
+            <div id="game-panel-wordle" class="game-panel hidden">
+              <div id="wordle-game"></div>
+            </div>
           </section>
 
           <!-- ===== ADMIN PANEL (system_admin) ===== -->
