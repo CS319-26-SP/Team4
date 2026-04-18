@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 const LABS = {
-  "":            { name: "Bilsen",       hue: 220 },  // default blue
+  "":            { name: "R2R",       hue: 220 },  // default blue
   bilsen:        { name: "BILSEN Lab",   hue: 220 },  // deep blue
   cs_ai:         { name: "AI Lab",       hue: 265 },  // purple
   cs_systems:    { name: "Systems Lab",  hue: 190 },  // teal / cyan
@@ -11,7 +11,7 @@ const LABS = {
   ee_signals:    { name: "Signals Lab",  hue: 30  },  // amber / orange
   ee_comm:       { name: "Comm. Lab",    hue: 160 },  // emerald / green
   me_robotics:   { name: "Robotics Lab", hue: 0   },  // red
-  other:         { name: "Bilsen",       hue: 220 },  // default blue
+  other:         { name: "R2R",       hue: 220 },  // default blue
 };
 
 function applyLabTheme(hue) {

@@ -106,3 +106,9 @@ body {
 .auth-logo-text {
   transition: color .2s var(--ease);
 }
+
+/* ── R2R theme-aware logo ── */
+.r2r-logo { display: block; }
+.r2r-logo-dark  { display: none; }   /* lightLogo.png — shown only in dark mode */
+[data-theme="dark"] .r2r-logo-light { display: none; }
+[data-theme="dark"] .r2r-logo-dark  { display: block; }

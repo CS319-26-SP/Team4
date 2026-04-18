@@ -148,7 +148,7 @@ function switchTab(tab) {
     if (heading)    heading.textContent    = isLogin ? "Welcome Back" : "Create Account";
     if (subheading) subheading.textContent = isLogin
       ? "Sign in to access your papers and reviews"
-      : "Join Bilsen to submit and review papers";
+      : "Join R2R to submit and review papers";
   }
 
   hideMessages();

@@ -68,7 +68,7 @@ function populateUserInfo(user) {
   setText("dash-avatar", initials);
 
   const labName = localStorage.getItem("active_lab_name");
-  setText("dash-lab-name", labName || "Bilsen");
+  setText("dash-lab-name", labName || "R2R");
 }
 
 function populateDashTopbarLab() {
