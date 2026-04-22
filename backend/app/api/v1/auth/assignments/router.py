@@ -33,6 +33,9 @@ class AssignmentOut(BaseModel):
     assigned_by: Optional[UUID] = None
     reviewer_email: Optional[str] = None
     reviewer_name: Optional[str] = None
+    extension_requested: bool = False
+    extension_days: Optional[int] = None
+    extension_reason: Optional[str] = None
 
 
 class DeclinePayload(BaseModel):
@@ -109,6 +112,9 @@ async def list_assignments(
             assigned_by=a.assigned_by,
             reviewer_email=email,
             reviewer_name=name,
+            extension_requested=a.extension_requested or False,
+            extension_days=a.extension_days,
+            extension_reason=a.extension_reason,
         )
         for a, title, version, email, name in rows
     ]
@@ -264,6 +270,9 @@ async def list_lab_assignments(
             assigned_by=a.assigned_by,
             reviewer_email=email,
             reviewer_name=name,
+            extension_requested=a.extension_requested or False,
+            extension_days=a.extension_days,
+            extension_reason=a.extension_reason,
         )
         for a, title, version, email, name in rows
     ]
@@ -342,3 +351,76 @@ async def request_extension(
     assignment.extension_days = payload.days
     await db.commit()
     return {"detail": "Extension requested", "days": payload.days}
+
+
+class ExtensionAcceptPayload(BaseModel):
+    days: int
+
+
+# lab coordinator: accept extension request
+@router.patch("/{assignment_id}/extension/accept")
+async def accept_extension(
+    assignment_id: UUID,
+    payload: ExtensionAcceptPayload,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Accept a reviewer's extension request and extend the deadline."""
+    result = await db.execute(
+        select(Assignment, Paper.lab_id)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .where(Assignment.assignment_id == assignment_id)
+    )
+    row = result.one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    assignment, lab_id = row
+
+    dir_result = await db.execute(
+        select(LabDirector).where(
+            LabDirector.user_id == current_user.user_id,
+            LabDirector.lab_id == lab_id,
+        )
+    )
+    if dir_result.scalar_one_or_none() is None:
+        raise HTTPException(status_code=403, detail="Only the lab director can accept extensions")
+
+    current_deadline = assignment.deadline or datetime.now(timezone.utc)
+    assignment.deadline = current_deadline + timedelta(days=payload.days)
+    assignment.extension_approved = True
+    assignment.extension_requested = False
+    await db.commit()
+    return {"detail": "Extension accepted", "new_deadline": assignment.deadline.isoformat()}
+
+
+# lab coordinator: reject extension request
+@router.patch("/{assignment_id}/extension/reject")
+async def reject_extension(
+    assignment_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Reject a reviewer's extension request."""
+    result = await db.execute(
+        select(Assignment, Paper.lab_id)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .where(Assignment.assignment_id == assignment_id)
+    )
+    row = result.one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    assignment, lab_id = row
+
+    dir_result = await db.execute(
+        select(LabDirector).where(
+            LabDirector.user_id == current_user.user_id,
+            LabDirector.lab_id == lab_id,
+        )
+    )
+    if dir_result.scalar_one_or_none() is None:
+        raise HTTPException(status_code=403, detail="Only the lab director can reject extensions")
+
+    assignment.extension_approved = False
+    assignment.extension_requested = False
+    await db.commit()
+    return {"detail": "Extension rejected"}

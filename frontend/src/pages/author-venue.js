@@ -1,4 +1,4 @@
-import { getVenues, createVenue } from "../services/lab-api.js";
+import { getVenues, createVenueRequest } from "../services/lab-api.js";
 
 let inited = false;
 
@@ -52,11 +52,12 @@ function wireHandlers() {
   document.querySelectorAll("[data-dash-vm-close]").forEach((el) => {
     el.addEventListener("click", (e) => {
       e.preventDefault();
-      document.getElementById("dash-vm-modal-create")?.classList.add("hidden");
+      closeModal();
     });
   });
 
   const form = document.getElementById("dash-vm-create-form");
+  const successMsg = document.getElementById("dash-vm-success-msg");
   form?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const submitBtn = form.querySelector(".dash-vm-submit");
@@ -69,16 +70,23 @@ function wireHandlers() {
       const deadline = deadlineRaw ? new Date(deadlineRaw).toISOString() : null;
       const is_ai_recommended = document.getElementById("dash-vm-ai").checked;
 
-      await createVenue({ name, type, deadline, is_ai_recommended });
+      await createVenueRequest({ name, type, deadline, is_ai_recommended });
       form.reset();
-      document.getElementById("dash-vm-modal-create")?.classList.add("hidden");
-      await refresh();
+      closeModal();
+      if (successMsg) {
+        successMsg.classList.remove("hidden");
+        setTimeout(() => successMsg.classList.add("hidden"), 4000);
+      }
     } catch (err) {
       alert(err.message);
     } finally {
       submitBtn.disabled = false;
     }
   });
+}
+
+function closeModal() {
+  document.getElementById("dash-vm-modal-create")?.classList.add("hidden");
 }
 
 function escapeHtml(str) {

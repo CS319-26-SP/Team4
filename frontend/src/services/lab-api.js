@@ -338,6 +338,29 @@ export async function createVenue({ name, type = null, deadline = null, is_ai_re
   });
 }
 
+/** POST /venues/requests — author submits a venue addition request */
+export async function createVenueRequest({ name, type = null, deadline = null, is_ai_recommended = false }) {
+  return apiRequest("/venues/requests", {
+    method: "POST",
+    body: JSON.stringify({ name, type, deadline, is_ai_recommended }),
+  });
+}
+
+/** GET /venues/requests/lab — coordinator lists pending requests */
+export async function getLabVenueRequests() {
+  return apiRequest("/venues/requests/lab");
+}
+
+/** PATCH /venues/requests/{id}/approve */
+export async function approveVenueRequest(requestId) {
+  return apiRequest(`/venues/requests/${requestId}/approve`, { method: "PATCH" });
+}
+
+/** PATCH /venues/requests/{id}/reject */
+export async function rejectVenueRequest(requestId) {
+  return apiRequest(`/venues/requests/${requestId}/reject`, { method: "PATCH" });
+}
+
 /** GET /labs/current/invitations */
 export async function getInvitations() {
   return apiRequest("/labs/current/invitations");

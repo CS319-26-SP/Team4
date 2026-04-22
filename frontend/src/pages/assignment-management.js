@@ -163,10 +163,14 @@ function renderAssigned(assignments) {
           Deadline: ${a.deadline ? new Date(a.deadline).toLocaleDateString() : "—"} ·
           Assigned ${a.created_at ? new Date(a.created_at).toLocaleDateString() : "—"}
         </div>
+        ${a.status === "extension_requested" && a.extension_reason ? `
+          <div class="am-card-meta" style="margin-top:4px;font-style:italic;">
+            Reason: ${esc(a.extension_reason)} · Requested ${a.extension_days || "?"} day(s)
+          </div>` : ""}
       </div>
       ${a.status === "extension_requested" ? `
         <div class="am-card-actions" style="display:flex; gap:8px;">
-          <button class="btn btn-sm btn-primary am-ext-accept" data-id="${a.assignment_id}">Accept</button>
+          <button class="btn btn-sm btn-primary am-ext-accept" data-id="${a.assignment_id}" data-days="${a.extension_days || 7}">Accept</button>
           <button class="btn btn-sm btn-ghost am-ext-reject" data-id="${a.assignment_id}">Reject</button>
         </div>
       ` : ""}
@@ -175,7 +179,7 @@ function renderAssigned(assignments) {
 
   list.querySelectorAll(".am-ext-accept").forEach((btn) => {
     btn.addEventListener("click", () => {
-      showExtModal(btn.dataset.id, "accept");
+      showExtModal(btn.dataset.id, "accept", parseInt(btn.dataset.days, 10) || 7);
     });
   });
 
@@ -188,7 +192,7 @@ function renderAssigned(assignments) {
 
 let extModalConfig = null;
 
-function showExtModal(assignmentId, type) {
+function showExtModal(assignmentId, type, prefillDays = 7) {
   let modal = document.getElementById("am-ext-modal");
   if (!modal) {
     modal = document.createElement("div");
@@ -261,8 +265,9 @@ function showExtModal(assignmentId, type) {
 
   if (type === "accept") {
     title.textContent = "Accept Extension";
-    desc.textContent = "How many days to extend the deadline?";
+    desc.textContent = "Confirm the number of days to extend the deadline.";
     inputGrp.classList.remove("hidden");
+    document.getElementById("am-ext-days").value = prefillDays;
     submitBtn.textContent = "Accept Extension";
     submitBtn.className = "btn btn-primary";
   } else {

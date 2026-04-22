@@ -898,7 +898,11 @@
             <p class="section-desc">Conferences, journals, and workshops where papers can be submitted.</p>
 
             <div style="display:flex;justify-content:flex-end;margin-bottom:1rem">
-              <button id="dash-vm-new-btn" class="btn btn-primary" type="button">+ Add Venue</button>
+              <button id="dash-vm-new-btn" class="btn btn-primary" type="button">+ Request Venue Addition</button>
+            </div>
+
+            <div id="dash-vm-success-msg" class="hidden" style="background:var(--color-success-bg);color:var(--color-success);padding:10px 16px;border-radius:8px;margin-bottom:1rem;">
+              Your venue request has been submitted. The lab coordinator will review it.
             </div>
 
             <div class="ld-table-card">
@@ -916,11 +920,12 @@
               <div id="dash-vm-venues-empty" class="ld-empty hidden">No venues added yet.</div>
             </div>
 
-            <!-- Create venue modal (author) -->
+            <!-- Request venue modal (author) -->
             <div id="dash-vm-modal-create" class="lm-modal hidden">
               <div class="lm-modal-backdrop" data-dash-vm-close></div>
               <div class="lm-modal-card">
-                <h3>Add Venue</h3>
+                <h3>Request Venue Addition</h3>
+                <p class="lm-modal-desc">Your request will be sent to your lab coordinator for approval.</p>
                 <form id="dash-vm-create-form">
                   <div class="form-group">
                     <label>Name *</label>
@@ -948,7 +953,7 @@
                   </div>
                   <div style="display:flex;gap:.5rem;justify-content:flex-end">
                     <button type="button" class="btn btn-secondary" data-dash-vm-close>Cancel</button>
-                    <button type="submit" class="btn btn-primary dash-vm-submit">Create</button>
+                    <button type="submit" class="btn btn-primary dash-vm-submit">Submit Request</button>
                   </div>
                 </form>
               </div>
@@ -1132,7 +1137,7 @@
                     <h3 class="ld-card-title">Pending Reviewer Assignments</h3>
                     <p class="ld-card-desc">Papers submitted by lab members awaiting a reviewer.</p>
                   </div>
-                  <button class="ld-card-link" data-ld-nav="assignments">View all →</button>
+                  <button class="ld-card-link" data-ld-nav="assign-reviewer">View all →</button>
                 </div>
                 <div id="ld-pending-preview" class="ld-list"></div>
               </div>
@@ -1298,6 +1303,14 @@
           <section id="ld-section-venues" class="dash-section hidden">
             <h2>Venues</h2>
             <p class="section-desc">Manage conferences, journals, and workshops where papers can be submitted.</p>
+
+            <!-- Pending venue requests from authors -->
+            <div id="vm-requests-section" class="hidden" style="margin-bottom:28px;">
+              <div class="lm-subsection-header" style="margin-bottom:12px;">
+                <h3 class="ld-subsection-title">Pending Venue Requests</h3>
+              </div>
+              <div id="vm-requests-list"></div>
+            </div>
 
             <div class="lm-subsection-header" style="margin-bottom:1rem">
               <h3 class="ld-subsection-title">All Venues</h3>

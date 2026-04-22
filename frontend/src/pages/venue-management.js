@@ -1,4 +1,4 @@
-import { getVenues, createVenue } from "../services/lab-api.js";
+import { getVenues, createVenue, getLabVenueRequests, approveVenueRequest, rejectVenueRequest } from "../services/lab-api.js";
 
 let inited = false;
 
@@ -12,8 +12,12 @@ export async function showVenueManagement() {
 
 async function refresh() {
   try {
-    const venues = await getVenues();
+    const [venues, requests] = await Promise.all([
+      getVenues(),
+      getLabVenueRequests().catch(() => []),
+    ]);
     renderVenues(venues);
+    renderRequests(requests);
   } catch (err) {
     console.error("[venue-management] refresh failed:", err);
   }
@@ -42,6 +46,64 @@ function renderVenues(venues) {
       </tr>`,
     )
     .join("");
+}
+
+function renderRequests(requests) {
+  const container = document.getElementById("vm-requests-list");
+  const section = document.getElementById("vm-requests-section");
+  if (!container || !section) return;
+
+  if (!requests?.length) {
+    section.classList.add("hidden");
+    return;
+  }
+  section.classList.remove("hidden");
+
+  container.innerHTML = requests.map((r) => `
+    <div class="am-card" style="margin-bottom:12px;">
+      <div class="am-card-main">
+        <div class="am-card-top">
+          <span class="am-card-title">${escapeHtml(r.name)}</span>
+          <span class="am-status pending">Pending</span>
+        </div>
+        <div class="am-card-meta">
+          Requested by ${escapeHtml(r.requester_name || r.requester_email || "—")} ·
+          Type: ${escapeHtml(r.type || "—")} ·
+          Deadline: ${r.deadline ? new Date(r.deadline).toLocaleDateString() : "—"} ·
+          AI Recommended: ${r.is_ai_recommended ? "Yes" : "No"}
+        </div>
+      </div>
+      <div class="am-card-actions" style="display:flex;gap:8px;">
+        <button class="ld-btn vm-req-approve" data-id="${r.request_id}">Approve</button>
+        <button class="ld-btn secondary vm-req-reject" data-id="${r.request_id}">Reject</button>
+      </div>
+    </div>`).join("");
+
+  container.querySelectorAll(".vm-req-approve").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        await approveVenueRequest(btn.dataset.id);
+        await refresh();
+      } catch (err) {
+        alert(err.message || "Failed to approve.");
+        btn.disabled = false;
+      }
+    });
+  });
+
+  container.querySelectorAll(".vm-req-reject").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        await rejectVenueRequest(btn.dataset.id);
+        await refresh();
+      } catch (err) {
+        alert(err.message || "Failed to reject.");
+        btn.disabled = false;
+      }
+    });
+  });
 }
 
 function wireHandlers() {

@@ -3,6 +3,7 @@ from app.models.user import User
 from app.models.lab import Lab, LabMember, LabDirector, LabInvitation
 from app.models.session import Session
 from app.models.venue import Venue
+from app.models.venue_request import VenueRequest
 from app.models.paper_type import PaperType
 from app.models.paper import Paper, CoAuthor, PaperReviewerHistory
 from app.models.assignment import Assignment
@@ -20,6 +21,7 @@ __all__ = [
     "LabInvitation",
     "Session",
     "Venue",
+    "VenueRequest",
     "PaperType",
     "Paper",
     "CoAuthor",

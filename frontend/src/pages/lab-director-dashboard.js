@@ -508,6 +508,16 @@ function initSidebarNav() {
       }
     });
   });
+
+  // Wire data-ld-nav shortcut buttons (e.g. "View all →" on overview cards)
+  document.querySelectorAll("#lab-director-page [data-ld-nav]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = document.querySelector(
+        `#lab-director-page .sidebar-link[data-ld-section="${btn.dataset.ldNav}"]`
+      );
+      if (target) target.click();
+    });
+  });
 }
 
 function initSidebarToggle() {
