@@ -168,7 +168,14 @@ async def create_assignment(
             detail="Reviewer must be a member of the paper's lab",
         )
 
-    # 5. Prevent duplicate assignment (same reviewer + same paper)
+    # 5. Prevent authors from reviewing their own paper
+    if payload.reviewer_id in (paper.author_ids or []):
+        raise HTTPException(
+            status_code=400,
+            detail="An author of the paper cannot be assigned as its reviewer",
+        )
+
+    # 6. Prevent duplicate assignment (same reviewer + same paper)
     dup_result = await db.execute(
         select(Assignment).where(
             Assignment.paper_id == payload.paper_id,
@@ -181,10 +188,10 @@ async def create_assignment(
             detail="This reviewer is already assigned to this paper",
         )
 
-    # 6. Default deadline to 14 days from now if not provided
+    # 7. Default deadline to 14 days from now if not provided
     deadline = payload.deadline or (datetime.now(timezone.utc) + timedelta(days=14))
 
-    # 7. Create the assignment
+    # 8. Create the assignment
     assignment = Assignment(
         paper_id=payload.paper_id,
         reviewer_id=payload.reviewer_id,

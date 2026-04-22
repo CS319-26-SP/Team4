@@ -63,6 +63,7 @@ export async function showAssignmentManagement() {
 }
 
 let cachedMembers = [];
+let cachedPaperAuthorIds = {};
 
 async function loadAll() {
   try {
@@ -72,6 +73,9 @@ async function loadAll() {
       getLabMembers().catch(() => ({ members: [] })),
     ]);
     cachedMembers = (membersRes.members || []).filter((m) => !m.is_director);
+    cachedPaperAuthorIds = Object.fromEntries(
+      papers.map((p) => [String(p.paper_id), (p.author_ids || []).map(String)])
+    );
 
     // Declined assignments don't count — paper should go back to "Waiting"
     const activeAssignments = assignments.filter((a) => a.status !== "declined");
@@ -298,8 +302,10 @@ function wireModal() {
 function populateReviewerSelect() {
   const sel = document.getElementById("am-reviewer-select");
   if (!sel) return;
+  const authorIds = cachedPaperAuthorIds[String(selectedPaperId)] || [];
+  const eligible = cachedMembers.filter((m) => !authorIds.includes(String(m.user_id)));
   sel.innerHTML = '<option value="">Select a reviewer</option>' +
-    cachedMembers
+    eligible
       .map((m) => `<option value="${m.user_id}">${esc(m.full_name || m.email)}</option>`)
       .join("");
 }

@@ -203,6 +203,7 @@ function populateTopbarLab() {
 function wireSwitchLab(onSwitchLab) {
   mountLabSwitcher("ld-switch-lab-btn", {
     onLabSelected: () => { if (onSwitchLab) onSwitchLab(); },
+    showJoin: false,
   });
 }
 
