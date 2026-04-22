@@ -18,11 +18,6 @@ import {
   getLabPapers,
   getLabStats,
 } from "../services/lab-api.js";
-import {
-  listLabAssignments,
-  listUnassignedPapers,
-} from "../services/assignments.js";
-import { openAssignReviewerModal } from "../components/assign-reviewer-modal.js";
 
 const LAB_NAME_MAP = {
   bilsen: "BILSEN Lab",
@@ -104,16 +99,13 @@ function initProfileButton() {
 // ── Data loader (swap for real API when backend is ready) ─────────────────
 async function loadLabDirectorData() {
   try {
-    const [user, lab, membersRes, papersArr, stats, unassignedArr, labAssignments] =
-      await Promise.all([
-        getCurrentUser().catch(() => null),
-        getCurrentLab().catch(() => null),
-        getLabMembers().catch(() => ({ members: [] })),
-        getLabPapers().catch(() => []),
-        getLabStats().catch(() => null),
-        listUnassignedPapers().catch(() => []),
-        listLabAssignments().catch(() => []),
-      ]);
+    const [user, lab, membersRes, papersArr, stats] = await Promise.all([
+      getCurrentUser().catch(() => null),
+      getCurrentLab().catch(() => null),
+      getLabMembers().catch(() => ({ members: [] })),
+      getLabPapers().catch(() => []),
+      getLabStats().catch(() => null),
+    ]);
 
     const members = (membersRes.members || []).map((m) => ({
       name: m.full_name || m.email,
@@ -134,30 +126,12 @@ async function loadLabDirectorData() {
       score: null,
     }));
 
-    const pendingAssignments = (unassignedArr || []).map((p) => ({
-      paper_id: p.paper_id,
-      title: p.title,
-      author: "—",
-      submittedAt: p.submitted_at,
-    }));
-
-    const activeReviews = (labAssignments || [])
-      .filter((a) => a.status !== "declined")
-      .map((a) => ({
-        assignment_id: a.assignment_id,
-        paper_id: a.paper_id,
-        title: a.title,
-        reviewer: a.reviewer_name || a.reviewer_email || "—",
-        status: a.status,
-        dueAt: a.deadline,
-      }));
-
     const kpi = [
       { label: "Lab Members", value: stats?.member_count ?? "—", sub: "Active researchers" },
       { label: "Papers in Review", value: stats?.pending_reviews ?? "—", sub: "Currently under review" },
-      { label: "Pending Assignments", value: pendingAssignments.length, sub: "Awaiting reviewer" },
       { label: "Total Papers", value: stats?.total_papers ?? "—", sub: "In this lab" },
       { label: "Active Invitations", value: stats?.active_invitations ?? "—", sub: "Pending use" },
+      { label: "Acceptance Rate", value: "—", sub: "Last 30 days" },
       { label: "On-time Reviews", value: "—", sub: "Submitted by deadline" },
     ];
 
@@ -168,41 +142,9 @@ async function loadLabDirectorData() {
       kpi,
       members,
       papers,
-      pendingAssignments,
-      activeReviews,
     };
   } catch {
     return EMPTY_DATA;
-  }
-}
-
-async function refreshAssignmentsSection() {
-  try {
-    const [unassignedArr, labAssignments] = await Promise.all([
-      listUnassignedPapers().catch(() => []),
-      listLabAssignments().catch(() => []),
-    ]);
-    currentData.pendingAssignments = (unassignedArr || []).map((p) => ({
-      paper_id: p.paper_id,
-      title: p.title,
-      author: "—",
-      submittedAt: p.submitted_at,
-    }));
-    currentData.activeReviews = (labAssignments || [])
-      .filter((a) => a.status !== "declined")
-      .map((a) => ({
-        assignment_id: a.assignment_id,
-        paper_id: a.paper_id,
-        title: a.title,
-        reviewer: a.reviewer_name || a.reviewer_email || "—",
-        status: a.status,
-        dueAt: a.deadline,
-      }));
-    renderPendingAssignments(currentData.pendingAssignments);
-    renderActiveReviews(currentData.activeReviews);
-    renderOverviewPreviews(currentData);
-  } catch (err) {
-    console.error("[lab-director] refreshAssignmentsSection failed:", err);
   }
 }
 
@@ -271,12 +213,11 @@ function renderOverviewPreviews(data) {
             <span class="ld-list-item-title">${escapeHtml(p.title)}</span>
             <span class="ld-list-item-meta">${escapeHtml(p.author || "")} · ${p.submittedAt ? formatRelative(p.submittedAt) : ""}</span>
           </div>
-          <button class="ld-btn secondary" data-ld-assign data-paper-id="${escapeHtml(p.paper_id)}" data-paper-title="${escapeHtml(p.title)}">Assign</button>
+          <button class="ld-btn secondary">Assign</button>
         </div>`,
           )
           .join("")
       : '<div class="ld-empty">Nothing to assign right now.</div>';
-    wireAssignButtons(pendingEl);
   }
 
   const reviews = (data.activeReviews || []).slice(0, 3);
@@ -330,32 +271,10 @@ function renderPendingAssignments(items) {
         <span class="ld-list-item-title">${escapeHtml(p.title)}</span>
         <span class="ld-list-item-meta">${escapeHtml(p.author || "—")} · Submitted ${p.submittedAt ? formatRelative(p.submittedAt) : "—"}</span>
       </div>
-      <button class="ld-btn" data-ld-assign data-paper-id="${escapeHtml(p.paper_id)}" data-paper-title="${escapeHtml(p.title)}">Assign Reviewer</button>
+      <button class="ld-btn">Assign Reviewer</button>
     </div>`,
     )
     .join("");
-  wireAssignButtons(list);
-}
-
-function wireAssignButtons(container) {
-  const buttons = container.querySelectorAll("[data-ld-assign]");
-  buttons.forEach((btn) => {
-    const clone = btn.cloneNode(true);
-    btn.parentNode.replaceChild(clone, btn);
-    clone.addEventListener("click", async () => {
-      const paperId = clone.dataset.paperId;
-      const paperTitle = clone.dataset.paperTitle;
-      await openAssignReviewerModal({
-        paperId,
-        paperTitle,
-        papers: currentData?.pendingAssignments?.map((p) => ({
-          paper_id: p.paper_id,
-          title: p.title,
-        })),
-        onAssigned: refreshAssignmentsSection,
-      });
-    });
-  });
 }
 
 // ── Active reviews list ────────────────────────────────────────────────────

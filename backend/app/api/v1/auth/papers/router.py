@@ -61,7 +61,6 @@ class PaperOut(BaseModel):
     overleaf_link: Optional[str] = None
     file_name: Optional[str] = None
     file_path: Optional[str] = None
-    is_assigned: bool = False
     created_at: Optional[datetime] = None
     submitted_at: Optional[datetime] = None
 

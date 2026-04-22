@@ -184,7 +184,7 @@ async def create_assignment(
     # 6. Default deadline to 14 days from now if not provided
     deadline = payload.deadline or (datetime.now(timezone.utc) + timedelta(days=14))
 
-    # 7. Create the assignment and mark the paper as assigned
+    # 7. Create the assignment
     assignment = Assignment(
         paper_id=payload.paper_id,
         reviewer_id=payload.reviewer_id,
@@ -192,7 +192,6 @@ async def create_assignment(
         deadline=deadline,
     )
     db.add(assignment)
-    paper.is_assigned = True
     await db.commit()
     await db.refresh(assignment)
 
