@@ -314,9 +314,23 @@
   background: var(--color-success-bg);
   color: var(--color-success);
 }
-.ld-status-badge.rejected {
+.ld-status-badge.rejected,
+.ld-status-badge.declined {
   background: var(--color-error-bg);
   color: var(--color-error);
+}
+[data-theme="dark"] .ld-status-badge.rejected,
+[data-theme="dark"] .ld-status-badge.declined {
+  background: rgba(239,68,68,.15);
+  color: #fca5a5;
+}
+.ld-status-badge.waiting {
+  background: #fef3c7;
+  color: #92400e;
+}
+[data-theme="dark"] .ld-status-badge.waiting {
+  background: rgba(251,191,36,.15);
+  color: #fbbf24;
 }
 
 .ld-greeting {

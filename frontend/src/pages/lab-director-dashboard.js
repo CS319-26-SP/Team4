@@ -10,7 +10,7 @@ import { clearToken } from "../services/auth.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
 import { showLabManagement } from "./lab-management.js";
 import { showVenueManagement } from "./venue-management.js";
-import { showAssignmentManagement } from "./assignment-management.js";
+import { showAssignmentManagement, preSelectPaper } from "./assignment-management.js";
 import { mountLabSwitcher } from "../components/lab-switcher.js";
 import { showPaperDetails } from "./paper-details.js";
 import {
@@ -131,15 +131,30 @@ async function loadLabDirectorData() {
       score: null,
     }));
 
-    // Split assignments into pending (submitted status) and active (under_review status)
-    const pendingAssignments = (assignments || [])
-      .filter((a) => a.status === "submitted" || a.status === "pending_coordinator_approval")
+    // Papers waiting for assignment: truly never assigned (exclude even declined)
+    const allAssignedPaperIds = new Set((assignments || []).map((a) => String(a.paper_id)));
+    const unassignedPapers = (papersArr || [])
+      .filter((p) => !allAssignedPaperIds.has(String(p.paper_id)))
+      .map((p) => ({
+        paper_id: p.paper_id,
+        title: p.title,
+        assignmentStatus: "waiting",
+        reviewerName: null,
+        submittedAt: p.submitted_at,
+      }));
+
+    // Papers whose reviewer declined — need re-assignment
+    const declinedItems = (assignments || [])
+      .filter((a) => a.status === "declined")
       .map((a) => ({
         paper_id: a.paper_id,
         title: a.title,
-        author: a.author_name || "—",
-        submittedAt: a.submitted_at,
+        assignmentStatus: "declined",
+        reviewerName: a.reviewer_name || a.reviewer_email || null,
+        submittedAt: a.created_at,
       }));
+
+    const pendingAssignments = [...unassignedPapers, ...declinedItems];
 
     const activeReviews = (assignments || [])
       .filter((a) => a.status === "under_review" || a.status === "revision_requested")
@@ -234,21 +249,31 @@ function renderOverviewPreviews(data) {
   if (pendingEl) {
     pendingEl.innerHTML = pending.length
       ? pending
-          .map(
-            (p) => `
+          .map((p) => {
+            const isDeclined = p.assignmentStatus === "declined";
+            const badgeClass = isDeclined ? "declined" : "pending";
+            const badgeLabel = isDeclined ? "Declined" : "Waiting";
+            const meta = isDeclined && p.reviewerName
+              ? `by ${escapeHtml(p.reviewerName)}`
+              : p.submittedAt ? formatRelative(p.submittedAt) : "";
+            return `
         <div class="ld-list-item">
           <div class="ld-list-item-main">
             <span class="ld-list-item-title">${escapeHtml(p.title)}</span>
-            <span class="ld-list-item-meta">${escapeHtml(p.author || "")} · ${p.submittedAt ? formatRelative(p.submittedAt) : ""}</span>
+            <span class="ld-list-item-meta">${meta}</span>
           </div>
-          <div style="display:flex; gap:8px;">
-            <button class="ld-btn btn-view-ld-details" data-id="${p.paper_id}" style="padding: 4px 8px; font-size: 0.75rem;">View</button>
-            <button class="ld-btn secondary" style="padding: 4px 8px; font-size: 0.75rem;">Assign</button>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="ld-status-badge ${badgeClass}">${badgeLabel}</span>
+            <button class="ld-btn ov-assign-btn" data-paper-id="${p.paper_id}" data-paper-title="${escapeAttr(p.title)}" style="padding: 4px 8px; font-size: 0.75rem;">Assign Reviewer</button>
           </div>
-        </div>`,
-          )
+        </div>`;
+          })
           .join("")
       : '<div class="ld-empty">Nothing to assign right now.</div>';
+
+    pendingEl.querySelectorAll(".ov-assign-btn").forEach((btn) => {
+      btn.addEventListener("click", () => navigateToAssignReviewer(btn.dataset.paperId));
+    });
   }
 
   const reviews = (data.activeReviews || []).slice(0, 3);
@@ -537,6 +562,30 @@ function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str == null ? "" : String(str);
   return div.innerHTML;
+}
+
+function escapeAttr(s) {
+  return String(s ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+function navigateToAssignReviewer(paperId) {
+  // Update sidebar active state
+  document.querySelectorAll("#lab-director-page .sidebar-link[data-ld-section]")
+    .forEach((l) => l.classList.remove("active"));
+  const sidebarLink = document.querySelector('#lab-director-page .sidebar-link[data-ld-section="assign-reviewer"]');
+  if (sidebarLink) sidebarLink.classList.add("active");
+
+  // Show the section
+  document.querySelectorAll("#lab-director-page .dash-section")
+    .forEach((s) => s.classList.add("hidden"));
+  const section = document.getElementById("ld-section-assign-reviewer");
+  if (section) section.classList.remove("hidden");
+
+  setText("ld-topbar-title", "Assign Reviewer");
+  document.getElementById("ld-sidebar")?.classList.remove("open");
+
+  preSelectPaper(paperId);
+  showAssignmentManagement();
 }
 
 function formatRelative(iso) {

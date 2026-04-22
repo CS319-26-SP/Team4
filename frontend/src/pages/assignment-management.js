@@ -10,6 +10,12 @@ import {
   rejectExtension,
 } from "../services/lab-api.js";
 
+let pendingPreSelectId = null;
+
+export function preSelectPaper(paperId) {
+  pendingPreSelectId = String(paperId);
+}
+
 export async function showAssignmentManagement() {
   const section = document.getElementById("ld-section-assign-reviewer");
   if (!section) return;
@@ -60,6 +66,12 @@ export async function showAssignmentManagement() {
   document.body.appendChild(modal);
 
   await loadAll();
+
+  if (pendingPreSelectId) {
+    const btn = document.querySelector(`.am-assign-btn[data-paper-id="${pendingPreSelectId}"]`);
+    if (btn) btn.click();
+    pendingPreSelectId = null;
+  }
 }
 
 let cachedMembers = [];
@@ -77,12 +89,18 @@ async function loadAll() {
       papers.map((p) => [String(p.paper_id), (p.author_ids || []).map(String)])
     );
 
-    // Declined assignments don't count — paper should go back to "Waiting"
     const activeAssignments = assignments.filter((a) => a.status !== "declined");
     const assignedPaperIds = new Set(activeAssignments.map((a) => String(a.paper_id)));
+
+    // Build map: paper_id → declined assignment (only for papers with no active assignment)
+    const declinedByPaperId = {};
+    assignments
+      .filter((a) => a.status === "declined" && !assignedPaperIds.has(String(a.paper_id)))
+      .forEach((a) => { declinedByPaperId[String(a.paper_id)] = a; });
+
     const unassigned = papers.filter((p) => !assignedPaperIds.has(String(p.paper_id)));
 
-    renderUnassigned(unassigned);
+    renderUnassigned(unassigned, declinedByPaperId);
     renderAssigned(activeAssignments);
     wireModal();
   } catch {
@@ -91,7 +109,7 @@ async function loadAll() {
   }
 }
 
-function renderUnassigned(papers) {
+function renderUnassigned(papers, declinedByPaperId = {}) {
   const list = document.getElementById("am-unassigned-list");
   if (!list) return;
 
@@ -100,22 +118,28 @@ function renderUnassigned(papers) {
     return;
   }
 
-  list.innerHTML = papers.map((p) => `
+  list.innerHTML = papers.map((p) => {
+    const declined = declinedByPaperId[String(p.paper_id)];
+    const reviewerName = declined?.reviewer_name || declined?.reviewer_email || null;
+    const statusClass = declined ? "declined" : "pending";
+    const statusLabel = declined ? "Declined" : "Waiting";
+    const meta = declined && reviewerName
+      ? `Declined by ${esc(reviewerName)}`
+      : `Version ${esc(p.version || "v1")} · Submitted ${p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}`;
+    return `
     <div class="am-card">
       <div class="am-card-main">
         <div class="am-card-top">
           <span class="am-card-title">${esc(p.title)}</span>
-          <span class="am-status pending">Waiting</span>
+          <span class="am-status ${statusClass}">${statusLabel}</span>
         </div>
-        <div class="am-card-meta">
-          Version ${esc(p.version || "v1")} · Submitted ${p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}
-        </div>
+        <div class="am-card-meta">${meta}</div>
       </div>
       <div class="am-card-actions">
         <button class="ld-btn am-assign-btn" type="button" data-paper-id="${p.paper_id}" data-paper-title="${escAttr(p.title)}">Assign Reviewer</button>
       </div>
-    </div>
-  `).join("");
+    </div>`;
+  }).join("");
 }
 
 function renderAssigned(assignments) {
