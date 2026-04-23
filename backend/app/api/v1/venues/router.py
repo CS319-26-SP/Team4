@@ -19,7 +19,7 @@ class VenueOut(BaseModel):
     venue_id: UUID
     name: str
     type: Optional[str] = None
-    deadline: Optional[str] = None
+    deadline: Optional[datetime] = None
     is_ai_recommended: bool = False
 
     class Config:

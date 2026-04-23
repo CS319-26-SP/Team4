@@ -125,7 +125,10 @@ async function loadLabDirectorData() {
       paper_id: p.paper_id,
       title: p.title,
       author: "—",
-      status: p.status,
+      status: p.display_status || p.status,
+      reviewer_name: p.reviewer_name || null,
+      decline_info: p.decline_info || null,
+      extension_days: p.extension_days || null,
       version: p.version || "v1",
       submittedAt: p.submitted_at,
       score: null,
@@ -312,7 +315,10 @@ async function refreshLabPapers() {
     const papers = (papersArr || []).map((p) => ({
       paper_id: p.paper_id,
       title: p.title,
-      status: p.status,
+      status: p.display_status || p.status,
+      reviewer_name: p.reviewer_name || null,
+      decline_info: p.decline_info || null,
+      extension_days: p.extension_days || null,
       version: p.version || "v1",
       submittedAt: p.submitted_at,
     }));
@@ -385,6 +391,21 @@ function renderActiveReviews(items) {
 }
 
 // ── Lab papers table ───────────────────────────────────────────────────────
+
+const _PAPER_STATUS_LABELS = {
+  awaiting_assignment:  "Pending Reviewer Assignment",
+  pending_acceptance:   "Pending Acceptance",
+  in_review:            "In Review",
+  declined:             "Declined",
+  extension_requested:  "Extension Requested",
+  accepted:             "Accepted",
+  rejected:             "Rejected",
+};
+
+function _paperStatusLabel(status) {
+  return _PAPER_STATUS_LABELS[status] || (status || "Draft").replace(/_/g, " ");
+}
+
 function renderLabPapers(papers) {
   const tbody = document.getElementById("ld-papers-tbody");
   const empty = document.getElementById("ld-papers-empty");
@@ -398,19 +419,34 @@ function renderLabPapers(papers) {
 
   empty?.classList.add("hidden");
   tbody.innerHTML = papers
-    .map(
-      (p) => `
+    .map((p) => {
+      const statusKey = p.status || "awaiting_assignment";
+      const statusLabel = _paperStatusLabel(statusKey);
+
+      let statusExtra = "";
+      if (statusKey === "declined" && p.decline_info) {
+        statusExtra = `<div class="ld-paper-sub">Declined by: ${escapeHtml(p.decline_info)}</div>`;
+      } else if (statusKey === "extension_requested") {
+        const days = p.extension_days ? ` (+${p.extension_days} days requested)` : "";
+        statusExtra = `<div class="ld-paper-sub">Extension requested${escapeHtml(days)}</div>`;
+      } else if ((statusKey === "in_review" || statusKey === "pending_acceptance") && p.reviewer_name) {
+        statusExtra = `<div class="ld-paper-sub">Reviewer: ${escapeHtml(p.reviewer_name)}</div>`;
+      }
+
+      return `
     <tr>
       <td title="${escapeHtml(p.title)}" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(p.title)}</td>
-      <td><span class="ld-status-badge ${escapeHtml(p.status || "draft")}">${escapeHtml((p.status || "draft").replace(/_/g, " "))}</span></td>
+      <td>
+        <span class="ld-status-badge ${escapeHtml(statusKey)}">${escapeHtml(statusLabel)}</span>
+        ${statusExtra}
+      </td>
       <td>${escapeHtml(p.version || "v1")}</td>
       <td>${p.submittedAt ? new Date(p.submittedAt).toLocaleDateString() : "—"}</td>
       <td><button class="ld-btn secondary btn-view-ld-paper" data-id="${p.paper_id}">View</button></td>
-    </tr>`,
-    )
+    </tr>`;
+    })
     .join("");
 
-  // Attach listeners
   tbody.querySelectorAll(".btn-view-ld-paper").forEach(btn => {
     btn.addEventListener("click", () => {
       showPaperDetails(btn.dataset.id);

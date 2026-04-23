@@ -1,8 +1,9 @@
 import secrets
 import uuid
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import distinct, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,11 +11,14 @@ from app.api.v1.labs.schemas import (
     DirectorBrief,
     InvitationResponse,
     LabMemberResponse,
+    LabPaperOut,
     LabResponse,
     MyLabResponse,
 )
 from app.core.config import settings
+from app.models.assignment import Assignment
 from app.models.lab import Lab, LabDirector, LabInvitation, LabMember
+from app.models.paper import Paper
 from app.models.user import User
 
 
@@ -140,16 +144,122 @@ async def list_lab_members(db: AsyncSession, lab_id: uuid.UUID) -> list[LabMembe
 
 
 async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
-    """Dashboard counters. pending_reviews / total_papers are not yet wired to
-    real queries — the brief says "return 0 for now if you don't have them"."""
     member_count = await _count_members(db, lab_id)
     active_invitations = await _count_active_invitations(db, lab_id)
+
+    # Submitted papers: have a submitted_at timestamp (excludes drafts)
+    total_papers = (
+        await db.execute(
+            select(func.count())
+            .select_from(Paper)
+            .where(Paper.lab_id == lab_id, Paper.submitted_at.isnot(None))
+        )
+    ).scalar() or 0
+
+    # Papers in review: distinct papers with at least one accepted assignment
+    papers_in_review = (
+        await db.execute(
+            select(func.count(distinct(Assignment.paper_id)))
+            .join(Paper, Paper.paper_id == Assignment.paper_id)
+            .where(Paper.lab_id == lab_id, Assignment.accepted == True)  # noqa: E712
+        )
+    ).scalar() or 0
+
     return {
         "member_count": member_count,
-        "pending_reviews": 0,
-        "total_papers": 0,
+        "pending_reviews": papers_in_review,
+        "total_papers": total_papers,
         "active_invitations": active_invitations,
     }
+
+
+# ---------------------------------------------------------------------------
+# Lab papers with enriched assignment status
+# ---------------------------------------------------------------------------
+
+def _compute_paper_display_status(
+    paper: Paper,
+    assignments_with_names: list[tuple],
+) -> tuple:
+    """Return (display_status, decline_info, extension_days, reviewer_name, reviewer_id, assignment_id).
+
+    Priority order:
+    1. Paper accepted/rejected → show final state
+    2. Any accepted assignment with pending extension → extension_requested
+    3. Any accepted assignment → in_review
+    4. Any pending assignment (not yet responded) → pending_acceptance
+    5. All assignments declined → declined (most recent decliner info)
+    6. No assignments → awaiting_assignment
+    """
+    if paper.status in ("accepted", "rejected"):
+        return paper.status, None, None, None, None, None
+
+    if not assignments_with_names:
+        return "awaiting_assignment", None, None, None, None, None
+
+    active = [(a, n) for a, n in assignments_with_names if a.accepted is True]
+    if active:
+        a, name = active[0]
+        if a.extension_requested and a.extension_approved is None:
+            return "extension_requested", None, a.extension_days, name, a.reviewer_id, a.assignment_id
+        return "in_review", None, None, name, a.reviewer_id, a.assignment_id
+
+    pending = [(a, n) for a, n in assignments_with_names if a.accepted is None]
+    if pending:
+        a, name = pending[0]
+        return "pending_acceptance", None, None, name, a.reviewer_id, a.assignment_id
+
+    # All declined — most recent first (already ordered by created_at desc)
+    a, name = assignments_with_names[0]
+    decline_info = f"{name}: {a.decline_reason}" if a.decline_reason else (name or "Unknown")
+    return "declined", decline_info, None, name, a.reviewer_id, a.assignment_id
+
+
+async def get_lab_papers_detailed(
+    db: AsyncSession, lab_id: uuid.UUID
+) -> list[LabPaperOut]:
+    papers_q = await db.execute(
+        select(Paper).where(Paper.lab_id == lab_id).order_by(Paper.created_at.desc())
+    )
+    papers = papers_q.scalars().all()
+    if not papers:
+        return []
+
+    paper_ids = [p.paper_id for p in papers]
+
+    # Fetch all assignments for these papers with reviewer display names
+    assignments_q = await db.execute(
+        select(Assignment, User.full_name, User.email)
+        .outerjoin(User, User.user_id == Assignment.reviewer_id)
+        .where(Assignment.paper_id.in_(paper_ids))
+        .order_by(Assignment.created_at.desc())
+    )
+    by_paper: dict[uuid.UUID, list] = defaultdict(list)
+    for a, full_name, email in assignments_q.all():
+        by_paper[a.paper_id].append((a, full_name or email))
+
+    rows: list[LabPaperOut] = []
+    for p in papers:
+        display_status, decline_info, extension_days, reviewer_name, reviewer_id, assignment_id = (
+            _compute_paper_display_status(p, by_paper.get(p.paper_id, []))
+        )
+        rows.append(
+            LabPaperOut(
+                paper_id=p.paper_id,
+                title=p.title,
+                status=p.status,
+                display_status=display_status,
+                version=p.version,
+                submitted_at=p.submitted_at,
+                created_at=p.created_at,
+                reviewer_name=reviewer_name,
+                reviewer_id=reviewer_id,
+                decline_info=decline_info,
+                extension_days=extension_days,
+                assignment_id=assignment_id,
+            )
+        )
+    return rows
 
 
 async def _count_members(db: AsyncSession, lab_id: uuid.UUID) -> int:

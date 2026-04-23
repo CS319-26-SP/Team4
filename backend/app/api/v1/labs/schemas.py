@@ -4,6 +4,25 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
+class LabPaperOut(BaseModel):
+    """GET /labs/current/papers — paper row enriched with assignment state."""
+
+    paper_id: uuid.UUID
+    title: str
+    status: str           # raw Paper.status
+    display_status: str   # derived from assignment state for the coordinator view
+    version: str | None = None
+    submitted_at: datetime | None = None
+    created_at: datetime
+    reviewer_name: str | None = None
+    reviewer_id: uuid.UUID | None = None
+    decline_info: str | None = None   # e.g. "Jane Doe: conflicting interests"
+    extension_days: int | None = None
+    assignment_id: uuid.UUID | None = None
+
+    model_config = {"from_attributes": True}
+
+
 # ---------------------------------------------------------------------------
 # Lab / member shapes
 # ---------------------------------------------------------------------------
