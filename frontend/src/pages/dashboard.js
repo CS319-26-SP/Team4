@@ -9,6 +9,8 @@ import { mountLabSwitcher } from "../components/lab-switcher.js";
 import { initJoinLab } from "./join-lab.js";
 import { showPaperSubmission } from "./paper-submission.js";
 import { showAuthorVenues } from "./author-venue.js";
+import { showMyReviews } from "./my-reviews.js";
+import { showPaperDetails } from "./paper-details.js";
 import { initQuiz } from "./game.js";
 import { initWordle } from "./wordle.js";
 
@@ -128,6 +130,10 @@ function initSidebarNav() {
       if (section === "venues") {
         showAuthorVenues();
       }
+
+      if (section === "my-reviews") {
+        showMyReviews();
+
       if (section === "game") {
         initGamesHub();
       }
@@ -313,8 +319,16 @@ function renderPapersTable(papers) {
         <td>${p.version || "—"}</td>
         <td>${p.score != null ? `${p.score}/5` : "—"}</td>
         <td>${p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}</td>
+        <td><button class="btn btn-ghost btn-sm btn-view-paper" data-id="${p.paper_id}">View</button></td>
       </tr>
     `).join("");
+
+    // Attach listeners
+    tbody.querySelectorAll(".btn-view-paper").forEach(btn => {
+      btn.addEventListener("click", () => {
+        showPaperDetails(btn.dataset.id);
+      });
+    });
   }
 
   render(allPapers);
@@ -357,11 +371,18 @@ function renderReviewsList(papers) {
         <span class="review-card-title">${escapeHtml(p.title)}</span>
         <span class="status-badge ${p.status.replace(/ /g, '_')}">${p.status.replace(/_/g, " ")}</span>
       </div>
-      <div class="review-card-meta">
-        Score: ${p.score != null ? `${p.score}/5` : "Pending"} · Version ${p.version || "—"} · ${p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}
+      <div class="review-card-meta" style="display:flex; justify-content:space-between; align-items:center;">
+        <span>Score: ${p.score != null ? `${p.score}/5` : "Pending"} · Version ${p.version || "—"} · ${p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}</span>
+        <button class="btn btn-ghost btn-sm btn-view-review" data-id="${p.paper_id}">View Paper</button>
       </div>
     </div>
   `).join("");
+
+  list.querySelectorAll(".btn-view-review").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      showPaperDetails(btn.dataset.id);
+    });
+  });
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

@@ -320,6 +320,11 @@ export async function getLabPapers() {
   return apiRequest("/labs/current/papers");
 }
 
+/** GET /auth/papers/{paper_id} */
+export async function getPaperDetails(paperId) {
+  return apiRequest(`/auth/papers/${paperId}`);
+}
+
 /** GET /venues */
 export async function getVenues() {
   return apiRequest("/venues");
@@ -331,6 +336,29 @@ export async function createVenue({ name, type = null, deadline = null, is_ai_re
     method: "POST",
     body: JSON.stringify({ name, type, deadline, is_ai_recommended }),
   });
+}
+
+/** POST /venues/requests — author submits a venue addition request */
+export async function createVenueRequest({ name, type = null, deadline = null, is_ai_recommended = false }) {
+  return apiRequest("/venues/requests", {
+    method: "POST",
+    body: JSON.stringify({ name, type, deadline, is_ai_recommended }),
+  });
+}
+
+/** GET /venues/requests/lab — coordinator lists pending requests */
+export async function getLabVenueRequests() {
+  return apiRequest("/venues/requests/lab");
+}
+
+/** PATCH /venues/requests/{id}/approve */
+export async function approveVenueRequest(requestId) {
+  return apiRequest(`/venues/requests/${requestId}/approve`, { method: "PATCH" });
+}
+
+/** PATCH /venues/requests/{id}/reject */
+export async function rejectVenueRequest(requestId) {
+  return apiRequest(`/venues/requests/${requestId}/reject`, { method: "PATCH" });
 }
 
 /** GET /labs/current/invitations */
@@ -370,6 +398,75 @@ export async function joinLabByToken(token) {
     method: "POST",
     body: JSON.stringify({ token }),
   });
+}
+
+// ─── Assignments & Reviews ───────────────────────────────────────────────
+
+/** GET /auth/assignments — reviewer's own assignments */
+export async function getMyAssignments() {
+  return apiRequest("/auth/assignments");
+}
+
+/** GET /auth/assignments/lab — all assignments in director's lab */
+export async function getLabAssignments() {
+  return apiRequest("/auth/assignments/lab");
+}
+
+/** POST /auth/assignments — director assigns reviewer to paper */
+export async function createAssignment({ paper_id, reviewer_id, deadline = null }) {
+  return apiRequest("/auth/assignments", {
+    method: "POST",
+    body: JSON.stringify({ paper_id, reviewer_id, deadline }),
+  });
+}
+
+/** PATCH /auth/assignments/{id}/accept */
+export async function acceptAssignment(id) {
+  return apiRequest(`/auth/assignments/${id}/accept`, { method: "PATCH" });
+}
+
+/** PATCH /auth/assignments/{id}/decline */
+export async function declineAssignment(id, { reason, comments = null }) {
+  return apiRequest(`/auth/assignments/${id}/decline`, {
+    method: "PATCH",
+    body: JSON.stringify({ reason, comments }),
+  });
+}
+
+/** POST /auth/assignments/{id}/extension */
+export async function requestExtension(id, { reason, days }) {
+  return apiRequest(`/auth/assignments/${id}/extension`, {
+    method: "POST",
+    body: JSON.stringify({ reason, days }),
+  });
+}
+
+/** PATCH /auth/assignments/{id}/extension/accept */
+export async function acceptExtension(id, { days }) {
+  return apiRequest(`/auth/assignments/${id}/extension/accept`, {
+    method: "PATCH",
+    body: JSON.stringify({ days }),
+  });
+}
+
+/** PATCH /auth/assignments/{id}/extension/reject */
+export async function rejectExtension(id) {
+  return apiRequest(`/auth/assignments/${id}/extension/reject`, {
+    method: "PATCH",
+  });
+}
+
+/** POST /auth/assignments/{id}/review */
+export async function submitReview(assignmentId, { score, comments = null, confidential_remarks = null, recommendation }) {
+  return apiRequest(`/auth/assignments/${assignmentId}/review`, {
+    method: "POST",
+    body: JSON.stringify({ score, comments, confidential_remarks, recommendation }),
+  });
+}
+
+/** GET /auth/assignments/{id}/review */
+export async function getReview(assignmentId) {
+  return apiRequest(`/auth/assignments/${assignmentId}/review`);
 }
 
 // ─── Serialization ────────────────────────────────────────────────────────

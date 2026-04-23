@@ -1,0 +1,368 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select, func, cast, Integer
+from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import BaseModel, field_validator
+from typing import Optional
+from uuid import UUID
+from datetime import datetime, timezone
+
+from app.core.db import get_db_session
+from app.core.dependencies import get_current_user
+from app.models.user import User
+from app.models.paper import Paper
+from app.models.assignment import Assignment
+from app.models.review import Review
+from app.models.evaluation import EvaluationQuestion, ReviewerEvaluation
+from app.models.lab import LabDirector, LabMember
+
+router = APIRouter()
+
+
+# ---------------------------------------------------------------------------
+# Schemas
+# ---------------------------------------------------------------------------
+
+class QuestionOut(BaseModel):
+    question_id: UUID
+    question_text: str
+    max_score: int
+    display_order: int
+
+    class Config:
+        from_attributes = True
+
+
+class EvaluationCreate(BaseModel):
+    reviewer_id: UUID
+    scores: list[int]           # one score per question, in display_order
+    comments: Optional[str] = None
+    do_not_work_again: bool = False   # formal "I do not want this reviewer again"
+
+    @field_validator("scores")
+    @classmethod
+    def scores_must_be_positive(cls, v: list[int]) -> list[int]:
+        if not v:
+            raise ValueError("scores must not be empty")
+        if any(s < 1 for s in v):
+            raise ValueError("each score must be at least 1")
+        return v
+
+
+class EvaluationOut(BaseModel):
+    evaluation_id: UUID
+    paper_id: UUID
+    author_id: UUID
+    reviewer_id: UUID
+    scores: list[int]
+    average_score: float
+    comments: Optional[str] = None
+    do_not_work_again: bool = False
+    submitted_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ReviewerToEvaluate(BaseModel):
+    reviewer_id: UUID
+    masked_name: str        # "Reviewer 1", "Reviewer 2", … (blind review)
+    already_evaluated: bool = False
+
+
+class ReviewerEvaluationSummary(BaseModel):
+    reviewer_id: UUID
+    reviewer_name: Optional[str] = None
+    reviewer_email: Optional[str] = None
+    evaluation_count: int
+    overall_average: float
+    do_not_work_again_count: int
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+async def _require_paper_author(paper_id: UUID, user_id: UUID, db: AsyncSession) -> Paper:
+    """Raise 403 unless the caller is an author of the paper. Returns the paper."""
+    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    paper = result.scalar_one_or_none()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    if user_id not in (paper.author_ids or []):
+        raise HTTPException(status_code=403, detail="Only authors of this paper can access its evaluations")
+    return paper
+
+
+async def _require_lab_director(user_id: UUID, db: AsyncSession) -> list:
+    """Raise 403 unless caller is a lab director. Returns their lab_ids."""
+    result = await db.execute(
+        select(LabDirector.lab_id).where(LabDirector.user_id == user_id)
+    )
+    lab_ids = [row[0] for row in result.all()]
+    if not lab_ids:
+        raise HTTPException(status_code=403, detail="Only lab coordinators can access this resource")
+    return lab_ids
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
+@router.get("/evaluation-questions", response_model=list[QuestionOut])
+async def list_evaluation_questions(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Return the 10 standard evaluation questions in display order."""
+    result = await db.execute(
+        select(EvaluationQuestion).order_by(EvaluationQuestion.display_order)
+    )
+    return result.scalars().all()
+
+
+@router.get("/papers/{paper_id}/reviewers-to-evaluate", response_model=list[ReviewerToEvaluate])
+async def get_reviewers_to_evaluate(
+    paper_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """List reviewers the author can evaluate for a paper.
+
+    Only reviewers who have submitted a completed review are included.
+    Reviewer identities are masked (blind review).
+    """
+    await _require_paper_author(paper_id, current_user.user_id, db)
+
+    # Assignments that have a submitted review
+    stmt = (
+        select(Assignment.assignment_id, Assignment.reviewer_id)
+        .join(Review, Review.assignment_id == Assignment.assignment_id)
+        .where(Assignment.paper_id == paper_id)
+        .order_by(Assignment.created_at)
+    )
+    rows = (await db.execute(stmt)).all()
+
+    if not rows:
+        return []
+
+    # Which reviewer_ids has this author already evaluated for this paper?
+    evaluated_result = await db.execute(
+        select(ReviewerEvaluation.reviewer_id).where(
+            ReviewerEvaluation.paper_id == paper_id,
+            ReviewerEvaluation.author_id == current_user.user_id,
+        )
+    )
+    already_evaluated = {r[0] for r in evaluated_result.all()}
+
+    return [
+        ReviewerToEvaluate(
+            reviewer_id=reviewer_id,
+            masked_name=f"Reviewer {idx + 1}",
+            already_evaluated=reviewer_id in already_evaluated,
+        )
+        for idx, (_, reviewer_id) in enumerate(rows)
+    ]
+
+
+@router.post("/papers/{paper_id}/evaluations", response_model=EvaluationOut, status_code=201)
+async def submit_evaluation(
+    paper_id: UUID,
+    payload: EvaluationCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Submit an evaluation for a reviewer on a paper.
+
+    Rules:
+    - Caller must be an author of the paper.
+    - The reviewer must have submitted a completed review for this paper.
+    - An author can only evaluate each reviewer once per paper.
+    - `scores` must have exactly as many entries as there are evaluation questions.
+    - Each score must be between 1 and the question's max_score (default 5).
+    """
+    await _require_paper_author(paper_id, current_user.user_id, db)
+
+    # Verify the reviewer has a completed review for this paper
+    review_check = await db.execute(
+        select(Assignment.assignment_id)
+        .join(Review, Review.assignment_id == Assignment.assignment_id)
+        .where(
+            Assignment.paper_id == paper_id,
+            Assignment.reviewer_id == payload.reviewer_id,
+        )
+    )
+    if review_check.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=400,
+            detail="This reviewer has not submitted a review for the paper yet",
+        )
+
+    # Prevent duplicate evaluation (same author + reviewer + paper)
+    dup = await db.execute(
+        select(ReviewerEvaluation).where(
+            ReviewerEvaluation.paper_id == paper_id,
+            ReviewerEvaluation.reviewer_id == payload.reviewer_id,
+            ReviewerEvaluation.author_id == current_user.user_id,
+        )
+    )
+    if dup.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="You have already evaluated this reviewer for this paper",
+        )
+
+    # Validate score count matches number of questions
+    question_count_result = await db.execute(
+        select(func.count()).select_from(EvaluationQuestion)
+    )
+    question_count = question_count_result.scalar_one()
+    if len(payload.scores) != question_count:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Expected {question_count} scores, got {len(payload.scores)}",
+        )
+
+    # Validate each score is within [1, max_score]
+    questions = (
+        await db.execute(select(EvaluationQuestion).order_by(EvaluationQuestion.display_order))
+    ).scalars().all()
+    for i, (score, q) in enumerate(zip(payload.scores, questions)):
+        if score < 1 or score > q.max_score:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Score for question {i + 1} must be between 1 and {q.max_score}",
+            )
+
+    average = round(sum(payload.scores) / len(payload.scores), 2)
+
+    evaluation = ReviewerEvaluation(
+        paper_id=paper_id,
+        author_id=current_user.user_id,
+        reviewer_id=payload.reviewer_id,
+        scores=payload.scores,
+        average_score=average,
+        comments=payload.comments,
+        request_new_reviewer=payload.do_not_work_again,
+        submitted_at=datetime.now(timezone.utc),
+    )
+    db.add(evaluation)
+
+    # Update the reviewer's running average point on their LabMember record
+    await db.flush()
+    avg_result = await db.execute(
+        select(func.avg(ReviewerEvaluation.average_score)).where(
+            ReviewerEvaluation.reviewer_id == payload.reviewer_id
+        )
+    )
+    new_point = float(avg_result.scalar_one() or average)
+
+    member_result = await db.execute(
+        select(LabMember).where(LabMember.user_id == payload.reviewer_id)
+    )
+    member = member_result.scalar_one_or_none()
+    if member:
+        member.reviewer_point = round(new_point, 2)
+
+    await db.commit()
+    await db.refresh(evaluation)
+    return EvaluationOut(
+        evaluation_id=evaluation.evaluation_id,
+        paper_id=evaluation.paper_id,
+        author_id=evaluation.author_id,
+        reviewer_id=evaluation.reviewer_id,
+        scores=evaluation.scores,
+        average_score=evaluation.average_score,
+        comments=evaluation.comments,
+        do_not_work_again=evaluation.request_new_reviewer,
+        submitted_at=evaluation.submitted_at,
+    )
+
+
+@router.get("/papers/{paper_id}/evaluations", response_model=list[EvaluationOut])
+async def get_paper_evaluations(
+    paper_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Get evaluations for a paper.
+
+    Authors see only their own evaluations (reviewer still masked at the frontend).
+    Lab coordinators see all evaluations for papers in their lab.
+    """
+    paper_result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    paper = paper_result.scalar_one_or_none()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+
+    is_author = current_user.user_id in (paper.author_ids or [])
+
+    # Check if caller is a coordinator for this paper's lab
+    dir_result = await db.execute(
+        select(LabDirector).where(
+            LabDirector.user_id == current_user.user_id,
+            LabDirector.lab_id == paper.lab_id,
+        )
+    )
+    is_coordinator = dir_result.scalar_one_or_none() is not None
+
+    if not is_author and not is_coordinator:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    stmt = select(ReviewerEvaluation).where(ReviewerEvaluation.paper_id == paper_id)
+    if is_author and not is_coordinator:
+        stmt = stmt.where(ReviewerEvaluation.author_id == current_user.user_id)
+
+    rows = (await db.execute(stmt)).scalars().all()
+    return [
+        EvaluationOut(
+            evaluation_id=e.evaluation_id,
+            paper_id=e.paper_id,
+            author_id=e.author_id,
+            reviewer_id=e.reviewer_id,
+            scores=e.scores,
+            average_score=e.average_score,
+            comments=e.comments,
+            do_not_work_again=e.request_new_reviewer,
+            submitted_at=e.submitted_at,
+        )
+        for e in rows
+    ]
+
+
+@router.get("/reviewers/{reviewer_id}/evaluation-summary", response_model=ReviewerEvaluationSummary)
+async def get_reviewer_evaluation_summary(
+    reviewer_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Aggregate evaluation stats for a reviewer — lab coordinator only.
+
+    Returns: total evaluations received, overall average score, and how many
+    authors have flagged them with 'do not work again'.
+    """
+    await _require_lab_director(current_user.user_id, db)
+
+    result = await db.execute(
+        select(
+            func.count(ReviewerEvaluation.evaluation_id),
+            func.avg(ReviewerEvaluation.average_score),
+            func.sum(cast(ReviewerEvaluation.request_new_reviewer, Integer)),
+        ).where(ReviewerEvaluation.reviewer_id == reviewer_id)
+    )
+    row = result.one()
+    count, avg, dnwa_sum = row
+
+    if not count:
+        raise HTTPException(status_code=404, detail="No evaluations found for this reviewer")
+
+    user_result = await db.execute(select(User).where(User.user_id == reviewer_id))
+    reviewer = user_result.scalar_one_or_none()
+
+    return ReviewerEvaluationSummary(
+        reviewer_id=reviewer_id,
+        reviewer_name=reviewer.full_name if reviewer else None,
+        reviewer_email=reviewer.email if reviewer else None,
+        evaluation_count=count,
+        overall_average=round(float(avg or 0), 2),
+        do_not_work_again_count=int(dnwa_sum or 0),
+    )

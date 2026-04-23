@@ -2,7 +2,7 @@ import { getCurrentUser, joinLabByCode, joinLabByToken } from "../services/lab-a
 
 let mounted = false;
 
-export function mountLabSwitcher(btnId, { onLabSelected, onLogout }) {
+export function mountLabSwitcher(btnId, { onLabSelected, onLogout, showJoin = true }) {
   const btn = document.getElementById(btnId);
   if (!btn) return;
 
@@ -12,13 +12,14 @@ export function mountLabSwitcher(btnId, { onLabSelected, onLogout }) {
     dropdown.className = "lab-switcher-dropdown hidden";
     dropdown.innerHTML = `
       <div class="lsd-labs"></div>
+      ${showJoin ? `
       <div class="lsd-divider"></div>
       <div class="lsd-join">
         <span class="lsd-heading">Join a Lab</span>
         <input type="text" class="lsd-input" placeholder="Enter code or paste invite link" />
         <button type="button" class="btn btn-primary btn-sm lsd-join-btn">Join</button>
         <div class="lsd-error hidden"></div>
-      </div>
+      </div>` : ""}
     `;
     btn.parentElement.style.position = "relative";
     btn.parentElement.appendChild(dropdown);
@@ -47,6 +48,8 @@ export function mountLabSwitcher(btnId, { onLabSelected, onLogout }) {
   const joinBtn = dropdown.querySelector(".lsd-join-btn");
   const input = dropdown.querySelector(".lsd-input");
   const errorEl = dropdown.querySelector(".lsd-error");
+
+  if (!joinBtn) return;
 
   joinBtn.addEventListener("click", async () => {
     errorEl.classList.add("hidden");

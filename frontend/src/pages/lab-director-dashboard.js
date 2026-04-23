@@ -10,13 +10,16 @@ import { clearToken } from "../services/auth.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
 import { showLabManagement } from "./lab-management.js";
 import { showVenueManagement } from "./venue-management.js";
+import { showAssignmentManagement, preSelectPaper } from "./assignment-management.js";
 import { mountLabSwitcher } from "../components/lab-switcher.js";
+import { showPaperDetails } from "./paper-details.js";
 import {
   getCurrentUser,
   getCurrentLab,
   getLabMembers,
   getLabPapers,
   getLabStats,
+  getLabAssignments,
 } from "../services/lab-api.js";
 
 const LAB_NAME_MAP = {
@@ -99,12 +102,13 @@ function initProfileButton() {
 // ── Data loader (swap for real API when backend is ready) ─────────────────
 async function loadLabDirectorData() {
   try {
-    const [user, lab, membersRes, papersArr, stats] = await Promise.all([
+    const [user, lab, membersRes, papersArr, stats, assignments] = await Promise.all([
       getCurrentUser().catch(() => null),
       getCurrentLab().catch(() => null),
       getLabMembers().catch(() => ({ members: [] })),
       getLabPapers().catch(() => []),
       getLabStats().catch(() => null),
+      getLabAssignments().catch(() => []),
     ]);
 
     const members = (membersRes.members || []).map((m) => ({
@@ -118,6 +122,7 @@ async function loadLabDirectorData() {
     }));
 
     const papers = (papersArr || []).map((p) => ({
+      paper_id: p.paper_id,
       title: p.title,
       author: "—",
       status: p.status,
@@ -125,6 +130,41 @@ async function loadLabDirectorData() {
       submittedAt: p.submitted_at,
       score: null,
     }));
+
+    // Papers waiting for assignment: truly never assigned (exclude even declined)
+    const allAssignedPaperIds = new Set((assignments || []).map((a) => String(a.paper_id)));
+    const unassignedPapers = (papersArr || [])
+      .filter((p) => !allAssignedPaperIds.has(String(p.paper_id)))
+      .map((p) => ({
+        paper_id: p.paper_id,
+        title: p.title,
+        assignmentStatus: "waiting",
+        reviewerName: null,
+        submittedAt: p.submitted_at,
+      }));
+
+    // Papers whose reviewer declined — need re-assignment
+    const declinedItems = (assignments || [])
+      .filter((a) => a.status === "declined")
+      .map((a) => ({
+        paper_id: a.paper_id,
+        title: a.title,
+        assignmentStatus: "declined",
+        reviewerName: a.reviewer_name || a.reviewer_email || null,
+        submittedAt: a.created_at,
+      }));
+
+    const pendingAssignments = [...unassignedPapers, ...declinedItems];
+
+    const activeReviews = (assignments || [])
+      .filter((a) => a.status === "under_review" || a.status === "revision_requested")
+      .map((a) => ({
+        paper_id: a.paper_id,
+        title: a.title,
+        reviewer: a.reviewer_name || "—",
+        dueAt: a.due_at,
+        status: a.status,
+      }));
 
     const kpi = [
       { label: "Lab Members", value: stats?.member_count ?? "—", sub: "Active researchers" },
@@ -142,6 +182,8 @@ async function loadLabDirectorData() {
       kpi,
       members,
       papers,
+      pendingAssignments,
+      activeReviews,
     };
   } catch {
     return EMPTY_DATA;
@@ -176,6 +218,7 @@ function populateTopbarLab() {
 function wireSwitchLab(onSwitchLab) {
   mountLabSwitcher("ld-switch-lab-btn", {
     onLabSelected: () => { if (onSwitchLab) onSwitchLab(); },
+    showJoin: false,
   });
 }
 
@@ -206,18 +249,31 @@ function renderOverviewPreviews(data) {
   if (pendingEl) {
     pendingEl.innerHTML = pending.length
       ? pending
-          .map(
-            (p) => `
+          .map((p) => {
+            const isDeclined = p.assignmentStatus === "declined";
+            const badgeClass = isDeclined ? "declined" : "pending";
+            const badgeLabel = isDeclined ? "Declined" : "Waiting";
+            const meta = isDeclined && p.reviewerName
+              ? `by ${escapeHtml(p.reviewerName)}`
+              : p.submittedAt ? formatRelative(p.submittedAt) : "";
+            return `
         <div class="ld-list-item">
           <div class="ld-list-item-main">
             <span class="ld-list-item-title">${escapeHtml(p.title)}</span>
-            <span class="ld-list-item-meta">${escapeHtml(p.author || "")} · ${p.submittedAt ? formatRelative(p.submittedAt) : ""}</span>
+            <span class="ld-list-item-meta">${meta}</span>
           </div>
-          <button class="ld-btn secondary">Assign</button>
-        </div>`,
-          )
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="ld-status-badge ${badgeClass}">${badgeLabel}</span>
+            <button class="ld-btn ov-assign-btn" data-paper-id="${p.paper_id}" data-paper-title="${escapeAttr(p.title)}" style="padding: 4px 8px; font-size: 0.75rem;">Assign Reviewer</button>
+          </div>
+        </div>`;
+          })
           .join("")
       : '<div class="ld-empty">Nothing to assign right now.</div>';
+
+    pendingEl.querySelectorAll(".ov-assign-btn").forEach((btn) => {
+      btn.addEventListener("click", () => navigateToAssignReviewer(btn.dataset.paperId));
+    });
   }
 
   const reviews = (data.activeReviews || []).slice(0, 3);
@@ -232,18 +288,29 @@ function renderOverviewPreviews(data) {
             <span class="ld-list-item-title">${escapeHtml(r.title)}</span>
             <span class="ld-list-item-meta">Reviewer: ${escapeHtml(r.reviewer || "—")} · Due ${r.dueAt ? formatRelative(r.dueAt) : "—"}</span>
           </div>
-          <span class="ld-status-badge ${escapeHtml(r.status || "under_review")}">${escapeHtml((r.status || "under_review").replace(/_/g, " "))}</span>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button class="ld-btn btn-view-ld-details" data-id="${r.paper_id}" style="padding: 4px 8px; font-size: 0.75rem;">View</button>
+            <span class="ld-status-badge ${escapeHtml(r.status || "under_review")}">${escapeHtml((r.status || "under_review").replace(/_/g, " "))}</span>
+          </div>
         </div>`,
           )
           .join("")
       : '<div class="ld-empty">No active reviews yet.</div>';
   }
+
+  // Attach listeners to newly rendered buttons
+  document.querySelectorAll(".btn-view-ld-details").forEach(btn => {
+    btn.addEventListener("click", () => {
+      showPaperDetails(btn.dataset.id);
+    });
+  });
 }
 
 async function refreshLabPapers() {
   try {
     const papersArr = await getLabPapers();
     const papers = (papersArr || []).map((p) => ({
+      paper_id: p.paper_id,
       title: p.title,
       status: p.status,
       version: p.version || "v1",
@@ -271,10 +338,19 @@ function renderPendingAssignments(items) {
         <span class="ld-list-item-title">${escapeHtml(p.title)}</span>
         <span class="ld-list-item-meta">${escapeHtml(p.author || "—")} · Submitted ${p.submittedAt ? formatRelative(p.submittedAt) : "—"}</span>
       </div>
-      <button class="ld-btn">Assign Reviewer</button>
+      <div style="display:flex; gap:8px;">
+        <button class="ld-btn btn-view-ld-details" data-id="${p.paper_id}">View Paper</button>
+        <button class="ld-btn secondary">Assign Reviewer</button>
+      </div>
     </div>`,
     )
     .join("");
+
+  list.querySelectorAll(".btn-view-ld-details").forEach(btn => {
+    btn.addEventListener("click", () => {
+      showPaperDetails(btn.dataset.id);
+    });
+  });
 }
 
 // ── Active reviews list ────────────────────────────────────────────────────
@@ -293,10 +369,19 @@ function renderActiveReviews(items) {
         <span class="ld-list-item-title">${escapeHtml(r.title)}</span>
         <span class="ld-list-item-meta">Reviewer: ${escapeHtml(r.reviewer || "—")} · Due ${r.dueAt ? formatRelative(r.dueAt) : "—"}</span>
       </div>
-      <span class="ld-status-badge ${escapeHtml(r.status || "under_review")}">${escapeHtml((r.status || "under_review").replace(/_/g, " "))}</span>
+      <div style="display:flex; align-items:center; gap:12px;">
+        <button class="ld-btn btn-view-ld-details" data-id="${r.paper_id}" style="padding: 6px 12px; font-size: 0.85rem;">View Paper</button>
+        <span class="ld-status-badge ${escapeHtml(r.status || "under_review")}">${escapeHtml((r.status || "under_review").replace(/_/g, " "))}</span>
+      </div>
     </div>`,
     )
     .join("");
+
+  list.querySelectorAll(".btn-view-ld-details").forEach(btn => {
+    btn.addEventListener("click", () => {
+      showPaperDetails(btn.dataset.id);
+    });
+  });
 }
 
 // ── Lab papers table ───────────────────────────────────────────────────────
@@ -320,9 +405,17 @@ function renderLabPapers(papers) {
       <td><span class="ld-status-badge ${escapeHtml(p.status || "draft")}">${escapeHtml((p.status || "draft").replace(/_/g, " "))}</span></td>
       <td>${escapeHtml(p.version || "v1")}</td>
       <td>${p.submittedAt ? new Date(p.submittedAt).toLocaleDateString() : "—"}</td>
+      <td><button class="ld-btn secondary btn-view-ld-paper" data-id="${p.paper_id}">View</button></td>
     </tr>`,
     )
     .join("");
+
+  // Attach listeners
+  tbody.querySelectorAll(".btn-view-ld-paper").forEach(btn => {
+    btn.addEventListener("click", () => {
+      showPaperDetails(btn.dataset.id);
+    });
+  });
 }
 
 // ── Settings ───────────────────────────────────────────────────────────────
@@ -410,6 +503,19 @@ function initSidebarNav() {
       if (section === "venues") {
         showVenueManagement();
       }
+      if (section === "assign-reviewer") {
+        showAssignmentManagement();
+      }
+    });
+  });
+
+  // Wire data-ld-nav shortcut buttons (e.g. "View all →" on overview cards)
+  document.querySelectorAll("#lab-director-page [data-ld-nav]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = document.querySelector(
+        `#lab-director-page .sidebar-link[data-ld-section="${btn.dataset.ldNav}"]`
+      );
+      if (target) target.click();
     });
   });
 }
@@ -466,6 +572,30 @@ function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str == null ? "" : String(str);
   return div.innerHTML;
+}
+
+function escapeAttr(s) {
+  return String(s ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+function navigateToAssignReviewer(paperId) {
+  // Update sidebar active state
+  document.querySelectorAll("#lab-director-page .sidebar-link[data-ld-section]")
+    .forEach((l) => l.classList.remove("active"));
+  const sidebarLink = document.querySelector('#lab-director-page .sidebar-link[data-ld-section="assign-reviewer"]');
+  if (sidebarLink) sidebarLink.classList.add("active");
+
+  // Show the section
+  document.querySelectorAll("#lab-director-page .dash-section")
+    .forEach((s) => s.classList.add("hidden"));
+  const section = document.getElementById("ld-section-assign-reviewer");
+  if (section) section.classList.remove("hidden");
+
+  setText("ld-topbar-title", "Assign Reviewer");
+  document.getElementById("ld-sidebar")?.classList.remove("open");
+
+  preSelectPaper(paperId);
+  showAssignmentManagement();
 }
 
 function formatRelative(iso) {
