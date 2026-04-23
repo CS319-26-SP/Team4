@@ -148,15 +148,39 @@
   gap: 16px;
 }
 
-.topbar-user {
+/* ── Profile card button ──────────────────────────────────────────────────── */
+.profile-card-wrap {
+  position: relative;
+}
+
+.profile-card-btn {
   display: flex;
   align-items: center;
   gap: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 6px 12px 6px 8px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.profile-card-btn:hover {
+  background: var(--brand-50);
+  border-color: var(--brand-400);
+  box-shadow: 0 2px 8px rgba(139,92,246,.1);
+}
+[data-theme="dark"] .profile-card-btn {
+  border-color: rgba(255,255,255,.08);
+}
+[data-theme="dark"] .profile-card-btn:hover {
+  background: rgba(139,92,246,.12);
+  border-color: var(--brand-400);
 }
 
 .topbar-avatar {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   background: var(--brand-500);
   color: #fff;
@@ -164,52 +188,334 @@
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: .875rem;
+  font-size: .82rem;
+  flex-shrink: 0;
 }
 
-.topbar-user-info {
+.profile-card-info {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
 }
 
 .topbar-name {
-  font-size: .875rem;
+  font-size: .85rem;
   font-weight: 600;
   color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.profile-card-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .topbar-role-label {
   font-size: .7rem;
   color: var(--text-secondary);
-  text-transform: capitalize;
 }
 
-.topbar-lab-switcher {
+.profile-card-dot {
+  font-size: .65rem;
+  color: var(--text-secondary);
+}
+
+.topbar-lab-name {
+  font-size: .7rem;
+  color: var(--brand-500);
+  font-weight: 600;
+}
+
+.profile-card-chevron {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  transition: transform .2s;
+}
+.profile-card-btn[aria-expanded="true"] .profile-card-chevron {
+  transform: rotate(180deg);
+}
+
+/* ── Profile dropdown ─────────────────────────────────────────────────────── */
+.profile-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 280px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 8px 32px rgba(0,0,0,.12);
+  z-index: 999;
+  overflow: hidden;
+  animation: pdd-in .15s ease;
+}
+@keyframes pdd-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+[data-theme="dark"] .profile-dropdown {
+  background: #1a1d2e;
+  border-color: #2a2e3f;
+  box-shadow: 0 8px 32px rgba(0,0,0,.4);
+}
+
+.pdd-header {
+  padding: 16px 18px 12px;
+}
+/* Avatar-style header (used for both director and author) */
+.pdd-header-user {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px 14px;
+}
+.pdd-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--brand-500);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: .82rem;
+  flex-shrink: 0;
+}
+.pdd-user-info {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  background: none;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  padding: 5px 12px;
-  cursor: pointer;
-  transition: background .15s ease;
-  font-family: inherit;
-  line-height: 1.3;
+  gap: 3px;
+  min-width: 0;
 }
-.topbar-lab-switcher:hover {
-  background: var(--brand-50);
+.pdd-user-name {
+  font-weight: 700;
+  font-size: .92rem;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.topbar-lab-name {
-  font-size: .8rem;
+.pdd-user-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.pdd-role-badge {
+  font-size: .65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  background: rgba(139,92,246,.15);
+  color: var(--brand-600);
+  padding: 2px 7px;
+  border-radius: 99px;
+}
+.pdd-role-badge.pdd-role-author {
+  background: rgba(20,184,166,.12);
+  color: #0d9488;
+}
+[data-theme="dark"] .pdd-role-badge {
+  background: rgba(139,92,246,.25);
+  color: var(--brand-400);
+}
+[data-theme="dark"] .pdd-role-badge.pdd-role-author {
+  background: rgba(20,184,166,.18);
+  color: #2dd4bf;
+}
+.pdd-dot {
+  font-size: .65rem;
+  color: var(--text-secondary);
+}
+.pdd-lab-chip {
+  font-size: .72rem;
   font-weight: 600;
+  color: var(--brand-500);
+}
+/* Legacy plain header kept for fallback */
+.pdd-lab-name {
+  font-weight: 700;
+  font-size: .95rem;
   color: var(--text-primary);
 }
-[data-theme="dark"] .topbar-lab-switcher {
-  border-color: rgba(255,255,255,.08);
+.pdd-label {
+  font-size: .75rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
 }
-[data-theme="dark"] .topbar-lab-switcher:hover {
-  background: rgba(139,92,246,.12);
+
+.pdd-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 0;
+}
+[data-theme="dark"] .pdd-divider { background: #2a2e3f; }
+
+.pdd-section-title {
+  font-size: .72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--text-secondary);
+  padding: 10px 18px 4px;
+}
+
+.pdd-labs-list {
+  padding: 0 18px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.pdd-lab-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .83rem;
+  color: var(--text-primary);
+}
+/* When pdd-lab-item is used as a button */
+button.pdd-lab-item {
+  width: 100%;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 8px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  transition: background .12s, color .12s;
+}
+button.pdd-lab-item:hover {
+  background: var(--brand-50);
+  color: var(--brand-600);
+}
+button.pdd-lab-item.active {
+  background: rgba(139, 92, 246, .1);
+  color: var(--brand-600);
+}
+[data-theme="dark"] button.pdd-lab-item:hover {
+  background: rgba(139, 92, 246, .12);
+  color: var(--brand-400);
+}
+[data-theme="dark"] button.pdd-lab-item.active {
+  background: rgba(139, 92, 246, .15);
+  color: var(--brand-400);
+}
+.pdd-lab-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.pdd-lab-item-name {
+  font-size: .83rem;
+  font-weight: 600;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pdd-lab-item-role {
+  font-size: .7rem;
+  color: var(--text-secondary);
+  line-height: 1.2;
+}
+button.pdd-lab-item.active .pdd-lab-item-role {
+  color: var(--brand-500);
+}
+.pdd-lab-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--brand-500);
+  flex-shrink: 0;
+}
+.pdd-empty {
+  font-size: .8rem;
+  color: var(--text-secondary);
+  padding: 4px 0 8px;
+}
+
+.pdd-invite-wrap, .pdd-join-wrap {
+  padding: 6px 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pdd-btn {
+  width: 100%;
+  font-size: .82rem;
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pdd-join-input {
+  font-size: .82rem;
+  padding: 7px 10px;
+}
+.pdd-invite-result {
+  padding: 0 18px 10px;
+}
+.pdd-code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-input);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.pdd-code {
+  font-family: monospace;
+  font-size: .9rem;
+  font-weight: 700;
+  color: var(--brand-500);
+  flex: 1;
+  letter-spacing: .08em;
+}
+.pdd-copy-btn {
+  background: none;
+  border: none;
+  font-size: .75rem;
+  color: var(--brand-500);
+  cursor: pointer;
+  font-weight: 600;
+  padding: 2px 4px;
+}
+.pdd-copy-btn:hover { text-decoration: underline; }
+.pdd-code-note {
+  font-size: .72rem;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+.pdd-error { font-size: .8rem; color: #ef4444; }
+.pdd-success { font-size: .8rem; color: #10b981; font-weight: 600; }
+
+.pdd-switch-btn {
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 10px 18px;
+  text-align: left;
+  font-size: .83rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-family: inherit;
+  transition: background .12s, color .12s;
+}
+.pdd-switch-btn:hover {
+  background: var(--brand-50);
+  color: var(--brand-600);
+}
+[data-theme="dark"] .pdd-switch-btn:hover {
+  background: rgba(139,92,246,.1);
+  color: var(--brand-400);
 }
 
 /* Lab switcher dropdown */

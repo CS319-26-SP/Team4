@@ -7,6 +7,7 @@ import { toggleTheme, currentTheme } from "../components/theme.js";
 import { getCurrentUser } from "../services/lab-api.js";
 import { mountLabSwitcher } from "../components/lab-switcher.js";
 import { initJoinLab } from "./join-lab.js";
+import { createInvitation, joinLabByCode } from "../services/lab-api.js";
 import { showPaperSubmission } from "./paper-submission.js";
 import { showAuthorVenues } from "./author-venue.js";
 import { showPaperDetails } from "./paper-details.js";
@@ -51,6 +52,7 @@ export async function showDashboard(onLogout, onSwitchLab) {
   initDashThemeToggle();
   wireLogout(onLogout);
   wireDashSwitchLab(onSwitchLab);
+  initProfileDropdown(user, onSwitchLab);
   initJoinLab(user);
 
   // Load dashboard data from API
@@ -91,9 +93,195 @@ function populateDashTopbarLab() {
 }
 
 function wireDashSwitchLab(onSwitchLab) {
-  mountLabSwitcher("dash-switch-lab-btn", {
-    onLabSelected: () => { if (onSwitchLab) onSwitchLab(); },
+  // lab switcher is now embedded inside the profile dropdown
+}
+
+// ── Profile dropdown ────────────────────────────────────────────────────────
+function initProfileDropdown(user, onSwitchLab) {
+  const btn = document.getElementById("dash-profile-btn");
+  const dropdown = document.getElementById("dash-profile-dropdown");
+  if (!btn || !dropdown) return;
+
+  const isDirector = localStorage.getItem("active_lab_is_director") === "1";
+  const labName = localStorage.getItem("active_lab_name") || "—";
+
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isOpen = !dropdown.classList.contains("hidden");
+    if (isOpen) { dropdown.classList.add("hidden"); return; }
+    renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab);
+    dropdown.classList.remove("hidden");
   });
+
+  document.addEventListener("click", (e) => {
+    if (!dropdown.contains(e.target) && e.target !== btn) {
+      dropdown.classList.add("hidden");
+    }
+  });
+}
+
+function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab) {
+  const labs = user.labs || [];
+
+  if (isDirector) {
+    const activeLabId = localStorage.getItem("active_lab_id");
+    const labsDir = user.labs || [];
+    const labItemsDir = labsDir.length
+      ? labsDir.map((l) => {
+          const isActive = l.lab_id === activeLabId;
+          const role = l.is_director ? "Coordinator" : "Member";
+          return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}">
+            <span class="pdd-lab-dot"></span>
+            <span class="pdd-lab-text">
+              <span class="pdd-lab-item-name">${escapeHtml(l.name || "Unnamed lab")}</span>
+              <span class="pdd-lab-item-role">${role}${isActive ? " · current" : ""}</span>
+            </span>
+          </button>`;
+        }).join("")
+      : `<div class="pdd-empty">No labs.</div>`;
+
+    const displayName = user.full_name || user.email;
+    const initials = displayName.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
+
+    dropdown.innerHTML = `
+      <div class="pdd-header pdd-header-user">
+        <div class="pdd-avatar">${escapeHtml(initials)}</div>
+        <div class="pdd-user-info">
+          <div class="pdd-user-name">${escapeHtml(displayName)}</div>
+          <div class="pdd-user-meta">
+            <span class="pdd-role-badge">Coordinator</span>
+            <span class="pdd-dot">·</span>
+            <span class="pdd-lab-chip">${escapeHtml(labName)}</span>
+          </div>
+        </div>
+      </div>
+      <div class="pdd-divider"></div>
+      <div class="pdd-section-title">My Labs</div>
+      <div class="pdd-labs-list">${labItemsDir}</div>
+      <div class="pdd-divider"></div>
+      <div class="pdd-section-title">Invite Members to ${escapeHtml(labName)}</div>
+      <div class="pdd-invite-wrap">
+        <button id="pdd-gen-code-btn" class="btn btn-primary pdd-btn">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;flex-shrink:0;"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          Generate Invite Code
+        </button>
+      </div>
+      <div id="pdd-invite-result" class="pdd-invite-result hidden"></div>
+    `;
+
+    dropdown.querySelectorAll(".pdd-lab-btn").forEach((el) => {
+      el.addEventListener("click", () => {
+        localStorage.setItem("active_lab_id", el.dataset.labId);
+        localStorage.setItem("active_lab_name", el.dataset.labName);
+        localStorage.setItem("active_lab_is_director", el.dataset.isDir);
+        dropdown.classList.add("hidden");
+        if (onSwitchLab) onSwitchLab();
+      });
+    });
+
+    document.getElementById("pdd-gen-code-btn")?.addEventListener("click", async () => {
+      const btn = document.getElementById("pdd-gen-code-btn");
+      const result = document.getElementById("pdd-invite-result");
+      btn.disabled = true;
+      btn.textContent = "Generating...";
+      try {
+        const inv = await createInvitation({ max_uses: 10, expires_in_days: 7 });
+        result.classList.remove("hidden");
+        result.innerHTML = `
+          <div class="pdd-code-row">
+            <span class="pdd-code">${escapeHtml(inv.code || inv.token || "—")}</span>
+            <button class="pdd-copy-btn" data-val="${escapeHtml(inv.code || inv.token || "")}">Copy</button>
+          </div>
+          <div class="pdd-code-note">Valid 7 days · max 10 uses</div>
+        `;
+        result.querySelector(".pdd-copy-btn")?.addEventListener("click", (e) => {
+          navigator.clipboard.writeText(e.target.dataset.val);
+          e.target.textContent = "Copied!";
+          setTimeout(() => { e.target.textContent = "Copy"; }, 2000);
+        });
+      } catch (err) {
+        result.classList.remove("hidden");
+        result.innerHTML = `<div class="pdd-error">${escapeHtml(err.message || "Failed to generate code")}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Generate Invite Code";
+      }
+    });
+
+  } else {
+    // Author view
+    const activeLabId = localStorage.getItem("active_lab_id");
+    const labItems = labs.length
+      ? labs.map((l) => {
+          const isActive = l.lab_id === activeLabId;
+          const role = l.is_director ? "Coordinator" : "Member";
+          return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}">
+            <span class="pdd-lab-dot"></span>
+            <span class="pdd-lab-text">
+              <span class="pdd-lab-item-name">${escapeHtml(l.name || "Unnamed lab")}</span>
+              <span class="pdd-lab-item-role">${role}${isActive ? " · current" : ""}</span>
+            </span>
+          </button>`;
+        }).join("")
+      : `<div class="pdd-empty">No labs joined yet.</div>`;
+
+    const authorDisplayName = user.full_name || user.email;
+    const authorInitials = authorDisplayName.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
+    const activeLabChip = labs.find((l) => l.lab_id === activeLabId)?.name || labName || "—";
+
+    dropdown.innerHTML = `
+      <div class="pdd-header pdd-header-user">
+        <div class="pdd-avatar">${escapeHtml(authorInitials)}</div>
+        <div class="pdd-user-info">
+          <div class="pdd-user-name">${escapeHtml(authorDisplayName)}</div>
+          <div class="pdd-user-meta">
+            <span class="pdd-role-badge pdd-role-author">Author</span>
+            <span class="pdd-dot">·</span>
+            <span class="pdd-lab-chip">${escapeHtml(activeLabChip)}</span>
+          </div>
+        </div>
+      </div>
+      <div class="pdd-divider"></div>
+      <div class="pdd-section-title">My Labs</div>
+      <div class="pdd-labs-list">${labItems}</div>
+      <div class="pdd-divider"></div>
+      <div class="pdd-section-title">Join a Lab</div>
+      <div class="pdd-join-wrap">
+        <input id="pdd-join-code" class="ld-input pdd-join-input" placeholder="Enter invite code" />
+        <button id="pdd-join-btn" class="btn btn-primary pdd-btn">Join</button>
+      </div>
+      <div id="pdd-join-result" class="pdd-invite-result hidden"></div>
+    `;
+
+    dropdown.querySelectorAll(".pdd-lab-btn").forEach((el) => {
+      el.addEventListener("click", () => {
+        localStorage.setItem("active_lab_id", el.dataset.labId);
+        localStorage.setItem("active_lab_name", el.dataset.labName);
+        localStorage.setItem("active_lab_is_director", el.dataset.isDir);
+        dropdown.classList.add("hidden");
+        if (onSwitchLab) onSwitchLab();
+      });
+    });
+
+    document.getElementById("pdd-join-btn")?.addEventListener("click", async () => {
+      const code = document.getElementById("pdd-join-code")?.value?.trim();
+      const result = document.getElementById("pdd-join-result");
+      const joinBtn = document.getElementById("pdd-join-btn");
+      if (!code) return;
+      joinBtn.disabled = true;
+      result.classList.add("hidden");
+      try {
+        await joinLabByCode(code);
+        result.classList.remove("hidden");
+        result.innerHTML = `<div class="pdd-success">Joined successfully!</div>`;
+        setTimeout(() => { dropdown.classList.add("hidden"); location.reload(); }, 1200);
+      } catch (err) {
+        result.classList.remove("hidden");
+        result.innerHTML = `<div class="pdd-error">${escapeHtml(err.message || "Invalid code")}</div>`;
+        joinBtn.disabled = false;
+      }
+    });
+  }
 }
 
 // ── Role-based sidebar items ───────────────────────────────────────────────

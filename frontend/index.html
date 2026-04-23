@@ -639,15 +639,20 @@
           </button>
           <h2 id="topbar-title" class="topbar-title">Overview</h2>
           <div class="topbar-right">
-            <button id="dash-switch-lab-btn" class="topbar-lab-switcher" type="button" title="Switch lab">
-              <span id="dash-topbar-lab" class="topbar-lab-name">Lab</span>
-              <span id="dash-topbar-role" class="topbar-role-label">Author</span>
-            </button>
-            <div class="topbar-user">
-              <div class="topbar-avatar" id="dash-avatar">U</div>
-              <div class="topbar-user-info">
-                <span id="dash-user-name" class="topbar-name"></span>
-              </div>
+            <div class="profile-card-wrap">
+              <button id="dash-profile-btn" class="profile-card-btn" type="button" aria-label="Open profile panel">
+                <div class="topbar-avatar" id="dash-avatar">U</div>
+                <div class="profile-card-info">
+                  <span id="dash-user-name" class="topbar-name"></span>
+                  <span class="profile-card-sub">
+                    <span id="dash-topbar-role" class="topbar-role-label"></span>
+                    <span class="profile-card-dot">·</span>
+                    <span id="dash-topbar-lab" class="topbar-lab-name"></span>
+                  </span>
+                </div>
+                <svg class="profile-card-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div id="dash-profile-dropdown" class="profile-dropdown hidden"></div>
             </div>
           </div>
         </header>
@@ -1088,16 +1093,21 @@
           </button>
           <h2 id="ld-topbar-title" class="topbar-title">Overview</h2>
           <div class="topbar-right">
-            <button id="ld-switch-lab-btn" class="topbar-lab-switcher" type="button" title="Switch lab">
-              <span id="ld-topbar-lab" class="topbar-lab-name">Lab</span>
-              <span id="ld-topbar-role" class="topbar-role-label">Coordinator</span>
-            </button>
-            <button id="ld-profile-btn" class="topbar-user ld-topbar-user-btn" type="button" aria-label="Open profile">
-              <div class="topbar-avatar" id="ld-avatar">LD</div>
-              <div class="topbar-user-info">
-                <span id="ld-user-name" class="topbar-name">Lab Director</span>
-              </div>
-            </button>
+            <div class="profile-card-wrap">
+              <button id="ld-profile-btn" class="profile-card-btn" type="button" aria-label="Open profile panel">
+                <div class="topbar-avatar" id="ld-avatar">LD</div>
+                <div class="profile-card-info">
+                  <span id="ld-user-name" class="topbar-name"></span>
+                  <span class="profile-card-sub">
+                    <span id="ld-topbar-role" class="topbar-role-label"></span>
+                    <span class="profile-card-dot">·</span>
+                    <span id="ld-topbar-lab" class="topbar-lab-name"></span>
+                  </span>
+                </div>
+                <svg class="profile-card-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div id="ld-profile-dropdown" class="profile-dropdown hidden"></div>
+            </div>
           </div>
         </header>
 

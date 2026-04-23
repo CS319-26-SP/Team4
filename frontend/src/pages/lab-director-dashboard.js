@@ -20,6 +20,7 @@ import {
   getLabPapers,
   getLabStats,
   getLabAssignments,
+  createInvitation,
 } from "../services/lab-api.js";
 
 const LAB_NAME_MAP = {
@@ -75,27 +76,114 @@ export async function showLabDirectorDashboard(onLogout, onSwitchLab) {
   initSidebarNav();
   initSidebarToggle();
   initThemeToggle();
-  initProfileButton();
+  initProfileDropdown(currentData.user, currentData.lab, onSwitchLab);
   wireLogout(onLogout);
   wireSwitchLab(onSwitchLab);
 }
 
-function initProfileButton() {
+function initProfileDropdown(user, lab, onSwitchLab) {
   const btn = document.getElementById("ld-profile-btn");
-  if (!btn) return;
-  const clone = btn.cloneNode(true);
-  btn.parentNode.replaceChild(clone, btn);
-  clone.addEventListener("click", () => {
-    // Clear sidebar active state (profile isn't a sidebar item)
-    document
-      .querySelectorAll("#lab-director-page .sidebar-link[data-ld-section]")
-      .forEach((l) => l.classList.remove("active"));
-    document
-      .querySelectorAll("#lab-director-page .dash-section")
-      .forEach((s) => s.classList.add("hidden"));
-    document.getElementById("ld-section-profile")?.classList.remove("hidden");
-    setText("ld-topbar-title", "Your Profile");
-    document.getElementById("ld-sidebar")?.classList.remove("open");
+  const dropdown = document.getElementById("ld-profile-dropdown");
+  if (!btn || !dropdown) return;
+
+  // Clone to drop old listeners
+  const newBtn = btn.cloneNode(true);
+  btn.parentNode.replaceChild(newBtn, btn);
+
+  newBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    dropdown.classList.toggle("hidden");
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!dropdown.contains(e.target) && e.target !== newBtn) {
+      dropdown.classList.add("hidden");
+    }
+  });
+
+  const labName = localStorage.getItem("active_lab_name") || lab?.name || "Lab";
+  const activeLabId = localStorage.getItem("active_lab_id");
+  const labsDir = user.labs || [];
+  const labItemsDir = labsDir.length
+    ? labsDir.map((l) => {
+        const isActive = l.lab_id === activeLabId;
+        const role = l.is_director ? "Coordinator" : "Member";
+        return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}">
+          <span class="pdd-lab-dot"></span>
+          <span class="pdd-lab-text">
+            <span class="pdd-lab-item-name">${escapeHtml(l.name || "Unnamed lab")}</span>
+            <span class="pdd-lab-item-role">${role}${isActive ? " · current" : ""}</span>
+          </span>
+        </button>`;
+      }).join("")
+    : `<div class="pdd-empty">No labs.</div>`;
+
+  const displayName = user.name || user.email || "Lab Director";
+  const initials = displayName.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
+
+  dropdown.innerHTML = `
+    <div class="pdd-header pdd-header-user">
+      <div class="pdd-avatar">${escapeHtml(initials)}</div>
+      <div class="pdd-user-info">
+        <div class="pdd-user-name">${escapeHtml(displayName)}</div>
+        <div class="pdd-user-meta">
+          <span class="pdd-role-badge">Coordinator</span>
+          <span class="pdd-dot">·</span>
+          <span class="pdd-lab-chip">${escapeHtml(labName)}</span>
+        </div>
+      </div>
+    </div>
+    <div class="pdd-divider"></div>
+    <div class="pdd-section-title">My Labs</div>
+    <div class="pdd-labs-list">${labItemsDir}</div>
+    <div class="pdd-divider"></div>
+    <div class="pdd-section-title">Invite Members to ${escapeHtml(labName)}</div>
+    <div class="pdd-invite-wrap">
+      <button id="ld-gen-code-btn" class="btn btn-primary pdd-btn">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;flex-shrink:0;"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        Generate Invite Code
+      </button>
+    </div>
+    <div id="ld-invite-result" class="pdd-invite-result hidden"></div>
+  `;
+
+  dropdown.querySelectorAll(".pdd-lab-btn").forEach((el) => {
+    el.addEventListener("click", () => {
+      localStorage.setItem("active_lab_id", el.dataset.labId);
+      localStorage.setItem("active_lab_name", el.dataset.labName);
+      localStorage.setItem("active_lab_is_director", el.dataset.isDir);
+      dropdown.classList.add("hidden");
+      if (onSwitchLab) onSwitchLab();
+    });
+  });
+
+  document.getElementById("ld-gen-code-btn")?.addEventListener("click", async () => {
+    const genBtn = document.getElementById("ld-gen-code-btn");
+    const result = document.getElementById("ld-invite-result");
+    genBtn.disabled = true;
+    genBtn.textContent = "Generating...";
+    try {
+      const inv = await createInvitation({ max_uses: 10, expires_in_days: 7 });
+      result.classList.remove("hidden");
+      result.innerHTML = `
+        <div class="pdd-code-row">
+          <span class="pdd-code">${escapeHtml(inv.code || inv.token || "—")}</span>
+          <button class="pdd-copy-btn" data-val="${escapeHtml(inv.code || inv.token || "")}">Copy</button>
+        </div>
+        <div class="pdd-code-note">Valid 7 days · max 10 uses</div>
+      `;
+      result.querySelector(".pdd-copy-btn")?.addEventListener("click", (evt) => {
+        navigator.clipboard.writeText(evt.target.dataset.val);
+        evt.target.textContent = "Copied!";
+        setTimeout(() => { evt.target.textContent = "Copy"; }, 2000);
+      });
+    } catch (err) {
+      result.classList.remove("hidden");
+      result.innerHTML = `<div class="pdd-error">${escapeHtml(err.message || "Failed to generate code")}</div>`;
+    } finally {
+      genBtn.disabled = false;
+      genBtn.textContent = "Generate Invite Code";
+    }
   });
 }
 
@@ -180,7 +268,7 @@ async function loadLabDirectorData() {
 
     return {
       ...EMPTY_DATA,
-      user: user ? { name: user.full_name, email: user.email } : EMPTY_DATA.user,
+      user: user ? { name: user.full_name, email: user.email, labs: user.labs || [] } : EMPTY_DATA.user,
       lab: lab ? { name: lab.name } : EMPTY_DATA.lab,
       kpi,
       members,
