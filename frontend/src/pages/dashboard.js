@@ -133,6 +133,7 @@ function initSidebarNav() {
 
       if (section === "my-reviews") {
         showMyReviews();
+      }
 
       if (section === "game") {
         initGamesHub();

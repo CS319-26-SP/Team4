@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -20,7 +21,11 @@ class Badge(Base):
 
 
 class UserBadge(Base):
-    """Junction: which users have earned which badges."""
+    """Junction: which users hold which badges, scoped to the awarding lab.
+
+    Composite PK (user_id, badge_id, lab_id) allows the same badge to be
+    held from multiple labs independently.
+    """
 
     __tablename__ = "user_badges"
 
@@ -30,6 +35,9 @@ class UserBadge(Base):
     badge_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("badges.badge_id", ondelete="CASCADE"), primary_key=True
     )
-    awarded_at: Mapped[str] = mapped_column(
+    lab_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("labs.lab_id", ondelete="CASCADE"), primary_key=True
+    )
+    awarded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
