@@ -11,6 +11,8 @@ import { showPaperSubmission } from "./paper-submission.js";
 import { showAuthorVenues } from "./author-venue.js";
 import { showMyReviews } from "./my-reviews.js";
 import { showPaperDetails } from "./paper-details.js";
+import { initQuiz } from "./game.js";
+import { initWordle } from "./wordle.js";
 
 let cachedData = null;
 let allPapers = [];
@@ -128,8 +130,12 @@ function initSidebarNav() {
       if (section === "venues") {
         showAuthorVenues();
       }
+
       if (section === "my-reviews") {
         showMyReviews();
+
+      if (section === "game") {
+        initGamesHub();
       }
 
       // Close sidebar on mobile
@@ -380,6 +386,38 @@ function renderReviewsList(papers) {
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
+// ── Games hub ──────────────────────────────────────────────────────────────
+let gamesInitialised = { quiz: false, wordle: false };
+
+function initGamesHub() {
+  // Wire tab switcher (only once)
+  document.querySelectorAll(".game-tab").forEach((tab) => {
+    const clone = tab.cloneNode(true);
+    tab.parentNode.replaceChild(clone, tab);
+    clone.addEventListener("click", () => {
+      document.querySelectorAll(".game-tab").forEach((t) => t.classList.remove("active"));
+      clone.classList.add("active");
+      const name = clone.dataset.gameTab;
+      document.querySelectorAll(".game-panel").forEach((p) => p.classList.add("hidden"));
+      document.getElementById(`game-panel-${name}`)?.classList.remove("hidden");
+      lazyInitGame(name);
+    });
+  });
+  // Init the default tab (quiz)
+  lazyInitGame("quiz");
+}
+
+function lazyInitGame(name) {
+  if (name === "quiz" && !gamesInitialised.quiz) {
+    gamesInitialised.quiz = true;
+    initQuiz();
+  }
+  if (name === "wordle" && !gamesInitialised.wordle) {
+    gamesInitialised.wordle = true;
+    initWordle();
+  }
+}
+
 function setText(id, text) {
   const el = document.getElementById(id);
   if (el) el.textContent = text;
