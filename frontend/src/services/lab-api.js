@@ -469,6 +469,24 @@ export async function getReview(assignmentId) {
   return apiRequest(`/auth/assignments/${assignmentId}/review`);
 }
 
+/** GET /auth/evaluation-questions */
+export async function getEvaluationQuestions() {
+  return apiRequest("/auth/evaluation-questions");
+}
+
+/** GET /auth/papers/{paperId}/reviewers-to-evaluate */
+export async function getReviewersToEvaluate(paperId) {
+  return apiRequest(`/auth/papers/${paperId}/reviewers-to-evaluate`);
+}
+
+/** POST /auth/papers/{paperId}/evaluations */
+export async function submitEvaluation(paperId, { reviewer_id, scores, comments = null }) {
+  return apiRequest(`/auth/papers/${paperId}/evaluations`, {
+    method: "POST",
+    body: JSON.stringify({ reviewer_id, scores, comments }),
+  });
+}
+
 // ─── Serialization ────────────────────────────────────────────────────────
 
 function serializeInvitation(inv) {

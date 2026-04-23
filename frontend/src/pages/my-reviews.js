@@ -61,40 +61,18 @@ export async function showMyReviews() {
       </div>
     </div>
 
-    <!-- Review submit modal -->
+    <!-- Review submit confirmation modal -->
     <div class="lm-modal hidden" id="mr-review-modal">
       <div class="lm-modal-backdrop"></div>
-      <div class="lm-modal-card">
+      <div class="lm-modal-card" style="max-width:380px;">
         <button type="button" class="lm-modal-close" id="mr-review-close">&times;</button>
         <h3>Submit Review</h3>
-        <div class="form-group">
-          <label class="am-label">Score (1-5)</label>
-          <select id="mr-review-score" class="ld-input">
-            <option value="1">1 - Poor</option>
-            <option value="2">2 - Below Average</option>
-            <option value="3" selected>3 - Average</option>
-            <option value="4">4 - Good</option>
-            <option value="5">5 - Excellent</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="am-label">Recommendation</label>
-          <select id="mr-review-rec" class="ld-input">
-            <option value="accept">Accept</option>
-            <option value="revision">Needs Revision</option>
-            <option value="reject">Reject</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="am-label">Comments</label>
-          <textarea id="mr-review-comments" class="ld-input" rows="4" placeholder="Your review comments..."></textarea>
-        </div>
-        <div class="form-group">
-          <label class="am-label">Confidential Remarks (visible to coordinator only)</label>
-          <textarea id="mr-review-confidential" class="ld-input" rows="2" placeholder="Optional private notes..."></textarea>
-        </div>
+        <p style="color:var(--text-secondary);font-size:.9rem;margin:8px 0 16px;">Are you sure you want to submit this review? This action cannot be undone.</p>
         <div class="am-modal-error hidden" id="mr-review-error"></div>
-        <button type="button" class="btn btn-primary lm-modal-submit" id="mr-review-submit">Submit Review</button>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" class="btn btn-secondary" id="mr-review-cancel">Cancel</button>
+          <button type="button" class="btn btn-primary" id="mr-review-submit">Yes, Submit</button>
+        </div>
       </div>
     </div>
   `;
@@ -148,8 +126,27 @@ function buildActions(a) {
   }
   if (a.status === "in_progress") {
     return `
-      <button class="btn btn-primary btn-sm mr-submit-review" data-id="${a.assignment_id}">Submit Review</button>
-      <button class="btn btn-ghost btn-sm mr-extension" data-id="${a.assignment_id}">Request Extension</button>`;
+      <div class="mr-review-form" data-id="${a.assignment_id}">
+        <div class="mr-review-fields">
+          <select class="ld-input mr-score-select" style="width:auto;">
+            <option value="1">Score: 1 - Poor</option>
+            <option value="2">Score: 2 - Below Average</option>
+            <option value="3" selected>Score: 3 - Average</option>
+            <option value="4">Score: 4 - Good</option>
+            <option value="5">Score: 5 - Excellent</option>
+          </select>
+          <select class="ld-input mr-rec-select" style="width:auto;">
+            <option value="accept">Accept</option>
+            <option value="revision">Needs Revision</option>
+            <option value="reject">Reject</option>
+          </select>
+        </div>
+        <textarea class="ld-input mr-comments-area" rows="2" placeholder="Comments (optional)..." style="margin-top:8px;width:100%;box-sizing:border-box;"></textarea>
+        <div class="mr-card-actions" style="margin-top:8px;">
+          <button class="btn btn-primary btn-sm mr-submit-review" data-id="${a.assignment_id}">Submit Review</button>
+          <button class="btn btn-ghost btn-sm mr-extension" data-id="${a.assignment_id}">Request Extension</button>
+        </div>
+      </div>`;
   }
   return "";
 }
@@ -267,20 +264,21 @@ function wireReviewModal() {
   const modal = document.getElementById("mr-review-modal");
   const close = () => modal?.classList.add("hidden");
   document.getElementById("mr-review-close")?.addEventListener("click", close);
+  document.getElementById("mr-review-cancel")?.addEventListener("click", close);
   modal?.querySelector(".lm-modal-backdrop")?.addEventListener("click", close);
 
   document.getElementById("mr-review-submit")?.addEventListener("click", async () => {
-    const score = parseInt(document.getElementById("mr-review-score")?.value || "3", 10);
-    const recommendation = document.getElementById("mr-review-rec")?.value;
-    const comments = document.getElementById("mr-review-comments")?.value || null;
-    const confidential_remarks = document.getElementById("mr-review-confidential")?.value || null;
+    const form = document.querySelector(`.mr-review-form[data-id="${currentAssignmentId}"]`);
+    const score = parseInt(form?.querySelector(".mr-score-select")?.value || "3", 10);
+    const recommendation = form?.querySelector(".mr-rec-select")?.value || "accept";
+    const comments = form?.querySelector(".mr-comments-area")?.value?.trim() || null;
     const errorEl = document.getElementById("mr-review-error");
     const btn = document.getElementById("mr-review-submit");
 
     btn.disabled = true;
     errorEl?.classList.add("hidden");
     try {
-      await submitReview(currentAssignmentId, { score, comments, confidential_remarks, recommendation });
+      await submitReview(currentAssignmentId, { score, comments, recommendation });
       close();
       await loadMyAssignments();
     } catch (err) {

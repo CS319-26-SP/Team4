@@ -191,7 +191,7 @@ async def submit_evaluation(
             Assignment.reviewer_id == payload.reviewer_id,
         )
     )
-    if review_check.scalar_one_or_none() is None:
+    if review_check.first() is None:
         raise HTTPException(
             status_code=400,
             detail="This reviewer has not submitted a review for the paper yet",
@@ -205,7 +205,7 @@ async def submit_evaluation(
             ReviewerEvaluation.author_id == current_user.user_id,
         )
     )
-    if dup.scalar_one_or_none() is not None:
+    if dup.first() is not None:
         raise HTTPException(
             status_code=409,
             detail="You have already evaluated this reviewer for this paper",

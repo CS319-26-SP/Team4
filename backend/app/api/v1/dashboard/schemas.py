@@ -51,9 +51,15 @@ class PaperRow(BaseModel):
     created_at: datetime | None
     submitted_at: datetime | None
     role: str  # author | reviewer
-    score: int | None = None
     version: str | None = None
     co_author_count: int = 0
+    overleaf_link: str | None = None
+    assignment_id: uuid.UUID | None = None
+    assignment_status: str | None = None  # pending | in_progress | completed | declined
+    deadline: datetime | None = None
+    extension_requested: bool = False
+    completed_review_count: int = 0
+    unevaluated_review_count: int = 0
 
     model_config = {"from_attributes": True}
 
