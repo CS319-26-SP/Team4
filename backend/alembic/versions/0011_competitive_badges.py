@@ -1,9 +1,7 @@
 """Competitive leaderboard badges: add lab_id to user_badges, seed badge definitions.
 
-Merges the two 0010 branches (game_scores and venue_requests).
-
 Revision ID: 0011_competitive_badges
-Revises: 0010_game_scores, 0010_venue_requests
+Revises: 0010_venue_requests
 Create Date: 2026-04-23
 """
 from typing import Sequence, Union
@@ -13,11 +11,10 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 revision: str = "0011_competitive_badges"
-down_revision: Union[str, Sequence[str], None] = ("0010_game_scores", "0010_venue_requests")
+down_revision: Union[str, Sequence[str], None] = "0010_game_scores"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
-# Fixed UUIDs so the seed is idempotent across environments
 _PAPER_MILL_ID     = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 _GOLDEN_RATIO_ID   = "b2c3d4e5-f6a7-8901-bcde-f12345678901"
 _THE_SAGE_ID       = "c3d4e5f6-a7b8-9012-cdef-123456789012"

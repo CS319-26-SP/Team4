@@ -1,7 +1,7 @@
 """Add venue_requests table for author-initiated venue addition requests.
 
-Revision ID: 0010_venue_requests
-Revises: 0009_split_user_role
+Revision ID: 0012_venue_requests
+Revises: 0011_competitive_badges
 Create Date: 2026-04-22
 """
 from typing import Sequence, Union
@@ -10,8 +10,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID
 
-revision: str = "0010_venue_requests"
-down_revision: Union[str, None] = "0009_split_user_role"
+revision: str = "0012_venue_requests"
+down_revision: Union[str, None] = "0011_competitive_badges"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
