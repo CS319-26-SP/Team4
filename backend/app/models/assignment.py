@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
@@ -31,7 +32,7 @@ class Assignment(Base):
     assigned_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False
     )
-    deadline: Mapped[str] = mapped_column(DateTime(timezone=True), nullable=False)
+    deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     accepted: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     decline_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     decline_comments: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -42,7 +43,7 @@ class Assignment(Base):
     extension_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     extension_approved: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
-    created_at: Mapped[str] = mapped_column(
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 

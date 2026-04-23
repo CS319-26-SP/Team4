@@ -52,6 +52,7 @@ class LabMemberResponse(BaseModel):
     email: str
     is_director: bool
     joined_at: datetime
+    current_workload: int = 0
 
 
 class LabMembersList(BaseModel):

@@ -84,6 +84,25 @@ function renderStats(stats) {
 
 // ── Members table ─────────────────────────────────────────────────────────
 
+const _WORKLOAD_MAX = 25;
+
+function _workloadMeter(workload) {
+  const wl = workload ?? 0;
+  const pct = Math.min(Math.round((wl / _WORKLOAD_MAX) * 100), 100);
+  const color =
+    wl >= _WORKLOAD_MAX ? "#ef4444" :
+    wl >= 17            ? "#f97316" :
+    wl >= 9             ? "#f59e0b" :
+                          "#22c55e";
+  return `
+    <div style="display:flex;align-items:center;gap:8px;min-width:130px;">
+      <div style="flex:1;height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;" title="${wl}/${_WORKLOAD_MAX} workload points">
+        <div style="width:${pct}%;height:100%;background:${color};border-radius:4px;transition:width 0.3s;"></div>
+      </div>
+      <span style="font-size:0.75rem;color:#64748b;white-space:nowrap;min-width:36px;">${wl}&nbsp;/&nbsp;${_WORKLOAD_MAX}</span>
+    </div>`;
+}
+
 function renderMembers(members) {
   const tbody = document.getElementById("lm-members-tbody");
   const empty = document.getElementById("lm-members-empty");
@@ -100,15 +119,16 @@ function renderMembers(members) {
     .map(
       (m) => `
       <tr data-member-id="${escapeHtml(m.user_id)}">
-        <td>${escapeHtml(m.full_name)}${m.is_director ? ' <span class="lm-badge">Director</span>' : ""}</td>
+        <td>${escapeHtml(m.full_name ?? "")}${m.is_director ? ' <span class="lm-badge">Director</span>' : ""}</td>
         <td>${escapeHtml(m.email)}</td>
         <td>${m.is_director ? "Director" : "Member"}</td>
         <td>${formatDate(m.joined_at)}</td>
+        <td>${_workloadMeter(m.current_workload)}</td>
         <td style="text-align:right;">
           ${
             m.is_director
               ? '<span class="lm-muted">—</span>'
-              : `<button class="ld-btn secondary lm-remove-btn" type="button" data-remove-id="${escapeHtml(m.user_id)}" data-remove-name="${escapeHtml(m.full_name)}">Remove</button>`
+              : `<button class="ld-btn secondary lm-remove-btn" type="button" data-remove-id="${escapeHtml(m.user_id)}" data-remove-name="${escapeHtml(m.full_name ?? "")}">Remove</button>`
           }
         </td>
       </tr>`,

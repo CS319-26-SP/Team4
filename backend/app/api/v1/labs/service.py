@@ -19,6 +19,7 @@ from app.core.config import settings
 from app.models.assignment import Assignment
 from app.models.lab import Lab, LabDirector, LabInvitation, LabMember
 from app.models.paper import Paper
+from app.models.review import Review
 from app.models.user import User
 
 
@@ -118,9 +119,88 @@ async def get_lab_overview(db: AsyncSession, lab: Lab) -> LabResponse:
     )
 
 
+async def compute_user_workloads(
+    db: AsyncSession, user_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """Compute global workload scores for a set of users (not scoped to any lab).
+
+    Rules:
+    - Reviewer with active assignment (accepted, review not yet submitted):
+        • 2 pts base
+        • 3 pts if deadline is within 7 days (or already past)
+        • Back to 2 pts if the coordinator approved an extension
+    - Author whose paper has at least one active assignment: 1 pt per paper
+    """
+    if not user_ids:
+        return {}
+
+    now = datetime.now(timezone.utc)
+    week = timedelta(days=7)
+
+    # Query 1: reviewer workload — globally, no lab filter
+    reviewer_rows = (
+        await db.execute(
+            select(Assignment)
+            .outerjoin(Review, Review.assignment_id == Assignment.assignment_id)
+            .where(
+                Assignment.reviewer_id.in_(user_ids),
+                Assignment.accepted == True,   # noqa: E712
+                Review.submitted_at.is_(None),
+            )
+        )
+    ).scalars().all()
+
+    workloads: dict[uuid.UUID, int] = defaultdict(int)
+
+    for assignment in reviewer_rows:
+        if assignment.extension_approved is True:
+            pts = 2
+        else:
+            dl = assignment.deadline
+            if dl is not None:
+                if hasattr(dl, "tzinfo") and dl.tzinfo is None:
+                    dl = dl.replace(tzinfo=timezone.utc)
+                pts = 3 if (dl - now) <= week else 2
+            else:
+                pts = 2
+        workloads[assignment.reviewer_id] += pts
+
+    # Query 2: author workload — find all globally active paper_ids, then match authors
+    active_paper_rows = (
+        await db.execute(
+            select(Paper.paper_id, Paper.author_ids)
+            .join(Assignment, Assignment.paper_id == Paper.paper_id)
+            .outerjoin(Review, Review.assignment_id == Assignment.assignment_id)
+            .where(
+                Assignment.accepted == True,   # noqa: E712
+                Review.submitted_at.is_(None),
+            )
+            .distinct()
+        )
+    ).all()
+
+    author_active_papers: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    for paper_id, author_ids in active_paper_rows:
+        for author_id in (author_ids or []):
+            if author_id in user_ids:
+                author_active_papers[author_id].add(paper_id)
+
+    for author_id, paper_set in author_active_papers.items():
+        workloads[author_id] += len(paper_set)
+
+    return dict(workloads)
+
+
 async def list_lab_members(db: AsyncSession, lab_id: uuid.UUID) -> list[LabMemberResponse]:
+    # Collect member user_ids first so we can compute global workloads
+    member_id_rows = (
+        await db.execute(select(LabMember.user_id).where(LabMember.lab_id == lab_id))
+    ).scalars().all()
+    member_ids = set(member_id_rows)
+    workloads = await compute_user_workloads(db, member_ids)
+
     stmt = (
-        select(User, LabMember.joined_at, LabDirector.user_id)
+        select(User, LabMember, LabDirector.user_id.label("director_uid"))
         .join(LabMember, LabMember.user_id == User.user_id)
         .outerjoin(
             LabDirector,
@@ -131,16 +211,24 @@ async def list_lab_members(db: AsyncSession, lab_id: uuid.UUID) -> list[LabMembe
         .order_by(LabMember.joined_at.asc())
     )
     rows = (await db.execute(stmt)).all()
-    return [
-        LabMemberResponse(
-            user_id=user.user_id,
-            full_name=user.full_name,
-            email=user.email,
-            is_director=director_uid is not None,
-            joined_at=joined_at,
+
+    result: list[LabMemberResponse] = []
+    for user, lab_member, director_uid in rows:
+        wl = workloads.get(user.user_id, 0)
+        lab_member.current_workload = wl
+        result.append(
+            LabMemberResponse(
+                user_id=user.user_id,
+                full_name=user.full_name,
+                email=user.email,
+                is_director=director_uid is not None,
+                joined_at=lab_member.joined_at,
+                current_workload=wl,
+            )
         )
-        for user, joined_at, director_uid in rows
-    ]
+
+    await db.commit()
+    return result
 
 
 async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
