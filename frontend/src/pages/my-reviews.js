@@ -48,9 +48,10 @@ export async function showMyReviews() {
       <div class="lm-modal-card">
         <button type="button" class="lm-modal-close" id="mr-ext-close">&times;</button>
         <h3>Request Extension</h3>
+        <p class="lm-modal-desc" id="mr-ext-current-dl"></p>
         <div class="form-group">
-          <label class="am-label">Extra Days</label>
-          <input type="number" id="mr-ext-days" class="ld-input" min="1" max="30" value="7" />
+          <label class="am-label">Requested New Deadline</label>
+          <input type="date" id="mr-ext-new-deadline" class="ld-input" />
         </div>
         <div class="form-group">
           <label class="am-label">Reason</label>
@@ -81,6 +82,7 @@ export async function showMyReviews() {
 }
 
 let currentAssignmentId = null;
+let currentExtensionDeadline = null;
 
 async function loadMyAssignments() {
   const list = document.getElementById("mr-list");
@@ -124,8 +126,23 @@ function buildActions(a) {
       <button class="btn btn-primary btn-sm mr-accept" data-id="${a.assignment_id}">Accept</button>
       <button class="btn btn-secondary btn-sm mr-decline" data-id="${a.assignment_id}">Decline</button>`;
   }
+
+  if (a.status === "extension_requested") {
+    return `<div class="mr-ext-banner pending">Extension request sent — waiting for coordinator decision.</div>`;
+  }
+
   if (a.status === "in_progress") {
+    let extensionBanner = "";
+    if (a.extension_approved === true) {
+      const dl = a.deadline ? new Date(a.deadline).toLocaleDateString() : "—";
+      extensionBanner = `<div class="mr-ext-banner accepted">Extension accepted · New deadline: ${dl}</div>`;
+    } else if (a.extension_approved === false) {
+      const dl = a.deadline ? new Date(a.deadline).toLocaleDateString() : "—";
+      extensionBanner = `<div class="mr-ext-banner declined">Extension declined · Deadline remains: ${dl}</div>`;
+    }
+
     return `
+      ${extensionBanner}
       <div class="mr-review-form" data-id="${a.assignment_id}">
         <div class="mr-review-fields">
           <select class="ld-input mr-score-select" style="width:auto;">
@@ -144,10 +161,11 @@ function buildActions(a) {
         <textarea class="ld-input mr-comments-area" rows="2" placeholder="Comments (optional)..." style="margin-top:8px;width:100%;box-sizing:border-box;"></textarea>
         <div class="mr-card-actions" style="margin-top:8px;">
           <button class="btn btn-primary btn-sm mr-submit-review" data-id="${a.assignment_id}">Submit Review</button>
-          <button class="btn btn-ghost btn-sm mr-extension" data-id="${a.assignment_id}">Request Extension</button>
+          <button class="btn btn-ghost btn-sm mr-extension" data-id="${a.assignment_id}" data-deadline="${a.deadline || ''}">Request Extension</button>
         </div>
       </div>`;
   }
+
   return "";
 }
 
@@ -190,10 +208,31 @@ function wireCardActions(assignments) {
     });
   });
 
-  // Extension
+  // Extension — open modal and configure date picker against the current deadline
   document.querySelectorAll(".mr-extension").forEach((btn) => {
     btn.addEventListener("click", () => {
       currentAssignmentId = btn.dataset.id;
+      currentExtensionDeadline = btn.dataset.deadline || null;
+
+      const deadlineInput = document.getElementById("mr-ext-new-deadline");
+      const descEl = document.getElementById("mr-ext-current-dl");
+      const errorEl = document.getElementById("mr-ext-error");
+
+      errorEl?.classList.add("hidden");
+      if (deadlineInput) deadlineInput.value = "";
+
+      if (currentExtensionDeadline) {
+        const currentDl = new Date(currentExtensionDeadline);
+        // Minimum selectable date is one day after the current deadline
+        const minDate = new Date(currentDl);
+        minDate.setDate(minDate.getDate() + 1);
+        if (deadlineInput) deadlineInput.min = minDate.toISOString().split("T")[0];
+        if (descEl) descEl.textContent = `Current deadline: ${currentDl.toLocaleDateString()}`;
+      } else {
+        if (deadlineInput) deadlineInput.min = "";
+        if (descEl) descEl.textContent = "";
+      }
+
       document.getElementById("mr-ext-modal")?.classList.remove("hidden");
     });
   });
@@ -236,18 +275,34 @@ function wireExtensionModal() {
   modal?.querySelector(".lm-modal-backdrop")?.addEventListener("click", close);
 
   document.getElementById("mr-ext-submit")?.addEventListener("click", async () => {
-    const days = parseInt(document.getElementById("mr-ext-days")?.value || "7", 10);
+    const newDeadlineStr = document.getElementById("mr-ext-new-deadline")?.value;
     const reason = document.getElementById("mr-ext-reason")?.value || "";
     const errorEl = document.getElementById("mr-ext-error");
     const btn = document.getElementById("mr-ext-submit");
 
+    errorEl?.classList.add("hidden");
+
+    if (!newDeadlineStr) {
+      if (errorEl) { errorEl.textContent = "Please select a new deadline."; errorEl.classList.remove("hidden"); }
+      return;
+    }
     if (!reason.trim()) {
       if (errorEl) { errorEl.textContent = "Please provide a reason."; errorEl.classList.remove("hidden"); }
       return;
     }
 
+    // Calculate days: from current deadline (or now) to the new requested deadline
+    const newDeadline = new Date(newDeadlineStr);
+    newDeadline.setHours(23, 59, 59, 0);
+    const base = currentExtensionDeadline ? new Date(currentExtensionDeadline) : new Date();
+    const days = Math.ceil((newDeadline - base) / (1000 * 60 * 60 * 24));
+
+    if (days <= 0) {
+      if (errorEl) { errorEl.textContent = "New deadline must be after the current deadline."; errorEl.classList.remove("hidden"); }
+      return;
+    }
+
     btn.disabled = true;
-    errorEl?.classList.add("hidden");
     try {
       await requestExtension(currentAssignmentId, { reason, days });
       close();

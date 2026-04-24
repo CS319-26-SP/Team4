@@ -58,6 +58,7 @@ class PaperRow(BaseModel):
     assignment_status: str | None = None  # pending | in_progress | completed | declined
     deadline: datetime | None = None
     extension_requested: bool = False
+    extension_approved: bool | None = None
     completed_review_count: int = 0
     unevaluated_review_count: int = 0
 

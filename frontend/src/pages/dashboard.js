@@ -723,11 +723,22 @@ function buildReviewerActions(p) {
       <button class="btn btn-chip btn-chip-red mp-decline-btn" data-aid="${p.assignment_id}">Decline</button>`;
   }
   if (p.assignment_status === "in_progress") {
-    const extBtn = p.extension_requested
-      ? `<span class="mp-ext-pending">Extension Requested</span>`
-      : `<button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
+    let extPart;
+    if (p.extension_approved === true) {
+      const dl = p.deadline ? new Date(p.deadline).toLocaleDateString() : "—";
+      extPart = `<span class="mp-ext-banner mp-ext-accepted">Extension accepted · New deadline: ${dl}</span>`;
+    } else if (p.extension_approved === false) {
+      const dl = p.deadline ? new Date(p.deadline).toLocaleDateString() : "—";
+      extPart = `
+        <span class="mp-ext-banner mp-ext-declined">Extension declined · Deadline remains: ${dl}</span>
+        <button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
+    } else if (p.extension_requested) {
+      extPart = `<span class="mp-ext-banner mp-ext-pending">Extension request sent — awaiting decision</span>`;
+    } else {
+      extPart = `<button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
+    }
     return `
-      ${extBtn}
+      ${extPart}
       <button class="btn btn-chip btn-chip-purple mp-review-btn" data-aid="${p.assignment_id}">Submit Review</button>`;
   }
   return "";
@@ -767,17 +778,19 @@ function wireReviewerButtons(container) {
       const modal = document.getElementById("mp-ext-modal");
       if (!modal) return;
       modal.dataset.aid = btn.dataset.aid;
-      // Pre-fill min date as tomorrow
+      modal.dataset.deadline = btn.dataset.deadline || "";
       const dateInput = document.getElementById("mp-ext-date");
       if (dateInput) {
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        dateInput.min = tomorrow.toISOString().split("T")[0];
-        // Pre-fill with current deadline + 7 days if available
+        dateInput.value = "";
         if (btn.dataset.deadline) {
-          const suggested = new Date(btn.dataset.deadline);
-          suggested.setDate(suggested.getDate() + 7);
-          dateInput.value = suggested.toISOString().split("T")[0];
+          const currentDl = new Date(btn.dataset.deadline);
+          const minDate = new Date(currentDl);
+          minDate.setDate(minDate.getDate() + 1);
+          dateInput.min = minDate.toISOString().split("T")[0];
+        } else {
+          const tomorrow = new Date();
+          tomorrow.setDate(tomorrow.getDate() + 1);
+          dateInput.min = tomorrow.toISOString().split("T")[0];
         }
       }
       modal.classList.remove("hidden");
@@ -849,7 +862,9 @@ function wireExtModal() {
     }
 
     const newDeadline = new Date(dateVal);
-    const days = Math.ceil((newDeadline - Date.now()) / 86400000);
+    newDeadline.setHours(23, 59, 59, 0);
+    const baseDeadline = modal.dataset.deadline ? new Date(modal.dataset.deadline) : new Date();
+    const days = Math.ceil((newDeadline - baseDeadline) / 86400000);
     if (days < 1) {
       if (errEl) { errEl.textContent = "Please select a future date."; errEl.classList.remove("hidden"); }
       return;

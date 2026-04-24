@@ -330,6 +330,7 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID) -> list[PaperRow
                 assignment_status=assignment_status,
                 deadline=a.deadline,
                 extension_requested=a.extension_requested or False,
+                extension_approved=a.extension_approved,
             )
         )
 

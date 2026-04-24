@@ -34,6 +34,7 @@ class AssignmentOut(BaseModel):
     reviewer_email: Optional[str] = None
     reviewer_name: Optional[str] = None
     extension_requested: bool = False
+    extension_approved: Optional[bool] = None
     extension_days: Optional[int] = None
     extension_reason: Optional[str] = None
 
@@ -113,6 +114,7 @@ async def list_assignments(
             reviewer_email=email,
             reviewer_name=name,
             extension_requested=a.extension_requested or False,
+            extension_approved=a.extension_approved,
             extension_days=a.extension_days,
             extension_reason=a.extension_reason,
         )
@@ -271,6 +273,7 @@ async def list_lab_assignments(
             reviewer_email=email,
             reviewer_name=name,
             extension_requested=a.extension_requested or False,
+            extension_approved=a.extension_approved,
             extension_days=a.extension_days,
             extension_reason=a.extension_reason,
         )
@@ -347,6 +350,7 @@ async def request_extension(
         raise HTTPException(status_code=404, detail="Assignment not found")
 
     assignment.extension_requested = True
+    assignment.extension_approved = None   # clear any previous decision so status resolves correctly
     assignment.extension_reason = payload.reason
     assignment.extension_days = payload.days
     await db.commit()
