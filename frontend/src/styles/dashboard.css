@@ -1553,6 +1553,19 @@ button.pdd-lab-item.active .pdd-lab-item-role {
 .am-label { display: block; font-size: .82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px; }
 .am-modal-error { font-size: .82rem; color: #ef4444; margin-top: 6px; }
 .am-modal-error.hidden { display: none; }
+.am-reviewer-list {
+  max-height: 210px; overflow-y: auto;
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 4px 0; background: var(--bg-card);
+}
+.am-reviewer-option {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 12px; cursor: pointer; user-select: none;
+  transition: background .12s;
+}
+.am-reviewer-option:hover { background: var(--bg-secondary); }
+.am-reviewer-option input[type="checkbox"] { flex-shrink: 0; accent-color: var(--brand-500); width: 15px; height: 15px; cursor: pointer; }
+.am-reviewer-name { font-size: .85rem; flex: 0 0 auto; min-width: 110px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── My Reviews (reviewer) ─────────────────────────────────────────────── */
 .mr-title { font-size: 1.2rem; font-weight: 700; margin-bottom: 16px; }

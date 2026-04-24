@@ -357,6 +357,47 @@ class ExtensionAcceptPayload(BaseModel):
     days: int
 
 
+# lab coordinator: force-reassign a declined assignment back to pending
+@router.patch("/{assignment_id}/force")
+async def force_assign(
+    assignment_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Reset a declined assignment back to pending (Lab Coordinator only).
+
+    Allows the coordinator to force-reassign a paper to the reviewer who
+    previously declined it, bypassing the normal accept/decline flow.
+    """
+    result = await db.execute(
+        select(Assignment, Paper.lab_id)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .where(Assignment.assignment_id == assignment_id)
+    )
+    row = result.one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    assignment, lab_id = row
+
+    dir_result = await db.execute(
+        select(LabDirector).where(
+            LabDirector.user_id == current_user.user_id,
+            LabDirector.lab_id == lab_id,
+        )
+    )
+    if dir_result.scalar_one_or_none() is None:
+        raise HTTPException(status_code=403, detail="Only the lab director can force-assign")
+
+    if assignment.accepted is not False:
+        raise HTTPException(status_code=400, detail="Assignment has not been declined")
+
+    assignment.accepted = None
+    assignment.decline_reason = None
+    assignment.decline_comments = None
+    await db.commit()
+    return {"detail": "Assignment force-reassigned to pending"}
+
+
 # lab coordinator: accept extension request
 @router.patch("/{assignment_id}/extension/accept")
 async def accept_extension(

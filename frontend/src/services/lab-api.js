@@ -425,6 +425,11 @@ export async function acceptAssignment(id) {
   return apiRequest(`/auth/assignments/${id}/accept`, { method: "PATCH" });
 }
 
+/** PATCH /auth/assignments/{id}/force — coordinator force-reassigns a declined assignment */
+export async function forceAssignReviewer(id) {
+  return apiRequest(`/auth/assignments/${id}/force`, { method: "PATCH" });
+}
+
 /** PATCH /auth/assignments/{id}/decline */
 export async function declineAssignment(id, { reason, comments = null }) {
   return apiRequest(`/auth/assignments/${id}/decline`, {

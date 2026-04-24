@@ -21,6 +21,7 @@ import {
   getLabStats,
   getLabAssignments,
   createInvitation,
+  forceAssignReviewer,
 } from "../services/lab-api.js";
 
 const LAB_NAME_MAP = {
@@ -215,6 +216,7 @@ async function loadLabDirectorData() {
       author: "—",
       status: p.display_status || p.status,
       reviewer_name: p.reviewer_name || null,
+      reviewers: p.reviewers || [],
       decline_info: p.decline_info || null,
       extension_days: p.extension_days || null,
       version: p.version || "v1",
@@ -222,30 +224,7 @@ async function loadLabDirectorData() {
       score: null,
     }));
 
-    // Papers waiting for assignment: truly never assigned (exclude even declined)
-    const allAssignedPaperIds = new Set((assignments || []).map((a) => String(a.paper_id)));
-    const unassignedPapers = (papersArr || [])
-      .filter((p) => !allAssignedPaperIds.has(String(p.paper_id)))
-      .map((p) => ({
-        paper_id: p.paper_id,
-        title: p.title,
-        assignmentStatus: "waiting",
-        reviewerName: null,
-        submittedAt: p.submitted_at,
-      }));
-
-    // Papers whose reviewer declined — need re-assignment
-    const declinedItems = (assignments || [])
-      .filter((a) => a.status === "declined")
-      .map((a) => ({
-        paper_id: a.paper_id,
-        title: a.title,
-        assignmentStatus: "declined",
-        reviewerName: a.reviewer_name || a.reviewer_email || null,
-        submittedAt: a.created_at,
-      }));
-
-    const pendingAssignments = [...unassignedPapers, ...declinedItems];
+    const pendingAssignments = computePendingAssignments(papersArr, assignments);
 
     const activeReviews = (assignments || [])
       .filter((a) => a.status === "under_review" || a.status === "revision_requested")
@@ -333,6 +312,57 @@ function renderKPI(kpi) {
     .join("");
 }
 
+// ── Pending assignments helpers ────────────────────────────────────────────
+
+function computePendingAssignments(papersArr, assignments) {
+  // Papers never touched by any assignment
+  const allAssignedPaperIds = new Set((assignments || []).map((a) => String(a.paper_id)));
+  const unassignedPapers = (papersArr || [])
+    .filter((p) => !allAssignedPaperIds.has(String(p.paper_id)))
+    .map((p) => ({
+      paper_id: p.paper_id,
+      assignment_id: null,
+      title: p.title,
+      assignmentStatus: "waiting",
+      reviewerName: null,
+      submittedAt: p.submitted_at,
+    }));
+
+  // All declined assignments — show regardless of whether the same paper
+  // has other active reviewers. A decline always needs coordinator action.
+  // Deduplicate by paper_id — keep the most recent decline per paper.
+  const declinedMap = {};
+  (assignments || [])
+    .filter((a) => a.status === "declined")
+    .forEach((a) => {
+      declinedMap[String(a.paper_id)] = {
+        paper_id: a.paper_id,
+        assignment_id: a.assignment_id,
+        title: a.title,
+        assignmentStatus: "declined",
+        reviewerName: a.reviewer_name || a.reviewer_email || null,
+        submittedAt: a.created_at,
+      };
+    });
+
+  return [...unassignedPapers, ...Object.values(declinedMap)];
+}
+
+async function refreshPendingAssignments() {
+  try {
+    const [papersArr, assignments] = await Promise.all([
+      getLabPapers().catch(() => []),
+      getLabAssignments().catch(() => []),
+    ]);
+    const pendingAssignments = computePendingAssignments(papersArr, assignments);
+    if (currentData) currentData.pendingAssignments = pendingAssignments;
+    renderPendingAssignments(pendingAssignments);
+    renderOverviewPreviews({ ...(currentData || {}), pendingAssignments });
+  } catch (err) {
+    console.error("[lab-director] refreshPendingAssignments failed:", err);
+  }
+}
+
 // ── Overview previews (small lists shown on the Overview tab) ──────────────
 function renderOverviewPreviews(data) {
   const pending = (data.pendingAssignments || []).slice(0, 3);
@@ -345,7 +375,7 @@ function renderOverviewPreviews(data) {
             const badgeClass = isDeclined ? "declined" : "pending";
             const badgeLabel = isDeclined ? "Declined" : "Waiting";
             const meta = isDeclined && p.reviewerName
-              ? `by ${escapeHtml(p.reviewerName)}`
+              ? `Declined by ${escapeHtml(p.reviewerName)}`
               : p.submittedAt ? formatRelative(p.submittedAt) : "";
             return `
         <div class="ld-list-item">
@@ -355,6 +385,7 @@ function renderOverviewPreviews(data) {
           </div>
           <div style="display:flex; align-items:center; gap:8px;">
             <span class="ld-status-badge ${badgeClass}">${badgeLabel}</span>
+            ${isDeclined ? `<button class="ld-btn secondary ov-force-btn" data-assignment-id="${p.assignment_id}" data-reviewer-name="${escapeAttr(p.reviewerName || 'this reviewer')}" style="padding:4px 8px;font-size:0.75rem;">Force Assign</button>` : ""}
             <button class="ld-btn ov-assign-btn" data-paper-id="${p.paper_id}" data-paper-title="${escapeAttr(p.title)}" style="padding: 4px 8px; font-size: 0.75rem;">Assign Reviewer</button>
           </div>
         </div>`;
@@ -364,6 +395,21 @@ function renderOverviewPreviews(data) {
 
     pendingEl.querySelectorAll(".ov-assign-btn").forEach((btn) => {
       btn.addEventListener("click", () => navigateToAssignReviewer(btn.dataset.paperId));
+    });
+
+    pendingEl.querySelectorAll(".ov-force-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const name = btn.dataset.reviewerName;
+        if (!confirm(`Force-assign this paper back to ${name}? They will receive it as a mandatory review task.`)) return;
+        btn.disabled = true;
+        try {
+          await forceAssignReviewer(btn.dataset.assignmentId);
+          await refreshPendingAssignments();
+        } catch (err) {
+          alert(err.message || "Failed to force assign.");
+          btn.disabled = false;
+        }
+      });
     });
   }
 
@@ -405,6 +451,7 @@ async function refreshLabPapers() {
       title: p.title,
       status: p.display_status || p.status,
       reviewer_name: p.reviewer_name || null,
+      reviewers: p.reviewers || [],
       decline_info: p.decline_info || null,
       extension_days: p.extension_days || null,
       version: p.version || "v1",
@@ -425,24 +472,45 @@ function renderPendingAssignments(items) {
     return;
   }
   list.innerHTML = items
-    .map(
-      (p) => `
-    <div class="ld-list-item">
-      <div class="ld-list-item-main">
-        <span class="ld-list-item-title">${escapeHtml(p.title)}</span>
-        <span class="ld-list-item-meta">${escapeHtml(p.author || "—")} · Submitted ${p.submittedAt ? formatRelative(p.submittedAt) : "—"}</span>
-      </div>
-      <div style="display:flex; gap:8px;">
-        <button class="ld-btn btn-view-ld-details" data-id="${p.paper_id}">View Paper</button>
-        <button class="ld-btn secondary">Assign Reviewer</button>
-      </div>
-    </div>`,
-    )
+    .map((p) => {
+      const isDeclined = p.assignmentStatus === "declined";
+      const badge = isDeclined
+        ? `<span class="ld-status-badge declined">Declined</span>`
+        : `<span class="ld-status-badge pending">Waiting</span>`;
+      const meta = isDeclined && p.reviewerName
+        ? `Declined by ${escapeHtml(p.reviewerName)}`
+        : `Submitted ${p.submittedAt ? formatRelative(p.submittedAt) : "—"}`;
+      return `
+      <div class="ld-list-item">
+        <div class="ld-list-item-main">
+          <span class="ld-list-item-title">${escapeHtml(p.title)}</span>
+          <span class="ld-list-item-meta">${meta}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          ${badge}
+          ${isDeclined ? `<button class="ld-btn secondary ld-force-btn" data-assignment-id="${p.assignment_id}" data-reviewer-name="${escapeAttr(p.reviewerName || 'this reviewer')}">Force Assign</button>` : ""}
+          <button class="ld-btn ld-pending-assign-btn" data-paper-id="${p.paper_id}" data-paper-title="${escapeAttr(p.title)}">Assign Reviewer</button>
+        </div>
+      </div>`;
+    })
     .join("");
 
-  list.querySelectorAll(".btn-view-ld-details").forEach(btn => {
-    btn.addEventListener("click", () => {
-      showPaperDetails(btn.dataset.id);
+  list.querySelectorAll(".ld-pending-assign-btn").forEach((btn) => {
+    btn.addEventListener("click", () => navigateToAssignReviewer(btn.dataset.paperId));
+  });
+
+  list.querySelectorAll(".ld-force-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const name = btn.dataset.reviewerName;
+      if (!confirm(`Force-assign this paper back to ${name}? They will receive it as a mandatory review task.`)) return;
+      btn.disabled = true;
+      try {
+        await forceAssignReviewer(btn.dataset.assignmentId);
+        await refreshPendingAssignments();
+      } catch (err) {
+        alert(err.message || "Failed to force assign.");
+        btn.disabled = false;
+      }
     });
   });
 }
@@ -517,8 +585,15 @@ function renderLabPapers(papers) {
       } else if (statusKey === "extension_requested") {
         const days = p.extension_days ? ` (+${p.extension_days} days requested)` : "";
         statusExtra = `<div class="ld-paper-sub">Extension requested${escapeHtml(days)}</div>`;
+      }
+
+      if (p.reviewers?.length) {
+        const reviewerText = p.reviewers
+          .map((r) => `${escapeHtml(r.reviewer_name || "Unknown")} (${(r.status || "").replace(/_/g, " ")})`)
+          .join(" · ");
+        statusExtra += `<div class="ld-paper-sub">Reviewers: ${reviewerText}</div>`;
       } else if ((statusKey === "in_review" || statusKey === "pending_acceptance") && p.reviewer_name) {
-        statusExtra = `<div class="ld-paper-sub">Reviewer: ${escapeHtml(p.reviewer_name)}</div>`;
+        statusExtra += `<div class="ld-paper-sub">Reviewer: ${escapeHtml(p.reviewer_name)}</div>`;
       }
 
       return `

@@ -14,6 +14,7 @@ from app.api.v1.labs.schemas import (
     LabPaperOut,
     LabResponse,
     MyLabResponse,
+    ReviewerBrief,
 )
 from app.core.config import settings
 from app.models.assignment import Assignment
@@ -265,6 +266,16 @@ async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
 # Lab papers with enriched assignment status
 # ---------------------------------------------------------------------------
 
+def _derive_reviewer_status(a: Assignment) -> str:
+    if a.accepted is None:
+        return "pending_acceptance"
+    if a.accepted is False:
+        return "declined"
+    if a.extension_requested and a.extension_approved is None:
+        return "extension_requested"
+    return "in_review"
+
+
 def _compute_paper_display_status(
     paper: Paper,
     assignments_with_names: list[tuple],
@@ -328,9 +339,18 @@ async def get_lab_papers_detailed(
 
     rows: list[LabPaperOut] = []
     for p in papers:
+        paper_assignments = by_paper.get(p.paper_id, [])
         display_status, decline_info, extension_days, reviewer_name, reviewer_id, assignment_id = (
-            _compute_paper_display_status(p, by_paper.get(p.paper_id, []))
+            _compute_paper_display_status(p, paper_assignments)
         )
+        reviewers = [
+            ReviewerBrief(
+                reviewer_id=a.reviewer_id,
+                reviewer_name=name,
+                status=_derive_reviewer_status(a),
+            )
+            for a, name in paper_assignments
+        ]
         rows.append(
             LabPaperOut(
                 paper_id=p.paper_id,
@@ -345,6 +365,7 @@ async def get_lab_papers_detailed(
                 decline_info=decline_info,
                 extension_days=extension_days,
                 assignment_id=assignment_id,
+                reviewers=reviewers,
             )
         )
     return rows

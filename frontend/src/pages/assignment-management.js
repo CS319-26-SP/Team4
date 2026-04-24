@@ -8,6 +8,7 @@ import {
   getLabMembers,
   acceptExtension,
   rejectExtension,
+  forceAssignReviewer,
 } from "../services/lab-api.js";
 
 let pendingPreSelectId = null;
@@ -49,11 +50,11 @@ export async function showAssignmentManagement() {
     <div class="lm-modal-card">
       <button type="button" class="lm-modal-close" id="am-modal-close">&times;</button>
       <h3>Assign Reviewer</h3>
-      <p class="lm-modal-desc">Select a lab member to review this paper.</p>
+      <p class="lm-modal-desc">Select one or more lab members to review this paper.</p>
       <div class="am-modal-paper" id="am-modal-paper-name"></div>
       <div class="form-group">
-        <label class="am-label">Reviewer</label>
-        <select id="am-reviewer-select" class="ld-input"></select>
+        <label class="am-label">Reviewers</label>
+        <div class="am-reviewer-list" id="am-reviewer-list"></div>
       </div>
       <div class="form-group">
         <label class="am-label">Deadline (optional)</label>
@@ -92,13 +93,21 @@ async function loadAll() {
     const activeAssignments = assignments.filter((a) => a.status !== "declined");
     const assignedPaperIds = new Set(activeAssignments.map((a) => String(a.paper_id)));
 
-    // Build map: paper_id → declined assignment (only for papers with no active assignment)
+    // Collect ALL declined assignments, regardless of whether the same paper
+    // has other active reviewers. A decline always needs coordinator action.
     const declinedByPaperId = {};
     assignments
-      .filter((a) => a.status === "declined" && !assignedPaperIds.has(String(a.paper_id)))
-      .forEach((a) => { declinedByPaperId[String(a.paper_id)] = a; });
+      .filter((a) => a.status === "declined")
+      .forEach((a) => {
+        const pid = String(a.paper_id);
+        if (!declinedByPaperId[pid]) declinedByPaperId[pid] = [];
+        declinedByPaperId[pid].push(a);
+      });
 
-    const unassigned = papers.filter((p) => !assignedPaperIds.has(String(p.paper_id)));
+    // "Waiting" section: never-assigned papers + any paper with a declined reviewer
+    const unassigned = papers.filter(
+      (p) => !assignedPaperIds.has(String(p.paper_id)) || declinedByPaperId[String(p.paper_id)]
+    );
 
     renderUnassigned(unassigned, declinedByPaperId);
     renderAssigned(activeAssignments);
@@ -119,11 +128,12 @@ function renderUnassigned(papers, declinedByPaperId = {}) {
   }
 
   list.innerHTML = papers.map((p) => {
-    const declined = declinedByPaperId[String(p.paper_id)];
-    const reviewerName = declined?.reviewer_name || declined?.reviewer_email || null;
-    const statusClass = declined ? "declined" : "pending";
-    const statusLabel = declined ? "Declined" : "Waiting";
-    const meta = declined && reviewerName
+    const declinedList = declinedByPaperId[String(p.paper_id)] || [];
+    const lastDeclined = declinedList[declinedList.length - 1] || null;
+    const reviewerName = lastDeclined?.reviewer_name || lastDeclined?.reviewer_email || null;
+    const statusClass = lastDeclined ? "declined" : "pending";
+    const statusLabel = lastDeclined ? "Declined" : "Waiting";
+    const meta = lastDeclined && reviewerName
       ? `Declined by ${esc(reviewerName)}`
       : `Version ${esc(p.version || "v1")} · Submitted ${p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}`;
     return `
@@ -136,6 +146,7 @@ function renderUnassigned(papers, declinedByPaperId = {}) {
         <div class="am-card-meta">${meta}</div>
       </div>
       <div class="am-card-actions">
+        ${lastDeclined ? `<button class="ld-btn secondary am-force-btn" type="button" data-assignment-id="${lastDeclined.assignment_id}" data-reviewer-name="${escAttr(reviewerName || 'this reviewer')}">Force Assign</button>` : ""}
         <button class="ld-btn am-assign-btn" type="button" data-paper-id="${p.paper_id}" data-paper-title="${escAttr(p.title)}">Assign Reviewer</button>
       </div>
     </div>`;
@@ -221,7 +232,7 @@ function showExtModal(assignmentId, type, prefillDays = 7) {
       modal.classList.add("hidden");
       extModalConfig = null;
     };
-    
+
     document.getElementById("am-ext-backdrop").addEventListener("click", closeExt);
     document.getElementById("am-ext-close").addEventListener("click", closeExt);
     document.getElementById("am-ext-cancel").addEventListener("click", closeExt);
@@ -231,10 +242,10 @@ function showExtModal(assignmentId, type, prefillDays = 7) {
       const { id, type } = extModalConfig;
       const errorEl = document.getElementById("am-ext-error");
       const submitBtn = document.getElementById("am-ext-submit");
-      
+
       errorEl.classList.add("hidden");
       submitBtn.disabled = true;
-      
+
       try {
         if (type === "accept") {
           const days = document.getElementById("am-ext-days").value;
@@ -299,25 +310,44 @@ function wireModal() {
       selectedPaperId = btn.dataset.paperId;
       const paperName = document.getElementById("am-modal-paper-name");
       if (paperName) paperName.textContent = btn.dataset.paperTitle;
-      populateReviewerSelect();
+      populateReviewerList();
       modal?.classList.remove("hidden");
+    });
+  });
+
+  document.querySelectorAll(".am-force-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const name = btn.dataset.reviewerName;
+      if (!confirm(`Force-assign this paper back to ${name}? They will receive it as a mandatory review task.`)) return;
+      btn.disabled = true;
+      try {
+        await forceAssignReviewer(btn.dataset.assignmentId);
+        await loadAll();
+      } catch (err) {
+        alert(err.message || "Failed to force assign.");
+        btn.disabled = false;
+      }
     });
   });
 
   submitBtn?.addEventListener("click", async () => {
     errorEl?.classList.add("hidden");
-    const reviewerId = document.getElementById("am-reviewer-select")?.value;
-    const deadlineVal = document.getElementById("am-deadline")?.value;
+    const checks = document.querySelectorAll(".am-reviewer-check:checked");
+    const reviewerIds = Array.from(checks).map((c) => c.value);
 
-    if (!reviewerId) {
-      showError(errorEl, "Please select a reviewer.");
+    if (!reviewerIds.length) {
+      showError(errorEl, "Please select at least one reviewer.");
       return;
     }
 
     submitBtn.disabled = true;
+    const deadlineVal = document.getElementById("am-deadline")?.value;
+    const deadline = deadlineVal ? new Date(deadlineVal).toISOString() : null;
+
     try {
-      const deadline = deadlineVal ? new Date(deadlineVal).toISOString() : null;
-      await createAssignment({ paper_id: selectedPaperId, reviewer_id: reviewerId, deadline });
+      for (const reviewerId of reviewerIds) {
+        await createAssignment({ paper_id: selectedPaperId, reviewer_id: reviewerId, deadline });
+      }
       close();
       await loadAll();
     } catch (err) {
@@ -328,15 +358,42 @@ function wireModal() {
   });
 }
 
-function populateReviewerSelect() {
-  const sel = document.getElementById("am-reviewer-select");
-  if (!sel) return;
+const _WL_MAX = 25;
+
+function _workloadBar(wl = 0) {
+  const pct = Math.min(Math.round((wl / _WL_MAX) * 100), 100);
+  const color =
+    wl >= _WL_MAX ? "#ef4444" :
+    wl >= 17      ? "#f97316" :
+    wl >= 9       ? "#f59e0b" :
+                    "#22c55e";
+  return `
+    <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:100px;">
+      <div style="flex:1;height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;">
+        <div style="width:${pct}%;height:100%;background:${color};border-radius:3px;"></div>
+      </div>
+      <span style="font-size:0.7rem;color:#64748b;white-space:nowrap;">${wl}/${_WL_MAX}</span>
+    </div>`;
+}
+
+function populateReviewerList() {
+  const container = document.getElementById("am-reviewer-list");
+  if (!container) return;
   const authorIds = cachedPaperAuthorIds[String(selectedPaperId)] || [];
   const eligible = cachedMembers.filter((m) => !authorIds.includes(String(m.user_id)));
-  sel.innerHTML = '<option value="">Select a reviewer</option>' +
-    eligible
-      .map((m) => `<option value="${m.user_id}">${esc(m.full_name || m.email)}</option>`)
-      .join("");
+
+  if (!eligible.length) {
+    container.innerHTML = '<div style="padding:10px;font-size:.84rem;color:#64748b;">No eligible reviewers.</div>';
+    return;
+  }
+
+  container.innerHTML = eligible.map((m) => `
+    <label class="am-reviewer-option">
+      <input type="checkbox" class="am-reviewer-check" value="${m.user_id}" />
+      <span class="am-reviewer-name">${esc(m.full_name || m.email)}</span>
+      ${_workloadBar(m.current_workload ?? 0)}
+    </label>
+  `).join("");
 }
 
 function showError(el, msg) {

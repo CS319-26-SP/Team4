@@ -4,6 +4,14 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
+class ReviewerBrief(BaseModel):
+    """A single reviewer assignment row embedded in LabPaperOut."""
+
+    reviewer_id: uuid.UUID
+    reviewer_name: str | None = None
+    status: str  # pending_acceptance | in_review | declined | extension_requested
+
+
 class LabPaperOut(BaseModel):
     """GET /labs/current/papers — paper row enriched with assignment state."""
 
@@ -14,11 +22,12 @@ class LabPaperOut(BaseModel):
     version: str | None = None
     submitted_at: datetime | None = None
     created_at: datetime
-    reviewer_name: str | None = None
+    reviewer_name: str | None = None   # primary reviewer (first active); kept for compat
     reviewer_id: uuid.UUID | None = None
     decline_info: str | None = None   # e.g. "Jane Doe: conflicting interests"
     extension_days: int | None = None
     assignment_id: uuid.UUID | None = None
+    reviewers: list[ReviewerBrief] = []  # all assigned reviewers with individual statuses
 
     model_config = {"from_attributes": True}
 
