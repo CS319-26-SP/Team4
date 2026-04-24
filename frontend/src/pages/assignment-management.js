@@ -162,7 +162,13 @@ function renderAssigned(assignments) {
     return;
   }
 
-  list.innerHTML = assignments.map((a) => `
+  const sorted = [...assignments].sort((a, b) => {
+    if (a.status === "extension_requested" && b.status !== "extension_requested") return -1;
+    if (b.status === "extension_requested" && a.status !== "extension_requested") return 1;
+    return 0;
+  });
+
+  list.innerHTML = sorted.map((a) => `
     <div class="am-card" ${a.status === "extension_requested" ? 'style="border-color: #fbbf24;"' : ''}>
       <div class="am-card-main">
         <div class="am-card-top">

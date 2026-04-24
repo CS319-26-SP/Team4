@@ -861,10 +861,12 @@ function wireExtModal() {
       return;
     }
 
-    const newDeadline = new Date(dateVal);
-    newDeadline.setHours(23, 59, 59, 0);
+    // Normalize both to local midnight to avoid timezone off-by-one
+    const [ey, em, ed] = dateVal.split('-').map(Number);
+    const newDateLocal = new Date(ey, em - 1, ed);
     const baseDeadline = modal.dataset.deadline ? new Date(modal.dataset.deadline) : new Date();
-    const days = Math.ceil((newDeadline - baseDeadline) / 86400000);
+    const baseLocal = new Date(baseDeadline.getFullYear(), baseDeadline.getMonth(), baseDeadline.getDate());
+    const days = Math.round((newDateLocal - baseLocal) / 86400000);
     if (days < 1) {
       if (errEl) { errEl.textContent = "Please select a future date."; errEl.classList.remove("hidden"); }
       return;

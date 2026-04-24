@@ -291,11 +291,12 @@ function wireExtensionModal() {
       return;
     }
 
-    // Calculate days: from current deadline (or now) to the new requested deadline
-    const newDeadline = new Date(newDeadlineStr);
-    newDeadline.setHours(23, 59, 59, 0);
+    // Normalize both to local midnight to avoid timezone off-by-one
+    const [ey, em, ed] = newDeadlineStr.split('-').map(Number);
+    const newDateLocal = new Date(ey, em - 1, ed);
     const base = currentExtensionDeadline ? new Date(currentExtensionDeadline) : new Date();
-    const days = Math.ceil((newDeadline - base) / (1000 * 60 * 60 * 24));
+    const baseLocal = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+    const days = Math.round((newDateLocal - baseLocal) / (1000 * 60 * 60 * 24));
 
     if (days <= 0) {
       if (errorEl) { errorEl.textContent = "New deadline must be after the current deadline."; errorEl.classList.remove("hidden"); }
