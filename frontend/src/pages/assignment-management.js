@@ -2,20 +2,62 @@
 // assignment-management.js — Lab Coordinator: assign reviewers to papers
 // ---------------------------------------------------------------------------
 import {
-  getLabAssignments,
-  createAssignment,
   getLabPapers,
   getLabMembers,
+  createAssignment,
   acceptExtension,
   rejectExtension,
   forceAssignReviewer,
 } from "../services/lab-api.js";
+import { showPaperDetails } from "./paper-details.js";
 
 let pendingPreSelectId = null;
 
 export function preSelectPaper(paperId) {
   pendingPreSelectId = String(paperId);
 }
+
+// ── Status display map ─────────────────────────────────────────────────────
+const STATUS_LABEL = {
+  awaiting_assignment: "Waiting for Reviewer Assignment",
+  pending_acceptance:  "Waiting for Response",
+  in_review:           "In Review",
+  review_done:         "Review Done",
+  extension_requested: "Extension Requested",
+  declined:            "Waiting for Reviewer Assignment",
+  accepted:            "Accepted",
+  rejected:            "Rejected",
+};
+
+const STATUS_CLASS = {
+  awaiting_assignment: "waiting",
+  pending_acceptance:  "pending",
+  in_review:           "in_progress",
+  review_done:         "review_done",
+  extension_requested: "extension_requested",
+  declined:            "declined",
+  accepted:            "accepted",
+  rejected:            "declined",
+};
+
+// Sort options
+const SORT_OPTIONS = [
+  { value: "ext_first",     label: "Extension Requests First" },
+  { value: "title_asc",     label: "Paper Name (A–Z)" },
+  { value: "title_desc",    label: "Paper Name (Z–A)" },
+  { value: "deadline_asc",  label: "Deadline (Earliest First)" },
+  { value: "deadline_desc", label: "Deadline (Latest First)" },
+  { value: "status",        label: "Status" },
+  { value: "author",        label: "Author" },
+];
+
+let currentSort = "ext_first";
+
+// 3-day warning threshold in ms
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+
+// Grid column definition shared between header and rows
+const COL_STYLE = "grid-template-columns:minmax(0,2fr) minmax(0,1.3fr) minmax(0,1.5fr) 90px 180px 220px";
 
 export async function showAssignmentManagement() {
   const section = document.getElementById("ld-section-assign-reviewer");
@@ -25,21 +67,24 @@ export async function showAssignmentManagement() {
     <h2 class="am-section-title">Assign Reviewer</h2>
 
     <div class="lm-subsection-header">
-      <h3 class="ld-subsection-title">Waiting for Assignment</h3>
+      <h3 class="ld-subsection-title">Waiting for Reviewer Assignment</h3>
     </div>
     <div id="am-unassigned-list" class="am-card-list">
       <div class="am-loading">Loading papers...</div>
     </div>
 
-    <div class="lm-subsection-header" style="margin-top:28px">
-      <h3 class="ld-subsection-title">Assigned</h3>
+    <div class="lm-subsection-header" style="margin-top:28px;display:flex;justify-content:space-between;align-items:center;">
+      <h3 class="ld-subsection-title" style="margin:0;">Assigned</h3>
+      <select id="am-sort-select" class="ld-input" style="width:auto;padding:4px 10px;font-size:.82rem;cursor:pointer;">
+        ${SORT_OPTIONS.map((o) => `<option value="${o.value}">${o.label}</option>`).join("")}
+      </select>
     </div>
-    <div id="am-assigned-list" class="am-card-list">
+    <div id="am-assigned-list" class="am-assigned-table">
       <div class="am-loading">Loading...</div>
     </div>
   `;
 
-  // Mount modal on document.body so it isn't affected by ancestor transforms
+  // Assign reviewer modal (body-mounted)
   let modal = document.getElementById("am-modal");
   if (modal) modal.remove();
   modal = document.createElement("div");
@@ -66,6 +111,11 @@ export async function showAssignmentManagement() {
   `;
   document.body.appendChild(modal);
 
+  document.getElementById("am-sort-select")?.addEventListener("change", (e) => {
+    currentSort = e.target.value;
+    if (cachedAssigned.length) renderAssigned(cachedAssigned);
+  });
+
   await loadAll();
 
   if (pendingPreSelectId) {
@@ -76,49 +126,41 @@ export async function showAssignmentManagement() {
 }
 
 let cachedMembers = [];
-let cachedPaperAuthorIds = {};
+let cachedPaperUploaderIds = {};  // paper_id → uploader_id (author_ids[0] only)
+let cachedAssigned = [];
 
 async function loadAll() {
   try {
-    const [papers, assignments, membersRes] = await Promise.all([
+    const [papers, membersRes] = await Promise.all([
       getLabPapers().catch(() => []),
-      getLabAssignments().catch(() => []),
       getLabMembers().catch(() => ({ members: [] })),
     ]);
     cachedMembers = (membersRes.members || []).filter((m) => !m.is_director);
-    cachedPaperAuthorIds = Object.fromEntries(
-      papers.map((p) => [String(p.paper_id), (p.author_ids || []).map(String)])
+
+    // Only exclude the paper uploader (author_ids[0]), not all co-authors
+    cachedPaperUploaderIds = Object.fromEntries(
+      papers.map((p) => [String(p.paper_id), p.uploader_id ? String(p.uploader_id) : null])
     );
 
-    const activeAssignments = assignments.filter((a) => a.status !== "declined");
-    const assignedPaperIds = new Set(activeAssignments.map((a) => String(a.paper_id)));
-
-    // Collect ALL declined assignments, regardless of whether the same paper
-    // has other active reviewers. A decline always needs coordinator action.
-    const declinedByPaperId = {};
-    assignments
-      .filter((a) => a.status === "declined")
-      .forEach((a) => {
-        const pid = String(a.paper_id);
-        if (!declinedByPaperId[pid]) declinedByPaperId[pid] = [];
-        declinedByPaperId[pid].push(a);
-      });
-
-    // "Waiting" section: never-assigned papers + any paper with a declined reviewer
     const unassigned = papers.filter(
-      (p) => !assignedPaperIds.has(String(p.paper_id)) || declinedByPaperId[String(p.paper_id)]
+      (p) => p.display_status === "awaiting_assignment" || p.display_status === "declined"
+    );
+    cachedAssigned = papers.filter(
+      (p) => p.display_status !== "awaiting_assignment" && p.display_status !== "declined"
     );
 
-    renderUnassigned(unassigned, declinedByPaperId);
-    renderAssigned(activeAssignments);
-    wireModal();
+    renderUnassigned(unassigned);
+    renderAssigned(cachedAssigned);
+    wireAssignModal();
   } catch {
-    document.getElementById("am-unassigned-list").innerHTML = '<div class="am-empty-card">Failed to load data.</div>';
+    document.getElementById("am-unassigned-list").innerHTML =
+      '<div class="am-empty-card">Failed to load data.</div>';
     document.getElementById("am-assigned-list").innerHTML = "";
   }
 }
 
-function renderUnassigned(papers, declinedByPaperId = {}) {
+// ── Unassigned / declined papers ───────────────────────────────────────────
+function renderUnassigned(papers) {
   const list = document.getElementById("am-unassigned-list");
   if (!list) return;
 
@@ -128,179 +170,254 @@ function renderUnassigned(papers, declinedByPaperId = {}) {
   }
 
   list.innerHTML = papers.map((p) => {
-    const declinedList = declinedByPaperId[String(p.paper_id)] || [];
-    const lastDeclined = declinedList[declinedList.length - 1] || null;
-    const reviewerName = lastDeclined?.reviewer_name || lastDeclined?.reviewer_email || null;
-    const statusClass = lastDeclined ? "declined" : "pending";
-    const statusLabel = lastDeclined ? "Declined" : "Waiting";
-    const meta = lastDeclined && reviewerName
-      ? `Declined by ${esc(reviewerName)}`
-      : `Version ${esc(p.version || "v1")} · Submitted ${p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}`;
+    const isDeclined = p.display_status === "declined";
+    const submittedStr = p.created_at ? new Date(p.created_at).toLocaleDateString() : "—";
+    const metaText = isDeclined && p.decline_info
+      ? `Declined by ${esc(p.decline_info)}`
+      : `Submitted ${submittedStr}`;
     return `
-    <div class="am-card">
-      <div class="am-card-main">
-        <div class="am-card-top">
-          <span class="am-card-title">${esc(p.title)}</span>
-          <span class="am-status ${statusClass}">${statusLabel}</span>
+    <div class="am-row">
+      <div class="am-row-inner" style="${COL_STYLE}">
+        <span class="am-row-cell title" title="${escAttr(p.title)}">${esc(p.title)}</span>
+        <span class="am-row-cell muted" title="${escAttr(p.author_name || '')}">${p.author_name ? esc(p.author_name) : "—"}</span>
+        <span class="am-row-cell muted">—</span>
+        <span class="am-row-cell muted">—</span>
+        <span class="am-row-cell"><span class="am-status ${isDeclined ? "declined" : "waiting"}">${isDeclined ? "Declined" : "Waiting"}</span></span>
+        <div class="am-row-btns">
+          ${isDeclined ? `<button class="btn btn-chip btn-chip-orange am-force-btn" type="button" data-assignment-id="${p.assignment_id}" data-reviewer-name="${escAttr(p.decline_info || 'this reviewer')}">Force Assign</button>` : ""}
+          <button class="btn btn-chip btn-chip-purple am-assign-btn" type="button" data-paper-id="${p.paper_id}" data-paper-title="${escAttr(p.title)}">Assign Reviewer</button>
+          ${p.overleaf_link ? `<a href="${escAttr(p.overleaf_link)}" target="_blank" rel="noopener" class="btn btn-chip btn-chip-teal">Overleaf ↗</a>` : ""}
         </div>
-        <div class="am-card-meta">${meta}</div>
-      </div>
-      <div class="am-card-actions">
-        ${lastDeclined ? `<button class="ld-btn secondary am-force-btn" type="button" data-assignment-id="${lastDeclined.assignment_id}" data-reviewer-name="${escAttr(reviewerName || 'this reviewer')}">Force Assign</button>` : ""}
-        <button class="ld-btn am-assign-btn" type="button" data-paper-id="${p.paper_id}" data-paper-title="${escAttr(p.title)}">Assign Reviewer</button>
       </div>
     </div>`;
   }).join("");
+
+  list.querySelectorAll(".am-force-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const name = btn.dataset.reviewerName;
+      if (!confirm(`Force-assign this paper back to ${name}? They will receive it as a mandatory review task.`)) return;
+      btn.disabled = true;
+      try {
+        await forceAssignReviewer(btn.dataset.assignmentId);
+        await loadAll();
+      } catch (err) {
+        alert(err.message || "Failed to force assign.");
+        btn.disabled = false;
+      }
+    });
+  });
 }
 
-function renderAssigned(assignments) {
+// ── Assigned papers ────────────────────────────────────────────────────────
+function _computeRequestedDate(deadline, extensionDays) {
+  if (!deadline || !extensionDays) return null;
+  const d = new Date(deadline);
+  d.setDate(d.getDate() + extensionDays);
+  return d;
+}
+
+function _deadlineBadge(deadline) {
+  if (!deadline) return "—";
+  const dl = new Date(deadline);
+  const remaining = dl - Date.now();
+  const dateStr = dl.toLocaleDateString();
+  if (remaining > 0 && remaining <= THREE_DAYS_MS) {
+    return `<span style="color:#dc2626;font-weight:600;" title="Due soon">⚠ ${dateStr}</span>`;
+  }
+  return dateStr;
+}
+
+function _sortPapers(papers) {
+  const copy = [...papers];
+  const dl = (p) => {
+    const dates = (p.reviewers || [])
+      .filter((r) => r.status !== "declined" && r.deadline)
+      .map((r) => new Date(r.deadline).getTime());
+    return dates.length ? Math.min(...dates) : Infinity;
+  };
+  switch (currentSort) {
+    case "title_asc":
+      return copy.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
+    case "title_desc":
+      return copy.sort((a, b) => (b.title || "").localeCompare(a.title || ""));
+    case "deadline_asc":
+      return copy.sort((a, b) => dl(a) - dl(b));
+    case "deadline_desc":
+      return copy.sort((a, b) => dl(b) - dl(a));
+    case "status": {
+      const order = ["extension_requested","pending_acceptance","in_review","review_done","accepted","rejected"];
+      return copy.sort((a, b) => {
+        const ia = order.indexOf(a.display_status);
+        const ib = order.indexOf(b.display_status);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      });
+    }
+    case "author":
+      return copy.sort((a, b) => (a.author_name || "").localeCompare(b.author_name || ""));
+    default: // ext_first
+      return copy.sort((a, b) => {
+        const ae = a.display_status === "extension_requested";
+        const be = b.display_status === "extension_requested";
+        return ae === be ? 0 : ae ? -1 : 1;
+      });
+  }
+}
+
+function renderAssigned(papers) {
   const list = document.getElementById("am-assigned-list");
   if (!list) return;
 
-  if (!assignments.length) {
+  if (!papers.length) {
     list.innerHTML = '<div class="am-empty-card">No assignments yet.</div>';
     return;
   }
 
-  const sorted = [...assignments].sort((a, b) => {
-    if (a.status === "extension_requested" && b.status !== "extension_requested") return -1;
-    if (b.status === "extension_requested" && a.status !== "extension_requested") return 1;
-    return 0;
+  // Keep sort select in sync
+  const sortEl = document.getElementById("am-sort-select");
+  if (sortEl) sortEl.value = currentSort;
+
+  const sorted = _sortPapers(papers);
+  const today = new Date().toISOString().split("T")[0];
+
+  // Header row
+  const header = `
+    <div class="am-table-header am-col-widths" style="${COL_STYLE}">
+      <span>Paper</span><span>Author</span><span>Reviewer(s)</span><span>Deadline</span><span>Status</span><span></span>
+    </div>`;
+
+  const rows = sorted.map((p) => {
+    const hasExt = p.display_status === "extension_requested";
+    const statusLabel = STATUS_LABEL[p.display_status] || p.display_status.replace(/_/g, " ");
+    const statusCls = STATUS_CLASS[p.display_status] || "pending";
+
+    // Deduplicate reviewers by reviewer_id, exclude declined
+    const seenIds = new Set();
+    const activeReviewers = (p.reviewers || []).filter((r) => {
+      if (r.status === "declined") return false;
+      const key = String(r.reviewer_id);
+      if (seenIds.has(key)) return false;
+      seenIds.add(key);
+      return true;
+    });
+
+    const reviewerNames = activeReviewers.length
+      ? activeReviewers.map((r) => esc(r.reviewer_name || "—")).join(", ")
+      : "—";
+
+    const deadlines = activeReviewers.map((r) => r.deadline).filter(Boolean);
+    const earliestDeadline = deadlines.length
+      ? deadlines.reduce((a, b) => (new Date(a) < new Date(b) ? a : b))
+      : null;
+
+    const extRows = activeReviewers
+      .filter((r) => r.status === "extension_requested")
+      .map((r) => {
+        const reqDate = _computeRequestedDate(r.deadline, r.extension_days);
+        const reqDateISO = reqDate ? reqDate.toISOString().split("T")[0] : "";
+        const reqDateStr = reqDate ? reqDate.toLocaleDateString() : "—";
+        return `
+          <div class="am-ext-reviewer-row">
+            <div style="font-size:.82rem;color:var(--text-secondary);margin-bottom:8px;">
+              <strong>${esc(r.reviewer_name || "Reviewer")}</strong> requested extension until
+              <strong>${reqDateStr}</strong>${r.extension_reason ? ` · "${esc(r.extension_reason)}"` : ""}
+            </div>
+            <div style="display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:.74rem;color:var(--text-secondary);margin-bottom:5px;">Accept with date:</div>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                  <button class="btn btn-chip btn-chip-green am-ext-accept-requested" data-id="${r.assignment_id}" data-date="${reqDateISO}">
+                    Accept requested (${reqDateStr})
+                  </button>
+                  <span style="font-size:.78rem;color:var(--text-secondary);">or</span>
+                  <input type="date" class="ld-input am-ext-custom-date" value="${reqDateISO}" min="${today}" style="padding:3px 8px;font-size:.78rem;height:30px;width:140px;" />
+                  <button class="btn btn-chip am-ext-accept-custom" data-id="${r.assignment_id}">Accept custom date</button>
+                </div>
+              </div>
+              <div style="flex:1;min-width:180px;">
+                <div style="font-size:.74rem;color:var(--text-secondary);margin-bottom:5px;">Note (optional):</div>
+                <input type="text" class="ld-input am-ext-note" placeholder="Add a note to the reviewer..." style="width:100%;padding:3px 8px;font-size:.78rem;height:30px;" />
+              </div>
+              <button class="btn btn-chip btn-chip-red am-ext-reject" data-id="${r.assignment_id}" style="align-self:flex-end;">Reject</button>
+            </div>
+          </div>`;
+      }).join("");
+
+    return `
+      <div class="am-row ${hasExt ? "am-row-ext" : ""}">
+        <div class="am-row-inner" style="${COL_STYLE}">
+          <span class="am-row-cell title" title="${escAttr(p.title)}">${esc(p.title)}</span>
+          <span class="am-row-cell muted" title="${escAttr(p.author_name || '')}">${p.author_name ? esc(p.author_name) : "—"}</span>
+          <span class="am-row-cell muted" title="${escAttr(activeReviewers.map(r => r.reviewer_name || '').join(', '))}">${reviewerNames}</span>
+          <span class="am-row-cell" style="font-size:.8rem;">${_deadlineBadge(earliestDeadline)}</span>
+          <span class="am-row-cell"><span class="am-status ${statusCls}" style="white-space:nowrap;">${statusLabel}</span></span>
+          <div class="am-row-btns">
+            ${p.overleaf_link ? `<a href="${escAttr(p.overleaf_link)}" target="_blank" rel="noopener" class="btn btn-chip btn-chip-teal">Overleaf ↗</a>` : ""}
+            <button class="btn btn-chip am-view-btn" data-paper-id="${p.paper_id}">View</button>
+            <button class="btn btn-chip btn-chip-purple am-assign-btn" data-paper-id="${p.paper_id}" data-paper-title="${escAttr(p.title)}">+ Reviewer</button>
+          </div>
+        </div>
+        ${extRows ? `<div class="am-row-ext-block">${extRows}</div>` : ""}
+      </div>`;
+  }).join("");
+
+  list.innerHTML = header + rows;
+
+  list.querySelectorAll(".am-view-btn").forEach((btn) => {
+    btn.addEventListener("click", () => showPaperDetails(btn.dataset.paperId));
   });
 
-  list.innerHTML = sorted.map((a) => `
-    <div class="am-card" ${a.status === "extension_requested" ? 'style="border-color: #fbbf24;"' : ''}>
-      <div class="am-card-main">
-        <div class="am-card-top">
-          <span class="am-card-title">${esc(a.title)}</span>
-          <span class="am-status ${a.status}">${a.status.replace(/_/g, " ")}</span>
-        </div>
-        <div class="am-card-meta">
-          Reviewer: ${esc(a.reviewer_name || a.reviewer_email || "—")} ·
-          Deadline: ${a.deadline ? new Date(a.deadline).toLocaleDateString() : "—"} ·
-          Assigned ${a.created_at ? new Date(a.created_at).toLocaleDateString() : "—"}
-        </div>
-        ${a.status === "extension_requested" && a.extension_reason ? `
-          <div class="am-card-meta" style="margin-top:4px;font-style:italic;">
-            Reason: ${esc(a.extension_reason)} · Requested ${a.extension_days || "?"} day(s)
-          </div>` : ""}
-      </div>
-      ${a.status === "extension_requested" ? `
-        <div class="am-card-actions" style="display:flex; gap:8px;">
-          <button class="btn btn-sm btn-primary am-ext-accept" data-id="${a.assignment_id}" data-days="${a.extension_days || 7}">Accept</button>
-          <button class="btn btn-sm btn-ghost am-ext-reject" data-id="${a.assignment_id}">Reject</button>
-        </div>
-      ` : ""}
-    </div>
-  `).join("");
+  list.querySelectorAll(".am-ext-accept-requested").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const new_deadline = btn.dataset.date;
+      if (!new_deadline) return;
+      const note = btn.closest(".am-ext-reviewer-row")?.querySelector(".am-ext-note")?.value?.trim() || undefined;
+      btn.disabled = true;
+      try {
+        await acceptExtension(btn.dataset.id, { new_deadline, ...(note ? { note } : {}) });
+        await loadAll();
+      } catch (err) {
+        alert(err.message || "Failed to accept extension.");
+        btn.disabled = false;
+      }
+    });
+  });
 
-  list.querySelectorAll(".am-ext-accept").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      showExtModal(btn.dataset.id, "accept", parseInt(btn.dataset.days, 10) || 7);
+  list.querySelectorAll(".am-ext-accept-custom").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const row = btn.closest(".am-ext-reviewer-row");
+      const new_deadline = row?.querySelector(".am-ext-custom-date")?.value;
+      if (!new_deadline) { row?.querySelector(".am-ext-custom-date")?.focus(); return; }
+      const note = row?.querySelector(".am-ext-note")?.value?.trim() || undefined;
+      btn.disabled = true;
+      try {
+        await acceptExtension(btn.dataset.id, { new_deadline, ...(note ? { note } : {}) });
+        await loadAll();
+      } catch (err) {
+        alert(err.message || "Failed to accept extension.");
+        btn.disabled = false;
+      }
     });
   });
 
   list.querySelectorAll(".am-ext-reject").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      showExtModal(btn.dataset.id, "reject");
+    btn.addEventListener("click", async () => {
+      if (!confirm("Reject this extension request? The deadline will remain unchanged.")) return;
+      btn.disabled = true;
+      try {
+        await rejectExtension(btn.dataset.id);
+        await loadAll();
+      } catch (err) {
+        alert(err.message || "Failed to reject extension.");
+        btn.disabled = false;
+      }
     });
   });
 }
 
-let extModalConfig = null;
-
-function showExtModal(assignmentId, type, prefillDays = 7) {
-  let modal = document.getElementById("am-ext-modal");
-  if (!modal) {
-    modal = document.createElement("div");
-    modal.className = "lm-modal hidden";
-    modal.id = "am-ext-modal";
-    modal.innerHTML = `
-      <div class="lm-modal-backdrop" id="am-ext-backdrop"></div>
-      <div class="lm-modal-card">
-        <button type="button" class="lm-modal-close" id="am-ext-close">&times;</button>
-        <h3 id="am-ext-title"></h3>
-        <p class="lm-modal-desc" id="am-ext-desc"></p>
-        <div class="form-group" id="am-ext-input-group">
-          <label class="am-label">Days</label>
-          <input type="number" id="am-ext-days" class="ld-input" value="7" min="1" max="60" />
-        </div>
-        <div class="am-modal-error hidden" id="am-ext-error"></div>
-        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top: 16px;">
-          <button type="button" class="btn btn-secondary" id="am-ext-cancel">Cancel</button>
-          <button type="button" class="btn btn-primary" id="am-ext-submit">Confirm</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(modal);
-
-    const closeExt = () => {
-      modal.classList.add("hidden");
-      extModalConfig = null;
-    };
-
-    document.getElementById("am-ext-backdrop").addEventListener("click", closeExt);
-    document.getElementById("am-ext-close").addEventListener("click", closeExt);
-    document.getElementById("am-ext-cancel").addEventListener("click", closeExt);
-
-    document.getElementById("am-ext-submit").addEventListener("click", async () => {
-      if (!extModalConfig) return;
-      const { id, type } = extModalConfig;
-      const errorEl = document.getElementById("am-ext-error");
-      const submitBtn = document.getElementById("am-ext-submit");
-
-      errorEl.classList.add("hidden");
-      submitBtn.disabled = true;
-
-      try {
-        if (type === "accept") {
-          const days = document.getElementById("am-ext-days").value;
-          if (!days) throw new Error("Please enter a valid number of days.");
-          await acceptExtension(id, { days: parseInt(days, 10) });
-        } else {
-          await rejectExtension(id);
-        }
-        closeExt();
-        await loadAll();
-      } catch (err) {
-        errorEl.textContent = err.message || "Operation failed.";
-        errorEl.classList.remove("hidden");
-      } finally {
-        submitBtn.disabled = false;
-      }
-    });
-  }
-
-  extModalConfig = { id: assignmentId, type };
-  const title = document.getElementById("am-ext-title");
-  const desc = document.getElementById("am-ext-desc");
-  const inputGrp = document.getElementById("am-ext-input-group");
-  const submitBtn = document.getElementById("am-ext-submit");
-
-  document.getElementById("am-ext-error").classList.add("hidden");
-  submitBtn.disabled = false;
-
-  if (type === "accept") {
-    title.textContent = "Accept Extension";
-    desc.textContent = "Confirm the number of days to extend the deadline.";
-    inputGrp.classList.remove("hidden");
-    document.getElementById("am-ext-days").value = prefillDays;
-    submitBtn.textContent = "Accept Extension";
-    submitBtn.className = "btn btn-primary";
-  } else {
-    title.textContent = "Reject Extension";
-    desc.textContent = "Are you sure you want to reject this extension request? The deadline will remain unchanged.";
-    inputGrp.classList.add("hidden");
-    submitBtn.textContent = "Reject Extension";
-    submitBtn.className = "btn btn-danger";
-  }
-
-  modal.classList.remove("hidden");
-}
-
+// ── Assign reviewer modal ──────────────────────────────────────────────────
 let selectedPaperId = null;
 
-function wireModal() {
+function wireAssignModal() {
   const modal = document.getElementById("am-modal");
   const closeBtn = document.getElementById("am-modal-close");
   const backdrop = modal?.querySelector(".lm-modal-backdrop");
@@ -318,21 +435,6 @@ function wireModal() {
       if (paperName) paperName.textContent = btn.dataset.paperTitle;
       populateReviewerList();
       modal?.classList.remove("hidden");
-    });
-  });
-
-  document.querySelectorAll(".am-force-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const name = btn.dataset.reviewerName;
-      if (!confirm(`Force-assign this paper back to ${name}? They will receive it as a mandatory review task.`)) return;
-      btn.disabled = true;
-      try {
-        await forceAssignReviewer(btn.dataset.assignmentId);
-        await loadAll();
-      } catch (err) {
-        alert(err.message || "Failed to force assign.");
-        btn.disabled = false;
-      }
     });
   });
 
@@ -385,8 +487,11 @@ function _workloadBar(wl = 0) {
 function populateReviewerList() {
   const container = document.getElementById("am-reviewer-list");
   if (!container) return;
-  const authorIds = cachedPaperAuthorIds[String(selectedPaperId)] || [];
-  const eligible = cachedMembers.filter((m) => !authorIds.includes(String(m.user_id)));
+  const uploaderId = cachedPaperUploaderIds[String(selectedPaperId)];
+  // Exclude only the paper uploader (not all co-authors)
+  const eligible = cachedMembers.filter(
+    (m) => !uploaderId || String(m.user_id) !== uploaderId
+  );
 
   if (!eligible.length) {
     container.innerHTML = '<div style="padding:10px;font-size:.84rem;color:#64748b;">No eligible reviewers.</div>';
