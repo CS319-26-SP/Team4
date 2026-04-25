@@ -9,7 +9,11 @@ class ReviewerBrief(BaseModel):
 
     reviewer_id: uuid.UUID
     reviewer_name: str | None = None
-    status: str  # pending_acceptance | in_review | declined | extension_requested
+    status: str  # pending_acceptance | in_review | review_done | declined | extension_requested
+    deadline: datetime | None = None
+    assignment_id: uuid.UUID | None = None
+    extension_days: int | None = None
+    extension_reason: str | None = None
 
 
 class LabPaperOut(BaseModel):
@@ -28,6 +32,9 @@ class LabPaperOut(BaseModel):
     extension_days: int | None = None
     assignment_id: uuid.UUID | None = None
     reviewers: list[ReviewerBrief] = []  # all assigned reviewers with individual statuses
+    overleaf_link: str | None = None
+    author_name: str | None = None
+    uploader_id: uuid.UUID | None = None  # author_ids[0] — excluded from reviewer list
 
     model_config = {"from_attributes": True}
 

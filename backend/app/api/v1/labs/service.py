@@ -266,13 +266,15 @@ async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
 # Lab papers with enriched assignment status
 # ---------------------------------------------------------------------------
 
-def _derive_reviewer_status(a: Assignment) -> str:
+def _derive_reviewer_status(a: Assignment, has_review: bool = False) -> str:
     if a.accepted is None:
         return "pending_acceptance"
     if a.accepted is False:
         return "declined"
     if a.extension_requested and a.extension_approved is None:
         return "extension_requested"
+    if has_review:
+        return "review_done"
     return "in_review"
 
 
@@ -326,6 +328,20 @@ async def get_lab_papers_detailed(
 
     paper_ids = [p.paper_id for p in papers]
 
+    # Collect all author_ids across papers so we can batch-fetch names
+    all_author_ids: list[uuid.UUID] = []
+    for p in papers:
+        if p.author_ids:
+            all_author_ids.extend(p.author_ids)
+    author_names: dict[uuid.UUID, str] = {}
+    if all_author_ids:
+        author_rows = await db.execute(
+            select(User.user_id, User.full_name, User.email)
+            .where(User.user_id.in_(list(set(all_author_ids))))
+        )
+        for uid, full_name, email in author_rows.all():
+            author_names[uid] = full_name or email
+
     # Fetch all assignments for these papers with reviewer display names
     assignments_q = await db.execute(
         select(Assignment, User.full_name, User.email)
@@ -337,6 +353,15 @@ async def get_lab_papers_detailed(
     for a, full_name, email in assignments_q.all():
         by_paper[a.paper_id].append((a, full_name or email))
 
+    # Fetch assignment_ids that have a submitted review
+    all_assignment_ids = [a.assignment_id for asmts in by_paper.values() for a, _ in asmts]
+    reviewed_assignment_ids: set[uuid.UUID] = set()
+    if all_assignment_ids:
+        reviews_q = await db.execute(
+            select(Review.assignment_id).where(Review.assignment_id.in_(all_assignment_ids))
+        )
+        reviewed_assignment_ids = {row[0] for row in reviews_q.all()}
+
     rows: list[LabPaperOut] = []
     for p in papers:
         paper_assignments = by_paper.get(p.paper_id, [])
@@ -347,10 +372,19 @@ async def get_lab_papers_detailed(
             ReviewerBrief(
                 reviewer_id=a.reviewer_id,
                 reviewer_name=name,
-                status=_derive_reviewer_status(a),
+                status=_derive_reviewer_status(a, has_review=a.assignment_id in reviewed_assignment_ids),
+                deadline=a.deadline,
+                assignment_id=a.assignment_id,
+                extension_days=a.extension_days,
+                extension_reason=a.extension_reason,
             )
             for a, name in paper_assignments
+            if a.accepted is not False  # exclude declined reviewers from display list
         ]
+        primary_author_name = None
+        if p.author_ids:
+            primary_author_name = author_names.get(p.author_ids[0])
+
         rows.append(
             LabPaperOut(
                 paper_id=p.paper_id,
@@ -366,6 +400,9 @@ async def get_lab_papers_detailed(
                 extension_days=extension_days,
                 assignment_id=assignment_id,
                 reviewers=reviewers,
+                overleaf_link=p.overleaf_link,
+                author_name=primary_author_name,
+                uploader_id=p.author_ids[0] if p.author_ids else None,
             )
         )
     return rows

@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel
 from typing import Optional
 from uuid import UUID
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, date
 
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
@@ -358,7 +358,8 @@ async def request_extension(
 
 
 class ExtensionAcceptPayload(BaseModel):
-    days: int
+    new_deadline: date
+    note: Optional[str] = None
 
 
 # lab coordinator: force-reassign a declined assignment back to pending
@@ -430,8 +431,13 @@ async def accept_extension(
     if dir_result.scalar_one_or_none() is None:
         raise HTTPException(status_code=403, detail="Only the lab director can accept extensions")
 
-    current_deadline = assignment.deadline or datetime.now(timezone.utc)
-    assignment.deadline = current_deadline + timedelta(days=payload.days)
+    assignment.deadline = datetime(
+        payload.new_deadline.year,
+        payload.new_deadline.month,
+        payload.new_deadline.day,
+        23, 59, 59,
+        tzinfo=timezone.utc,
+    )
     assignment.extension_approved = True
     assignment.extension_requested = False
     await db.commit()
