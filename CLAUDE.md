@@ -52,11 +52,37 @@ npm run format          # prettier --write
 npm run format:check    # used in CI
 ```
 
+### Overleaf Agent (`agents/overleaf-agent/`)
+
+The agent is isolated — it uses `requirements.txt`, not uv. Run it standalone or via Docker.
+
+```bash
+# Docker (recommended — Playwright Chromium is pre-installed)
+docker compose up overleaf-agent --build
+
+# Local (from agents/overleaf-agent/)
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+playwright install chromium
+uvicorn main:app --reload --port 8001
+
+# Test the agent
+curl -X POST http://localhost:8001/api/v1/submissions \
+  -H "Content-Type: application/json" \
+  -d '{"overleaf_url": "https://www.overleaf.com/project/...", "add_comments": false}'
+
+curl http://localhost:8001/api/v1/jobs/{job_id}
+```
+
+Agent env vars (add to root `.env`): `GEMINI_API_KEY`, `OVERLEAF_EMAIL`, `OVERLEAF_PASSWORD`, `AI_PROVIDER`.
+
 ### Service URLs (when running locally)
 
 - Frontend: http://localhost:5173
 - Backend API: http://localhost:8000
 - Swagger docs: http://localhost:8000/docs
+- Overleaf Agent: http://localhost:8001
+- Agent Swagger docs: http://localhost:8001/docs
 
 ## Architecture
 
@@ -118,6 +144,25 @@ pages/                 # one module per view; functions like showDashboard() tog
 ```
 
 Token stored in `localStorage` under key `"access_token"`. Routing is manual DOM visibility toggling.
+
+### Overleaf Agent Structure (`agents/overleaf-agent/`)
+
+Isolated FastAPI service on port 8001. Not part of the uv workspace. Uses `requirements.txt`.
+
+```
+main.py                  # FastAPI app factory
+core/config.py           # Pydantic Settings — AI provider + Overleaf credentials
+api/routes.py            # POST /submissions, GET /jobs/{id}, DELETE /jobs/{id}/comments
+services/
+  scraper.py             # Playwright Chromium — scrapes Overleaf file tree → tex content
+  ai_reviewer.py         # Sends tex to Gemini/Ollama, parses structured findings
+  editor.py              # Posts findings as comments back into Overleaf editor
+  job_manager.py         # In-memory job lifecycle (lost on restart)
+  dedup.py               # In-memory dedup cache (prevents duplicate comments per project)
+```
+
+- All file I/O (session file, debug screenshots) goes to `AGENT_DATA_DIR` (`/app/data` in Docker), backed by a named volume.
+- Job flow: `POST /submissions` → 202 with `job_id` → background task runs → poll `GET /jobs/{id}` until `completed`/`failed`.
 
 ## API Route Map
 

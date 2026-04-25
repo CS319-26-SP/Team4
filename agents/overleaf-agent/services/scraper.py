@@ -1,7 +1,15 @@
 import json
+import os
 import re
 from playwright.async_api import async_playwright, Page, BrowserContext
 from core.config import settings
+
+# Persistent data directory: /app/data in Docker, <agent-root>/data locally
+_DATA_DIR = os.environ.get(
+    "AGENT_DATA_DIR",
+    os.path.join(os.path.dirname(__file__), "..", "data"),
+)
+os.makedirs(_DATA_DIR, exist_ok=True)
 
 
 async def _login_to_overleaf(page: Page) -> None:
@@ -58,7 +66,7 @@ async def _login_to_overleaf(page: Page) -> None:
                 raise ValueError("CAPTCHA challenge detected. Manual intervention required. Please login manually and save session.")
 
         # Take a screenshot for debugging
-        await page.screenshot(path="debug_login_failed.png")
+        await page.screenshot(path=os.path.join(_DATA_DIR, "debug_login_failed.png"))
         print("DEBUG: Screenshot saved as debug_login_failed.png")
 
         # Check for various error message selectors
@@ -289,7 +297,7 @@ async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None,
     )
 
     # Try to use saved session if available
-    session_file = 'overleaf_session.json'
+    session_file = os.path.join(_DATA_DIR, "overleaf_session.json")
     try:
         with open(session_file, 'r') as f:
             session_state = json.load(f)

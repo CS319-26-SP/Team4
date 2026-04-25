@@ -48,5 +48,30 @@ services:
     depends_on:
       - fastapi-app
 
+  overleaf-agent:
+    build:
+      context: ./agents/overleaf-agent
+      dockerfile: Dockerfile
+    container_name: lpm-overleaf-agent
+    env_file:
+      - .env
+    environment:
+      AI_PROVIDER: ${AI_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-pro}
+      GEMINI_AGENT_MODELS: ${GEMINI_AGENT_MODELS:-gemini-2.5-pro,gemini-2.5-flash}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://localhost:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-mistral:latest}
+      OVERLEAF_EMAIL: ${OVERLEAF_EMAIL:-}
+      OVERLEAF_PASSWORD: ${OVERLEAF_PASSWORD:-}
+      AGENT_DATA_DIR: /app/data
+    volumes:
+      - overleaf_agent_data:/app/data
+    ports:
+      - "8001:8001"
+    depends_on:
+      - fastapi-app
+
 volumes:
   postgres_data:
+  overleaf_agent_data:
