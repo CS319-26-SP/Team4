@@ -332,6 +332,14 @@
   background: rgba(251,191,36,.15);
   color: #fbbf24;
 }
+.ld-status-badge.extension_requested {
+  background: #ffedd5;
+  color: #9a3412;
+}
+[data-theme="dark"] .ld-status-badge.extension_requested {
+  background: rgba(251,146,60,.15);
+  color: #fdba74;
+}
 
 .ld-greeting {
   margin-bottom: 28px;

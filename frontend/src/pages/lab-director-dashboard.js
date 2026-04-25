@@ -519,18 +519,36 @@ function renderPendingAssignments(items) {
 }
 
 // ── Deadline item HTML helper (shared by preview card and full section) ───────
+function _computeRequestedDate(deadline, extensionDays) {
+  if (!deadline || !extensionDays) return null;
+  const d = new Date(deadline);
+  d.setDate(d.getDate() + extensionDays);
+  return d;
+}
+
 function _deadlineItemHtml(r) {
   const isExt = r.status === "extension_requested";
   const badge = isExt
     ? `<span class="ld-status-badge extension_requested">Extension Requested</span>`
     : `<span class="ld-status-badge in_progress">Due ${r.deadline ? formatRelative(r.deadline) : "—"}</span>`;
-  const meta = isExt
-    ? `Reviewer: ${escapeHtml(r.reviewer)} · ${r.extension_days ? `${r.extension_days} day(s) requested` : ""} · ${r.extension_reason ? escapeHtml(r.extension_reason) : ""}`
-    : `Reviewer: ${escapeHtml(r.reviewer)} · Deadline: ${r.deadline ? new Date(r.deadline).toLocaleDateString() : "—"}`;
-  const actions = isExt
-    ? `<button class="ld-btn ld-ext-accept-btn" data-id="${r.assignment_id}" data-days="${r.extension_days || 7}" style="padding:4px 8px;font-size:.75rem;">Accept</button>
-       <button class="ld-btn secondary ld-ext-reject-btn" data-id="${r.assignment_id}" style="padding:4px 8px;font-size:.75rem;">Reject</button>`
-    : `<button class="ld-btn btn-view-ld-details" data-id="${r.paper_id}" style="padding:4px 8px;font-size:.75rem;">View</button>`;
+
+  let meta;
+  let actions;
+  if (isExt) {
+    const reqDate = _computeRequestedDate(r.deadline, r.extension_days);
+    const reqDateStr = reqDate ? reqDate.toLocaleDateString() : "—";
+    const reqDateISO = reqDate ? reqDate.toISOString().split("T")[0] : "";
+    const today = new Date().toISOString().split("T")[0];
+    meta = `Reviewer: ${escapeHtml(r.reviewer)} · Requested until ${reqDateStr}${r.extension_reason ? " · " + escapeHtml(r.extension_reason) : ""}`;
+    actions = `
+      <input type="date" class="ld-input ld-ext-date-input" value="${reqDateISO}" min="${today}" style="padding:3px 6px;font-size:.75rem;height:28px;width:136px;" />
+      <button class="ld-btn ld-ext-accept-btn" data-id="${r.assignment_id}" style="padding:4px 8px;font-size:.75rem;">Accept</button>
+      <button class="ld-btn secondary ld-ext-reject-btn" data-id="${r.assignment_id}" style="padding:4px 8px;font-size:.75rem;">Reject</button>`;
+  } else {
+    meta = `Reviewer: ${escapeHtml(r.reviewer)} · Deadline: ${r.deadline ? new Date(r.deadline).toLocaleDateString() : "—"}`;
+    actions = `<button class="ld-btn btn-view-ld-details" data-id="${r.paper_id}" style="padding:4px 8px;font-size:.75rem;">View</button>`;
+  }
+
   return `
     <div class="ld-list-item">
       <div class="ld-list-item-main">
@@ -563,11 +581,16 @@ function _refreshDeadlinesUI(items) {
 function _wireExtButtons(container) {
   container.querySelectorAll(".ld-ext-accept-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const days = parseInt(btn.dataset.days, 10) || 7;
+      const dateInput = btn.closest(".ld-list-item")?.querySelector(".ld-ext-date-input");
+      const new_deadline = dateInput?.value;
+      if (!new_deadline) {
+        dateInput?.focus();
+        return;
+      }
       btn.disabled = true;
       try {
         const { acceptExtension } = await import("../services/lab-api.js");
-        await acceptExtension(btn.dataset.id, { days });
+        await acceptExtension(btn.dataset.id, { new_deadline });
         currentData.deadlinesAndExtensions = (currentData.deadlinesAndExtensions || [])
           .filter((r) => r.assignment_id !== btn.dataset.id);
         _refreshDeadlinesUI(currentData.deadlinesAndExtensions);

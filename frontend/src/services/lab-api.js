@@ -447,10 +447,10 @@ export async function requestExtension(id, { reason, days }) {
 }
 
 /** PATCH /auth/assignments/{id}/extension/accept */
-export async function acceptExtension(id, { days }) {
+export async function acceptExtension(id, { new_deadline }) {
   return apiRequest(`/auth/assignments/${id}/extension/accept`, {
     method: "PATCH",
-    body: JSON.stringify({ days }),
+    body: JSON.stringify({ new_deadline }),
   });
 }
 
