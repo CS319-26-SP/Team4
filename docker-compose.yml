@@ -58,8 +58,8 @@ services:
     environment:
       AI_PROVIDER: ${AI_PROVIDER:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-pro}
-      GEMINI_AGENT_MODELS: ${GEMINI_AGENT_MODELS:-gemini-2.5-pro,gemini-2.5-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
+      GEMINI_AGENT_MODELS: ${GEMINI_AGENT_MODELS:-gemini-2.5-pro,gemini-2.5-flash,gemini-2.0-flash}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://localhost:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-mistral:latest}
       OVERLEAF_EMAIL: ${OVERLEAF_EMAIL:-}

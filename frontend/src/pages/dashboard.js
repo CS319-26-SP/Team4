@@ -27,6 +27,21 @@ let cachedData = null;
 let allPapers = [];
 let cachedUser = null;
 
+async function _onPapersUpdated() {
+  try {
+    const data = await apiRequest("/dashboard");
+    cachedData = data;
+    renderPapersTable(data.papers);
+  } catch {
+    // keep existing render if refetch fails
+  }
+  document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
+  document.getElementById("section-papers")?.classList.remove("hidden");
+  document.querySelectorAll(".sidebar-link[data-section]").forEach((l) => l.classList.remove("active"));
+  document.querySelector('.sidebar-link[data-section="papers"]')?.classList.add("active");
+  setText("topbar-title", "My Papers");
+}
+
 // ── Public entry point ─────────────────────────────────────────────────────
 export async function showDashboard(onLogout, onSwitchLab) {
   let user;
@@ -48,6 +63,8 @@ export async function showDashboard(onLogout, onSwitchLab) {
   populateDashTopbarLab();
   showRoleSidebar(user);
   initSidebarNav();
+  window.removeEventListener("papers-updated", _onPapersUpdated);
+  window.addEventListener("papers-updated", _onPapersUpdated);
   initSidebarToggle();
   initDashThemeToggle();
   wireLogout(onLogout);

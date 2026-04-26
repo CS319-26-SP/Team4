@@ -2,8 +2,7 @@
 // paper-submission.js — "Submit Paper" dashboard section controller
 //
 // Wires the submit-paper form to the real backend:
-//   POST /auth/papers           — create draft
-//   POST /auth/papers/{id}/upload — optional file upload
+//   POST /auth/papers           — create draft (requires overleaf_link)
 //   PATCH /auth/papers/{id}/status — flip draft → submitted
 //   GET  /venues                — populate venue dropdown
 // ---------------------------------------------------------------------------
@@ -11,7 +10,6 @@ import { apiRequest } from "../services/api.js";
 import {
   createPaper,
   updatePaperStatus,
-  uploadPaperFile,
 } from "./papers.js";
 
 let inited = false;
@@ -94,15 +92,21 @@ function readFormPayload() {
   const title = document.getElementById("sp-title").value.trim();
   if (!title) throw new Error("Title is required");
 
+  const overleaf_link = document.getElementById("sp-overleaf").value.trim();
+  if (!overleaf_link) throw new Error("Overleaf link is required");
+  if (!overleaf_link.startsWith("https://www.overleaf.com/")) {
+    throw new Error("Please enter a valid Overleaf URL (https://www.overleaf.com/...)");
+  }
+
   const keywordsRaw = document.getElementById("sp-keywords").value.trim();
   const venueId = document.getElementById("sp-venue").value || null;
 
   return {
     title,
+    overleaf_link,
     short_description: document.getElementById("sp-desc").value.trim() || null,
     subject_area:      document.getElementById("sp-subject").value.trim() || null,
     keywords:          keywordsRaw ? keywordsRaw.split(",").map((k) => k.trim()).filter(Boolean) : null,
-    overleaf_link:     document.getElementById("sp-overleaf").value.trim() || null,
     venue_id:          venueId,
     use_ai:            document.getElementById("sp-use-ai").checked,
     co_authors:        collectCoAuthors(),
@@ -127,12 +131,6 @@ async function handleSave({ submit }) {
   try {
     const paper = await createPaper(payload);
 
-    const fileInput = document.getElementById("sp-file");
-    const file = fileInput?.files?.[0];
-    if (file) {
-      await uploadPaperFile(paper.paper_id, file);
-    }
-
     if (submit) {
       await updatePaperStatus(paper.paper_id, "pending_coordinator_approval");
       showSuccess("Paper submitted for coordinator approval.");
@@ -140,6 +138,7 @@ async function handleSave({ submit }) {
       showSuccess("Draft saved.");
     }
 
+    window.dispatchEvent(new CustomEvent("papers-updated"));
     resetForm();
   } catch (err) {
     showError(err.message || "Could not save the paper.");

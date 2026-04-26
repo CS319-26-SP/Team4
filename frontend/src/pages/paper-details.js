@@ -76,13 +76,22 @@ function renderPaper(paper) {
   // Overleaf Link
   const overleafCard = document.getElementById("pd-overleaf-card");
   const overleafLink = document.getElementById("pd-overleaf-link");
+  const aiReviewBtn = document.getElementById("pd-ai-review-btn");
+
   if (paper.overleaf_link) {
     overleafCard.style.display = "block";
     overleafLink.href = paper.overleaf_link;
+
+    // Reset status from any previous view
+    const statusEl = document.getElementById("pd-ai-review-status");
+    if (statusEl) statusEl.style.display = "none";
+
+    const freshBtn = aiReviewBtn.cloneNode(true);
+    aiReviewBtn.parentNode.replaceChild(freshBtn, aiReviewBtn);
+    freshBtn.addEventListener("click", () => runAiReview(paper.overleaf_link, freshBtn));
   } else {
     overleafCard.style.display = "none";
   }
-
 }
 
 function goBack() {
@@ -121,4 +130,67 @@ function goBack() {
 function setText(id, text) {
   const el = document.getElementById(id);
   if (el) el.textContent = text;
+}
+
+const AGENT_BASE = import.meta.env.VITE_AGENT_BASE ?? "http://localhost:8001";
+
+const STATUS_COLORS = {
+  blue:  { bg: "var(--color-info-bg, #eff6ff)",    text: "var(--color-info, #2563eb)" },
+  green: { bg: "var(--color-success-bg, #f0fdf4)", text: "var(--color-success, #16a34a)" },
+  red:   { bg: "var(--color-error-bg, #fef2f2)",   text: "var(--color-error, #dc2626)" },
+};
+
+function setReviewStatus(text, color) {
+  const el = document.getElementById("pd-ai-review-status");
+  if (!el) return;
+  const styles = STATUS_COLORS[color] || { bg: "var(--bg-secondary, #f8fafc)", text: "var(--text-primary)" };
+  el.textContent = text;
+  el.style.display = "block";
+  el.style.background = styles.bg;
+  el.style.color = styles.text;
+}
+
+let _reviewPoll = null;
+
+async function runAiReview(overleafUrl, btn) {
+  if (_reviewPoll) { clearInterval(_reviewPoll); _reviewPoll = null; }
+  btn.disabled = true;
+  setReviewStatus("AI Review: In Progress…", "blue");
+
+  let jobId;
+  try {
+    const res = await fetch(`${AGENT_BASE}/api/v1/submissions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ overleaf_url: overleafUrl, add_comments: true, advanced_comments: true }),
+    });
+    if (!res.ok) throw new Error(`Agent error ${res.status}`);
+    jobId = (await res.json()).job_id;
+  } catch (err) {
+    setReviewStatus(`AI Review: Failed — ${err.message || "Could not reach agent"}`, "red");
+    btn.disabled = false;
+    return;
+  }
+
+  _reviewPoll = setInterval(async () => {
+    try {
+      const res = await fetch(`${AGENT_BASE}/api/v1/jobs/${jobId}`);
+      if (!res.ok) throw new Error(`Poll error ${res.status}`);
+      const job = await res.json();
+
+      if (job.status === "completed") {
+        clearInterval(_reviewPoll); _reviewPoll = null;
+        btn.disabled = false;
+        setReviewStatus("AI Review: Done — comments posted to Overleaf", "green");
+      } else if (job.status === "failed") {
+        clearInterval(_reviewPoll); _reviewPoll = null;
+        btn.disabled = false;
+        setReviewStatus(`AI Review: Failed — ${job.error || "Unknown error"}`, "red");
+      }
+    } catch (err) {
+      clearInterval(_reviewPoll); _reviewPoll = null;
+      btn.disabled = false;
+      setReviewStatus(`AI Review: Failed — ${err.message}`, "red");
+    }
+  }, 3000);
 }

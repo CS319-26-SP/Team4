@@ -43,7 +43,11 @@ echo "Running Alembic migrations..."
 "${COMPOSE[@]}" run --rm fastapi-app uv run alembic upgrade head
 
 echo "Building and starting backend and frontend..."
-"${COMPOSE[@]}" up -d --build 
+# Only rebuild the services that change during active development.
+# overleaf-agent is excluded here — its image is heavy (Playwright + Chromium)
+# and rarely changes. Run `docker compose build overleaf-agent` manually when needed.
+"${COMPOSE[@]}" up -d --build fastapi-app frontend
+"${COMPOSE[@]}" up -d overleaf-agent
 
 echo
 echo "Services are up:"

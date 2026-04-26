@@ -15,7 +15,7 @@ from models.schemas import (
 )
 from services.ai_reviewer import generate_review_for_files
 from services.dedup import cache_finding, is_duplicate_finding
-from services.editor import post_comment
+from services.editor import add_inline_comments
 from services.job_manager import job_manager
 from services.scraper import scrape_overleaf
 
@@ -86,21 +86,18 @@ async def process_submission(submission_id: str, url: str, add_comments: bool = 
 
         if add_comments and page is not None:
             project_id = _project_id_from_url(url)
-            for finding in review.findings:
-                if not isinstance(finding, ReviewFinding):
-                    continue
-
-                if is_duplicate_finding(project_id, finding):
-                    continue
-
-                posted = await post_comment(page, finding, file_map=all_file_map)
-                if posted:
-                    cache_finding(project_id, submission_id, finding)
-                    job_manager.update_progress(submission_id, {"comments_posted": job_manager.get_job(submission_id)["progress"]["comments_posted"] + 1})
-                else:
-                    job_manager.update_progress(submission_id, {"comments_failed": job_manager.get_job(submission_id)["progress"]["comments_failed"] + 1})
-
-                await asyncio.sleep(0.25)
+            non_dupe = [
+                f for f in review.findings
+                if isinstance(f, ReviewFinding) and not is_duplicate_finding(project_id, f)
+            ]
+            filtered_review = review.model_copy(update={"findings": non_dupe})
+            counts = await add_inline_comments(page, all_file_map, filtered_review)
+            for f in non_dupe:
+                cache_finding(project_id, submission_id, f)
+            job_manager.update_progress(submission_id, {
+                "comments_posted": counts["comments_posted"],
+                "comments_failed": counts["comments_failed"],
+            })
 
         job_manager.update_job(submission_id, {
             "status": "completed",

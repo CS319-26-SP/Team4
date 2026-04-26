@@ -751,12 +751,12 @@
                   <input type="text" id="sp-keywords" placeholder="vision, transformers, NeRF" />
                 </label>
                 <label class="form-field">
-                  <span class="form-label">Overleaf link</span>
-                  <input type="url" id="sp-overleaf" placeholder="https://www.overleaf.com/..." />
+                  <span class="form-label">Overleaf link <span style="color:var(--color-error,#e53)">*</span></span>
+                  <input type="url" id="sp-overleaf" placeholder="https://www.overleaf.com/..." required />
                 </label>
               </div>
 
-              <!-- Row 4: Co-authors and File upload + AI check -->
+              <!-- Row 4: Co-authors and AI check -->
               <div class="form-row" style="grid-template-columns: 1fr 1fr; align-items: start;">
                 <!-- Left column: Co-authors -->
                 <div class="form-field">
@@ -766,12 +766,8 @@
                   </div>
                   <div id="sp-coauthors" class="coauthor-list" style="margin-bottom:0;"></div>
                 </div>
-                <!-- Right column: File & AI -->
+                <!-- Right column: AI -->
                 <div class="form-field" style="gap:14px;">
-                  <label class="form-field" style="margin:0;">
-                    <span class="form-label">Upload PDF</span>
-                    <input type="file" id="sp-file" accept="application/pdf,.pdf,.doc,.docx" />
-                  </label>
                   <label class="form-field check" style="margin:0; background: var(--bg-input); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-input);">
                     <input type="checkbox" id="sp-use-ai" />
                     <span style="font-size: .8rem; font-weight: 600; color: var(--text-primary);">Enable AI-assisted review suggestions</span>
@@ -830,10 +826,14 @@
                   <h3 class="ld-card-title">Overleaf Source</h3>
                   <p class="ld-card-desc">The author has provided an Overleaf link for this paper.</p>
                 </div>
-                <a id="pd-overleaf-link" href="#" target="_blank" class="btn btn-secondary">Open Overleaf</a>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <a id="pd-overleaf-link" href="#" target="_blank" class="btn btn-secondary">Open Overleaf</a>
+                  <button id="pd-ai-review-btn" type="button" class="btn btn-primary">AI Review</button>
+                </div>
               </div>
             </div>
 
+            <div id="pd-ai-review-status" style="display:none; margin-bottom:16px; padding:10px 16px; border-radius:8px; font-size:.875rem; font-weight:500;"></div>
 
           </section>
 

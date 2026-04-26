@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    # Determines which AI model provider to use. 
+    # Determines which AI model provider to use.
     # Options: "gemini" for Google Gemini or "ollama" for a local Ollama instance.
     ai_provider: str = "gemini"
 
