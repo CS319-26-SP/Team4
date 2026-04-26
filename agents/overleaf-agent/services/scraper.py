@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import httpx
 from playwright.async_api import async_playwright, Page, BrowserContext
 from core.config import settings
 
@@ -10,6 +11,78 @@ _DATA_DIR = os.environ.get(
     os.path.join(os.path.dirname(__file__), "..", "data"),
 )
 os.makedirs(_DATA_DIR, exist_ok=True)
+
+
+async def _http_login_to_overleaf() -> list[dict]:
+    """Login via httpx (no browser) to avoid CAPTCHA. Returns cookies for Playwright."""
+    headers = {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.5",
+    }
+    async with httpx.AsyncClient(follow_redirects=True, headers=headers, timeout=30) as client:
+        resp = await client.get("https://www.overleaf.com/login")
+        resp.raise_for_status()
+
+        # Try multiple CSRF extraction patterns (Overleaf changes their HTML sometimes)
+        csrf_token = None
+        for pattern in [
+            r'<input[^>]+name="_csrf"[^>]+value="([^"]+)"',
+            r'<input[^>]+value="([^"]+)"[^>]+name="_csrf"',
+            r'"ol-csrfToken"[^>]+content="([^"]+)"',
+            r'content="([^"]+)"[^>]*name="ol-csrfToken"',
+            r'"csrfToken"\s*:\s*"([^"]+)"',
+        ]:
+            m = re.search(pattern, resp.text)
+            if m:
+                csrf_token = m.group(1)
+                break
+
+        if not csrf_token:
+            # Last resort: check cookies for _csrf
+            csrf_token = client.cookies.get("_csrf", "")
+
+        if not csrf_token:
+            raise ValueError("Could not extract CSRF token from Overleaf login page")
+        print(f"DEBUG: Got CSRF token: {csrf_token[:10]}...")
+
+        login_resp = await client.post(
+            "https://www.overleaf.com/login",
+            data={
+                "_csrf": csrf_token,
+                "email": settings.overleaf_email,
+                "password": settings.overleaf_password,
+            },
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Referer": "https://www.overleaf.com/login",
+                "Origin": "https://www.overleaf.com",
+            },
+        )
+        print(f"DEBUG: HTTP login status={login_resp.status_code} url={login_resp.url}")
+        if login_resp.status_code >= 400:
+            # Extract error from response body
+            err_match = re.search(r'"message"\s*:\s*"([^"]+)"', login_resp.text)
+            err_msg = err_match.group(1) if err_match else login_resp.text[:200]
+            raise ValueError(f"HTTP login returned {login_resp.status_code}: {err_msg}")
+
+        if "login" in str(login_resp.url).lower():
+            raise ValueError("HTTP login failed — redirected back to login page. Check credentials or CAPTCHA.")
+
+        # Convert httpx cookies to Playwright format
+        playwright_cookies = []
+        for cookie in client.cookies.jar:
+            playwright_cookies.append({
+                "name": cookie.name,
+                "value": cookie.value,
+                "domain": cookie.domain or ".overleaf.com",
+                "path": cookie.path or "/",
+                "httpOnly": False,
+                "secure": True,
+                "sameSite": "Lax",
+            })
+        print(f"DEBUG: Captured {len(playwright_cookies)} cookies from HTTP login")
+        return playwright_cookies
 
 
 async def _login_to_overleaf(page: Page) -> None:
@@ -42,57 +115,47 @@ async def _login_to_overleaf(page: Page) -> None:
     await page.wait_for_load_state("domcontentloaded", timeout=30000)
     print(f"DEBUG: After login navigation, URL is: {page.url}")
 
-    # Check if login was successful by looking for common logged-in elements
-    # or checking if we're not still on the login page
-    await page.wait_for_timeout(5000)  # Give more time for any redirects
+    # Give more time for redirects; non-headless (Xvfb) needs a bit longer
+    await page.wait_for_timeout(8000)
     print(f"DEBUG: Final login URL after wait: {page.url}")
 
-    # Check for login success indicators
     if "login" in page.url.lower():
-        # Still on login page - check for CAPTCHA or error messages
-        print("DEBUG: Still on login page, checking for CAPTCHA or errors...")
+        print("DEBUG: Still on login page, checking for errors...")
 
-        # Check for CAPTCHA first
-        captcha_selectors = [
-            '[class*="captcha"]', '[id*="captcha"]',
-            'iframe[src*="captcha"]', 'iframe[src*="recaptcha"]',
-            '.g-recaptcha', '[data-sitekey]'
-        ]
+        # Only check for CAPTCHA when running headless — with Xvfb non-headless it won't appear
+        is_headless = not bool(os.environ.get("DISPLAY"))
+        if is_headless:
+            captcha_selectors = [
+                '[class*="captcha"]', '[id*="captcha"]',
+                'iframe[src*="captcha"]', 'iframe[src*="recaptcha"]',
+                '.g-recaptcha', '[data-sitekey]'
+            ]
+            for selector in captcha_selectors:
+                captcha_element = await page.query_selector(selector)
+                if captcha_element:
+                    print("🤖 CAPTCHA detected!")
+                    raise ValueError("CAPTCHA detected. Run with Xvfb (DISPLAY=:99) to bypass.")
 
-        for selector in captcha_selectors:
-            captcha_element = await page.query_selector(selector)
-            if captcha_element:
-                print("🤖 CAPTCHA detected!")
-                raise ValueError("CAPTCHA challenge detected. Manual intervention required. Please login manually and save session.")
-
-        # Take a screenshot for debugging
         await page.screenshot(path=os.path.join(_DATA_DIR, "debug_login_failed.png"))
         print("DEBUG: Screenshot saved as debug_login_failed.png")
 
-        # Check for various error message selectors
-        error_selectors = [
-            '.alert-danger', '.error-message', '.invalid-feedback',
-            '.text-danger', '.error', '[class*="error"]'
-        ]
-
-        for selector in error_selectors:
+        for selector in ['.alert-danger', '.error-message', '.invalid-feedback', '.text-danger', '[class*="error"]']:
             error_elements = await page.locator(selector).count()
             if error_elements > 0:
                 try:
                     error_text = await page.locator(selector).first.inner_text()
                     if error_text.strip():
-                        print(f"DEBUG: Found error with selector {selector}: {error_text}")
-                        raise ValueError(f"Login failed with error: {error_text}")
+                        raise ValueError(f"Login failed: {error_text}")
+                except ValueError:
+                    raise
                 except Exception:
                     continue
 
-        # Check if there are any visible input validation messages
         page_content = await page.content()
         if "incorrect" in page_content.lower() or "invalid" in page_content.lower():
-            print("DEBUG: Page content suggests authentication failed")
-            raise ValueError("Login failed - page content suggests invalid credentials")
+            raise ValueError("Login failed — invalid credentials")
 
-        raise ValueError("Login failed - still on login page but no specific error found")
+        raise ValueError("Login failed — still on login page, no specific error found")
 
 
 def parse_file_order(root_text: str) -> list[str]:
@@ -179,25 +242,54 @@ async def extract_project_files(page: Page) -> dict[str, str]:
     file_nodes = await page.evaluate(
         """
         () => {
-            const selectors = [
-                '[role="treeitem"]',
-                '.file-tree [data-path]',
-                '.file-tree-item',
-                '[data-testid*="file-tree"] [data-path]'
-            ];
+            const exts = ['.tex', '.bib'];
+            const seen = new Set();
             const nodes = [];
-            for (const selector of selectors) {
-                for (const el of document.querySelectorAll(selector)) {
-                    const label = (el.getAttribute('data-path') || el.textContent || '').trim();
-                    if (!label) continue;
-                    const lower = label.toLowerCase();
-                    if (!lower.endsWith('.tex') && !lower.endsWith('.bib')) continue;
-                    if (label.includes('__latexindent_temp.tex')) continue;
-                    if (label.endsWith('~')) continue;
-                    if (label.toLowerCase().includes('backup')) continue;
-                    if (!nodes.includes(label)) nodes.push(label);
+
+            function addLabel(label) {
+                label = label.trim();
+                if (!label) return;
+                const lower = label.toLowerCase();
+                if (!exts.some(e => lower.endsWith(e))) return;
+                if (label.includes('__latexindent_temp')) return;
+                if (label.endsWith('~')) return;
+                if (lower.includes('backup')) return;
+                if (!seen.has(label)) { seen.add(label); nodes.push(label); }
+            }
+
+            // Strategy 1: elements with data-path attribute (classic Overleaf)
+            for (const el of document.querySelectorAll('[data-path]')) {
+                addLabel(el.getAttribute('data-path'));
+            }
+
+            // Strategy 2: treeitem role (aria-based)
+            for (const el of document.querySelectorAll('[role="treeitem"]')) {
+                const path = el.getAttribute('data-path') || el.getAttribute('aria-label') || '';
+                if (path) addLabel(path);
+                // also grab visible text if it looks like a filename
+                const text = (el.textContent || '').trim();
+                if (text && !text.includes(' ')) addLabel(text);
+            }
+
+            // Strategy 3: entity-name spans inside file tree (Overleaf 2023+)
+            for (const container of document.querySelectorAll(
+                '.file-tree, [data-testid*="file-tree"], [class*="file-tree"]'
+            )) {
+                for (const el of container.querySelectorAll(
+                    'button, span, a, li, [class*="entity"], [class*="doc-name"], [class*="file-name"]'
+                )) {
+                    const text = (el.textContent || '').trim();
+                    if (text && !text.includes('\\n')) addLabel(text);
                 }
             }
+
+            // Strategy 4: any visible text that looks like a .tex filename
+            for (const el of document.querySelectorAll(
+                'li[class*="file"], li[class*="doc"], [class*="entity-name"]'
+            )) {
+                addLabel((el.textContent || '').trim());
+            }
+
             return nodes;
         }
         """
@@ -287,8 +379,12 @@ async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None,
         tuple: (ordered_files, page, context) - Keep page and context alive for editing
     """
     playwright = await async_playwright().start()
+    # Use non-headless when a virtual/real display is available (bypasses Overleaf CAPTCHA).
+    # DISPLAY is set by Xvfb in Docker; unset in raw CI environments.
+    use_headless = not bool(os.environ.get("DISPLAY"))
+    print(f"DEBUG: launching Chromium headless={use_headless} (DISPLAY={os.environ.get('DISPLAY', 'unset')})")
     browser = await playwright.chromium.launch(
-        headless=True,
+        headless=use_headless,
         args=[
             '--disable-blink-features=AutomationControlled',
             '--disable-dev-shm-usage',
@@ -321,35 +417,37 @@ async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None,
     print(f"DEBUG: Navigating to document: {url}")
     await page.goto(url, wait_until="domcontentloaded", timeout=60000)
 
-    # Check if we got redirected to login page
+    # Wait for any client-side/server-side redirects to settle before checking URL
+    await page.wait_for_timeout(3000)
     current_url = page.url
-    print(f"DEBUG: Current URL after navigation: {current_url}")
+    print(f"DEBUG: Current URL after navigation (+3s): {current_url}")
 
     if "login" in current_url.lower() or "restricted" in current_url.lower():
-        print("DEBUG: Authentication required...")
+        if not (settings.overleaf_email and settings.overleaf_password):
+            raise ValueError("Authentication required but no credentials provided in .env")
 
-        # If we have credentials, try to login
-        if settings.overleaf_email and settings.overleaf_password:
-            await _login_to_overleaf(page)
+        print("DEBUG: Auth required — logging in via browser (Xvfb non-headless bypasses CAPTCHA)...")
+        # Remove stale session file so _login_to_overleaf starts fresh
+        if os.path.exists(session_file):
+            os.remove(session_file)
 
-            # Save session state after successful login
-            try:
-                state = await context.storage_state()
-                with open(session_file, 'w') as f:
-                    json.dump(state, f, indent=2)
-                print("DEBUG: Session state saved for future use")
-            except Exception as e:
-                print(f"DEBUG: Could not save session: {e}")
+        await _login_to_overleaf(page)
 
-            await page.goto(url, wait_until="domcontentloaded", timeout=60000)
-            print(f"DEBUG: Final URL after authentication: {page.url}")
-        else:
-            raise ValueError("Authentication required but no credentials provided")
+        # Save session for subsequent requests
+        try:
+            state = await context.storage_state()
+            with open(session_file, 'w') as f:
+                json.dump(state, f, indent=2)
+            print("DEBUG: Session saved after browser login")
+        except Exception as e:
+            print(f"DEBUG: Could not save session: {e}")
 
-        # Check if we're still on a login or restricted page
+        await page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        await page.wait_for_timeout(3000)
+        print(f"DEBUG: Final URL after browser login: {page.url}")
+
         if "login" in page.url.lower() or "restricted" in page.url.lower():
-            print("DEBUG: Still on login/restricted page - authentication may have failed")
-            raise ValueError(f"Authentication failed - still on login/restricted page: {page.url}")
+            raise ValueError(f"Authentication failed — still on login/restricted page: {page.url}")
 
     selector = ".cm-content, .CodeMirror-code, textarea"
     print(f"DEBUG: Looking for editor selectors: {selector}")

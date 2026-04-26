@@ -66,7 +66,8 @@ services:
       OVERLEAF_PASSWORD: ${OVERLEAF_PASSWORD:-}
       AGENT_DATA_DIR: /app/data
     volumes:
-      - overleaf_agent_data:/app/data
+      # Bind mount so setup_session.py on the host shares the session file with Docker
+      - ./agents/overleaf-agent/data:/app/data
     ports:
       - "8001:8001"
     depends_on:
@@ -74,4 +75,3 @@ services:
 
 volumes:
   postgres_data:
-  overleaf_agent_data:

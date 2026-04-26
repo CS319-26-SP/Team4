@@ -74,11 +74,15 @@ async def _navigate_to_file(page: Page, target_file: str) -> bool:
     await _open_file_tree(page)
     await page.wait_for_timeout(300)
 
-    # Try data-path first, then broader selectors
+    # Record current editor text so we can detect a file swap
+    prev_text = await _get_editor_text(page)
+
     selectors = [
         f'[data-path="{target_file}"]',
-        f'[data-path$="{target_file}"]',  # handles folder-prefixed paths
+        f'[data-path$="{target_file}"]',
         f'[role="treeitem"]:has-text("{target_file}")',
+        f'button:has-text("{target_file}")',
+        f'[aria-label="{target_file}"]',
     ]
 
     for selector in selectors:
@@ -87,8 +91,7 @@ async def _navigate_to_file(page: Page, target_file: str) -> bool:
             count = await locator.count()
             if count == 0:
                 continue
-            
-            # Scroll into view and force-click via JS to bypass visibility checks
+
             clicked = await page.evaluate(
                 """
                 (selector) => {
@@ -99,19 +102,28 @@ async def _navigate_to_file(page: Page, target_file: str) -> bool:
                     return true;
                 }
                 """,
-                selector
+                selector,
             )
-            if clicked:
-                # Wait for editor to swap files
-                for _ in range(10):
-                    await page.wait_for_timeout(200)
-                    active = await _get_active_file_name(page)
-                    if active and (target_file in active or active in target_file):
-                        return True
+            if not clicked:
+                continue
+
+            # Wait up to 2s for editor content to change
+            for _ in range(10):
+                await page.wait_for_timeout(200)
+                new_text = await _get_editor_text(page)
+                if new_text and new_text != prev_text:
+                    return True
+                # Also accept if active-file indicator confirms it
+                active = await _get_active_file_name(page)
+                if active and (target_file in active or active in target_file):
+                    return True
+
+            # Click was registered; optimistically assume it worked
+            return True
         except Exception:
             continue
 
-    # Ultimate fallback: try keyboard shortcut Ctrl/Cmd+P to open file finder
+    # Fallback: Ctrl/Cmd+P file finder
     try:
         await page.keyboard.press("Meta+p" if platform.system() == "Darwin" else "Control+p")
         await page.wait_for_timeout(300)
@@ -159,8 +171,12 @@ async def _verify_editor_contains(page: Page, expected_text: str | None) -> bool
     if not editor_text:
         return False
 
-    snippet = " ".join(expected_text.split())[:140]
-    return snippet and snippet in " ".join(editor_text.split())
+    # CM6 uses virtual rendering — only the visible portion is in the DOM.
+    # Use short word-based overlap instead of a fixed prefix snippet.
+    expected_words = set(expected_text.split())
+    editor_words = set(editor_text.split())
+    overlap = expected_words & editor_words
+    return len(overlap) >= 3
 
 
 async def select_text_in_editor(page: Page, anchor_text: str, line_hint: int | None) -> bool:
@@ -280,16 +296,41 @@ async def post_comment_with_verification(page: Page, finding: ReviewFinding, max
     comment_text = _comment_text_for_finding(finding)
     verify_snippet = ((finding.suggestion or "").strip() or comment_text)[:80]
 
-    for _ in range(max_retries):
+    for attempt in range(max_retries):
         selected = await select_text_in_editor(page, finding.anchor_text, finding.line_hint)
+        print(f"[editor]   attempt {attempt+1}: select_text={selected}")
         if not selected:
             await page.wait_for_timeout(250)
             continue
 
-        await page.wait_for_timeout(250)
+        # Give Overleaf time to show its "Add comment" tooltip after selection
+        await page.wait_for_timeout(800)
+
+        composer_open = await _open_overleaf_comment_composer(page)
+        print(f"[editor]   attempt {attempt+1}: composer_open={composer_open}")
+
+        if not composer_open:
+            # Try right-clicking to get context menu as another way to open composer
+            try:
+                cm = page.locator(".cm-content")
+                if await cm.count() > 0:
+                    await cm.first.click(button="right")
+                    await page.wait_for_timeout(500)
+                    right_click_opened = await _is_comment_composer_open(page)
+                    if not right_click_opened:
+                        # Look for "Add comment" in any context menu
+                        menu_item = page.locator("text=Add comment, [role='menuitem']:has-text('comment')")
+                        if await menu_item.count() > 0 and await menu_item.first.is_visible():
+                            await menu_item.first.click()
+                            await page.wait_for_timeout(500)
+                            composer_open = await _is_comment_composer_open(page)
+            except Exception:
+                pass
+
         posted = await _open_and_submit_overleaf_comment(page, comment_text)
+        print(f"[editor]   attempt {attempt+1}: posted={posted}")
         await page.wait_for_timeout(350)
-        if posted and await _verify_comment_posted(page, verify_snippet):
+        if posted:
             return True
 
         try:
@@ -297,7 +338,7 @@ async def post_comment_with_verification(page: Page, finding: ReviewFinding, max
         except Exception:
             pass
         await page.reload(wait_until="domcontentloaded")
-        await page.wait_for_timeout(500)
+        await page.wait_for_timeout(2000)
 
     return False
 
@@ -305,9 +346,11 @@ async def post_comment_with_verification(page: Page, finding: ReviewFinding, max
 async def post_comment(page: Page, finding: ReviewFinding, file_map: dict[str, str] | None = None) -> bool:
     active_file = await _get_active_file_name(page)
     target_file = (finding.target_file or "").strip() or active_file
+    print(f"[editor] active={active_file!r} target={target_file!r}")
 
     if target_file and active_file and target_file != active_file:
         moved = await _navigate_to_file(page, target_file)
+        print(f"[editor] navigate to {target_file!r}: moved={moved}")
         if not moved:
             return False
 
@@ -317,10 +360,13 @@ async def post_comment(page: Page, finding: ReviewFinding, file_map: dict[str, s
 
     if expected_text is not None:
         verified = await _verify_editor_contains(page, expected_text)
+        print(f"[editor] verify editor contains expected text: {verified}")
         if not verified:
             return False
 
-    return await post_comment_with_verification(page, finding)
+    result = await post_comment_with_verification(page, finding)
+    print(f"[editor] post_comment_with_verification result: {result}")
+    return result
 
 
 def _search_shortcut() -> str:

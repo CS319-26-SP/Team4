@@ -57,24 +57,27 @@ npm run format:check    # used in CI
 The agent is isolated — it uses `requirements.txt`, not uv. Run it standalone or via Docker.
 
 ```bash
-# Docker (recommended — Playwright Chromium is pre-installed)
+# Start the agent service
 docker compose up overleaf-agent --build
 
-# Local (from agents/overleaf-agent/)
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-playwright install chromium
-uvicorn main:app --reload --port 8001
+# Step 1 (one-time): Seed the Overleaf session
+# Opens a real Chrome window via XQuartz — log in and solve the CAPTCHA once.
+# Requires XQuartz: brew install --cask xquartz
+cd agents/overleaf-agent && bash setup-session.sh
 
-# Test the agent
+# Step 2: Run the smoke test (uses saved session, no CAPTCHA)
+docker compose run --rm overleaf-agent python run_review.py
+
+# Test the API directly
 curl -X POST http://localhost:8001/api/v1/submissions \
   -H "Content-Type: application/json" \
   -d '{"overleaf_url": "https://www.overleaf.com/project/...", "add_comments": false}'
-
 curl http://localhost:8001/api/v1/jobs/{job_id}
 ```
 
-Agent env vars (add to root `.env`): `GEMINI_API_KEY`, `OVERLEAF_EMAIL`, `OVERLEAF_PASSWORD`, `AI_PROVIDER`.
+Agent env vars (add to root `.env`): `GEMINI_API_KEY`, `GEMINI_MODEL`, `OVERLEAF_EMAIL`, `OVERLEAF_PASSWORD`, `OVERLEAF_URL`, `AI_PROVIDER`.
+
+Session file persisted at `agents/overleaf-agent/data/overleaf_session.json` (bind-mounted into Docker at `/app/data`). Delete it to force re-login.
 
 ### Service URLs (when running locally)
 

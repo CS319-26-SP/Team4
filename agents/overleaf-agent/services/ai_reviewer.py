@@ -12,7 +12,7 @@ from services.latex_processor import (
     strip_generated_review_comments,
     SECTION_PROMPTS,
 )
-from models.schemas import ReviewResult
+from models.schemas import DocumentMetadata, ReviewResult
 from services.anchor_utils import is_anchor_unique, refine_anchor_text
 from services.crossref_checker import validate_crossrefs
 from services.json_utils import extract_json_object

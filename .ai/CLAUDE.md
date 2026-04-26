@@ -2,6 +2,16 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Coding Guidelines
+
+**Think Before Coding** — State assumptions explicitly. If uncertain, ask. If multiple interpretations exist, present them. If a simpler approach exists, say so.
+
+**Simplicity First** — Minimum code that solves the problem. No speculative features, abstractions for single use, or impossible-scenario error handling. If you write 200 lines and it could be 50, rewrite it.
+
+**Surgical Changes** — Touch only what you must. Don't "improve" adjacent code, comments, or formatting. Match existing style. When your changes create orphan imports/variables, remove them; don't touch pre-existing dead code unless asked.
+
+**Goal-Driven Execution** — Transform tasks into verifiable goals. For multi-step tasks, state a brief plan with verify steps before implementing.
+
 ## Project Overview
 
 Lab Paper Management System - A monorepo containing a FastAPI backend and JavaScript frontend for managing lab papers, orchestrated with Docker Compose and PostgreSQL 16.
@@ -86,6 +96,7 @@ npm run format:check
 - `tests/`: Unit and integration tests using pytest
 
 **Key patterns:**
+
 - All database operations must use `async/await` end-to-end
 - Use `get_db_session()` dependency for database access
 - Settings loaded from `.env` via `pydantic_settings.BaseSettings`
@@ -113,6 +124,7 @@ Minimal JavaScript frontend with Vite:
 - Bootstrap: `cp .env.example .env`
 
 Default database credentials:
+
 - User: `postgres`
 - Password: `postgres`
 - Database: `lab_papers`
@@ -129,6 +141,7 @@ Default database credentials:
 4. **New endpoints must include tests in `backend/tests/`**
 
 Example test structure:
+
 ```python
 from fastapi.testclient import TestClient
 from app.main import app
@@ -148,11 +161,13 @@ def test_example() -> None:
 **Allowed types:** `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`
 
 **Requirements:**
+
 - Use imperative mood ("add" not "added")
 - Max 50 characters for subject line
 - Example: `feat(auth): add login endpoint`
 
 **Activate template:**
+
 ```bash
 git config commit.template .gitmessage
 ```
@@ -186,6 +201,7 @@ git config commit.template .gitmessage
 - Run with: `uv run pytest -v` (from root or `backend/`)
 
 **Test patterns:**
+
 - Unit tests should mock database connections for speed
 - Integration tests that require real database should be marked as skippable
 - Use `unittest.mock.patch` and `AsyncMock` for async database operations
@@ -194,6 +210,7 @@ git config commit.template .gitmessage
 ## Service Endpoints
 
 When running:
+
 - Frontend: http://localhost:5173
 - Backend API: http://localhost:8000
 - API docs (Swagger): http://localhost:8000/docs
