@@ -1,0 +1,524 @@
+// ---------------------------------------------------------------------------
+// assignment-management.js — Lab Coordinator: assign reviewers to papers
+// ---------------------------------------------------------------------------
+import {
+  getLabPapers,
+  getLabMembers,
+  createAssignment,
+  acceptExtension,
+  rejectExtension,
+  forceAssignReviewer,
+} from "../services/lab-api.js";
+import { showPaperDetails } from "./paper-details.js";
+
+let pendingPreSelectId = null;
+
+export function preSelectPaper(paperId) {
+  pendingPreSelectId = String(paperId);
+}
+
+// ── Status display map ─────────────────────────────────────────────────────
+const STATUS_LABEL = {
+  awaiting_assignment: "Waiting for Reviewer Assignment",
+  pending_acceptance:  "Waiting for Response",
+  in_review:           "In Review",
+  review_done:         "Review Done",
+  extension_requested: "Extension Requested",
+  declined:            "Waiting for Reviewer Assignment",
+  accepted:            "Accepted",
+  rejected:            "Rejected",
+};
+
+const STATUS_CLASS = {
+  awaiting_assignment: "waiting",
+  pending_acceptance:  "pending",
+  in_review:           "in_progress",
+  review_done:         "review_done",
+  extension_requested: "extension_requested",
+  declined:            "declined",
+  accepted:            "accepted",
+  rejected:            "declined",
+};
+
+// Sort options
+const SORT_OPTIONS = [
+  { value: "ext_first",     label: "Extension Requests First" },
+  { value: "title_asc",     label: "Paper Name (A–Z)" },
+  { value: "title_desc",    label: "Paper Name (Z–A)" },
+  { value: "deadline_asc",  label: "Deadline (Earliest First)" },
+  { value: "deadline_desc", label: "Deadline (Latest First)" },
+  { value: "status",        label: "Status" },
+  { value: "author",        label: "Author" },
+];
+
+let currentSort = "ext_first";
+
+// 3-day warning threshold in ms
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+
+// Grid column definition shared between header and rows
+const COL_STYLE = "grid-template-columns:minmax(0,2fr) minmax(0,1.3fr) minmax(0,1.5fr) 90px 180px 220px";
+
+export async function showAssignmentManagement() {
+  const section = document.getElementById("ld-section-assign-reviewer");
+  if (!section) return;
+
+  section.innerHTML = `
+    <h2 class="am-section-title">Assign Reviewer</h2>
+
+    <div class="lm-subsection-header">
+      <h3 class="ld-subsection-title">Waiting for Reviewer Assignment</h3>
+    </div>
+    <div id="am-unassigned-list" class="am-card-list">
+      <div class="am-loading">Loading papers...</div>
+    </div>
+
+    <div class="lm-subsection-header" style="margin-top:28px;display:flex;justify-content:space-between;align-items:center;">
+      <h3 class="ld-subsection-title" style="margin:0;">Assigned</h3>
+      <select id="am-sort-select" class="ld-input" style="width:auto;padding:4px 10px;font-size:.82rem;cursor:pointer;">
+        ${SORT_OPTIONS.map((o) => `<option value="${o.value}">${o.label}</option>`).join("")}
+      </select>
+    </div>
+    <div id="am-assigned-list" class="am-assigned-table">
+      <div class="am-loading">Loading...</div>
+    </div>
+  `;
+
+  // Assign reviewer modal (body-mounted)
+  let modal = document.getElementById("am-modal");
+  if (modal) modal.remove();
+  modal = document.createElement("div");
+  modal.className = "lm-modal hidden";
+  modal.id = "am-modal";
+  modal.innerHTML = `
+    <div class="lm-modal-backdrop"></div>
+    <div class="lm-modal-card">
+      <button type="button" class="lm-modal-close" id="am-modal-close">&times;</button>
+      <h3>Assign Reviewer</h3>
+      <p class="lm-modal-desc">Select one or more lab members to review this paper.</p>
+      <div class="am-modal-paper" id="am-modal-paper-name"></div>
+      <div class="form-group">
+        <label class="am-label">Reviewers</label>
+        <div class="am-reviewer-list" id="am-reviewer-list"></div>
+      </div>
+      <div class="form-group">
+        <label class="am-label">Deadline (optional)</label>
+        <input type="date" id="am-deadline" class="ld-input" />
+      </div>
+      <div class="am-modal-error hidden" id="am-modal-error"></div>
+      <button type="button" class="btn btn-primary lm-modal-submit" id="am-submit-btn">Assign</button>
+    </div>
+  `;
+  document.body.appendChild(modal);
+
+  document.getElementById("am-sort-select")?.addEventListener("change", (e) => {
+    currentSort = e.target.value;
+    if (cachedAssigned.length) renderAssigned(cachedAssigned);
+  });
+
+  await loadAll();
+
+  if (pendingPreSelectId) {
+    const btn = document.querySelector(`.am-assign-btn[data-paper-id="${pendingPreSelectId}"]`);
+    if (btn) btn.click();
+    pendingPreSelectId = null;
+  }
+}
+
+let cachedMembers = [];
+let cachedPaperUploaderIds = {};  // paper_id → uploader_id (author_ids[0] only)
+let cachedAssigned = [];
+
+async function loadAll() {
+  try {
+    const [papers, membersRes] = await Promise.all([
+      getLabPapers().catch(() => []),
+      getLabMembers().catch(() => ({ members: [] })),
+    ]);
+    cachedMembers = (membersRes.members || []).filter((m) => !m.is_director);
+
+    // Only exclude the paper uploader (author_ids[0]), not all co-authors
+    cachedPaperUploaderIds = Object.fromEntries(
+      papers.map((p) => [String(p.paper_id), p.uploader_id ? String(p.uploader_id) : null])
+    );
+
+    const unassigned = papers.filter(
+      (p) => p.display_status === "awaiting_assignment" || p.display_status === "declined"
+    );
+    cachedAssigned = papers.filter(
+      (p) => p.display_status !== "awaiting_assignment" && p.display_status !== "declined"
+    );
+
+    renderUnassigned(unassigned);
+    renderAssigned(cachedAssigned);
+    wireAssignModal();
+  } catch {
+    document.getElementById("am-unassigned-list").innerHTML =
+      '<div class="am-empty-card">Failed to load data.</div>';
+    document.getElementById("am-assigned-list").innerHTML = "";
+  }
+}
+
+// ── Unassigned / declined papers ───────────────────────────────────────────
+function renderUnassigned(papers) {
+  const list = document.getElementById("am-unassigned-list");
+  if (!list) return;
+
+  if (!papers.length) {
+    list.innerHTML = '<div class="am-empty-card">All papers have been assigned a reviewer.</div>';
+    return;
+  }
+
+  list.innerHTML = papers.map((p) => {
+    const isDeclined = p.display_status === "declined";
+    const submittedStr = p.created_at ? new Date(p.created_at).toLocaleDateString() : "—";
+    const metaText = isDeclined && p.decline_info
+      ? `Declined by ${esc(p.decline_info)}`
+      : `Submitted ${submittedStr}`;
+    return `
+    <div class="am-row">
+      <div class="am-row-inner" style="${COL_STYLE}">
+        <span class="am-row-cell title" title="${escAttr(p.title)}">${esc(p.title)}</span>
+        <span class="am-row-cell muted" title="${escAttr(p.author_name || '')}">${p.author_name ? esc(p.author_name) : "—"}</span>
+        <span class="am-row-cell muted">—</span>
+        <span class="am-row-cell muted">—</span>
+        <span class="am-row-cell"><span class="am-status ${isDeclined ? "declined" : "waiting"}">${isDeclined ? "Declined" : "Waiting"}</span></span>
+        <div class="am-row-btns">
+          ${isDeclined ? `<button class="btn btn-chip btn-chip-orange am-force-btn" type="button" data-assignment-id="${p.assignment_id}" data-reviewer-name="${escAttr(p.decline_info || 'this reviewer')}">Force Assign</button>` : ""}
+          <button class="btn btn-chip btn-chip-purple am-assign-btn" type="button" data-paper-id="${p.paper_id}" data-paper-title="${escAttr(p.title)}">Assign Reviewer</button>
+          ${p.overleaf_link ? `<a href="${escAttr(p.overleaf_link)}" target="_blank" rel="noopener" class="btn btn-chip btn-chip-teal">Overleaf ↗</a>` : ""}
+        </div>
+      </div>
+    </div>`;
+  }).join("");
+
+  list.querySelectorAll(".am-force-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const name = btn.dataset.reviewerName;
+      if (!confirm(`Force-assign this paper back to ${name}? They will receive it as a mandatory review task.`)) return;
+      btn.disabled = true;
+      try {
+        await forceAssignReviewer(btn.dataset.assignmentId);
+        await loadAll();
+      } catch (err) {
+        alert(err.message || "Failed to force assign.");
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+// ── Assigned papers ────────────────────────────────────────────────────────
+function _computeRequestedDate(deadline, extensionDays) {
+  if (!deadline || !extensionDays) return null;
+  const d = new Date(deadline);
+  d.setDate(d.getDate() + extensionDays);
+  return d;
+}
+
+function _deadlineBadge(deadline) {
+  if (!deadline) return "—";
+  const dl = new Date(deadline);
+  const remaining = dl - Date.now();
+  const dateStr = dl.toLocaleDateString();
+  if (remaining > 0 && remaining <= THREE_DAYS_MS) {
+    return `<span style="color:#dc2626;font-weight:600;" title="Due soon">⚠ ${dateStr}</span>`;
+  }
+  return dateStr;
+}
+
+function _sortPapers(papers) {
+  const copy = [...papers];
+  const dl = (p) => {
+    const dates = (p.reviewers || [])
+      .filter((r) => r.status !== "declined" && r.deadline)
+      .map((r) => new Date(r.deadline).getTime());
+    return dates.length ? Math.min(...dates) : Infinity;
+  };
+  switch (currentSort) {
+    case "title_asc":
+      return copy.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
+    case "title_desc":
+      return copy.sort((a, b) => (b.title || "").localeCompare(a.title || ""));
+    case "deadline_asc":
+      return copy.sort((a, b) => dl(a) - dl(b));
+    case "deadline_desc":
+      return copy.sort((a, b) => dl(b) - dl(a));
+    case "status": {
+      const order = ["extension_requested","pending_acceptance","in_review","review_done","accepted","rejected"];
+      return copy.sort((a, b) => {
+        const ia = order.indexOf(a.display_status);
+        const ib = order.indexOf(b.display_status);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      });
+    }
+    case "author":
+      return copy.sort((a, b) => (a.author_name || "").localeCompare(b.author_name || ""));
+    default: // ext_first
+      return copy.sort((a, b) => {
+        const ae = a.display_status === "extension_requested";
+        const be = b.display_status === "extension_requested";
+        return ae === be ? 0 : ae ? -1 : 1;
+      });
+  }
+}
+
+function renderAssigned(papers) {
+  const list = document.getElementById("am-assigned-list");
+  if (!list) return;
+
+  if (!papers.length) {
+    list.innerHTML = '<div class="am-empty-card">No assignments yet.</div>';
+    return;
+  }
+
+  // Keep sort select in sync
+  const sortEl = document.getElementById("am-sort-select");
+  if (sortEl) sortEl.value = currentSort;
+
+  const sorted = _sortPapers(papers);
+  const today = new Date().toISOString().split("T")[0];
+
+  // Header row
+  const header = `
+    <div class="am-table-header am-col-widths" style="${COL_STYLE}">
+      <span>Paper</span><span>Author</span><span>Reviewer(s)</span><span>Deadline</span><span>Status</span><span></span>
+    </div>`;
+
+  const rows = sorted.map((p) => {
+    const hasExt = p.display_status === "extension_requested";
+    const statusLabel = STATUS_LABEL[p.display_status] || p.display_status.replace(/_/g, " ");
+    const statusCls = STATUS_CLASS[p.display_status] || "pending";
+
+    // Deduplicate reviewers by reviewer_id, exclude declined
+    const seenIds = new Set();
+    const activeReviewers = (p.reviewers || []).filter((r) => {
+      if (r.status === "declined") return false;
+      const key = String(r.reviewer_id);
+      if (seenIds.has(key)) return false;
+      seenIds.add(key);
+      return true;
+    });
+
+    const reviewerNames = activeReviewers.length
+      ? activeReviewers.map((r) => esc(r.reviewer_name || "—")).join(", ")
+      : "—";
+
+    const deadlines = activeReviewers.map((r) => r.deadline).filter(Boolean);
+    const earliestDeadline = deadlines.length
+      ? deadlines.reduce((a, b) => (new Date(a) < new Date(b) ? a : b))
+      : null;
+
+    const extRows = activeReviewers
+      .filter((r) => r.status === "extension_requested")
+      .map((r) => {
+        const reqDate = _computeRequestedDate(r.deadline, r.extension_days);
+        const reqDateISO = reqDate ? reqDate.toISOString().split("T")[0] : "";
+        const reqDateStr = reqDate ? reqDate.toLocaleDateString() : "—";
+        return `
+          <div class="am-ext-reviewer-row">
+            <div style="font-size:.82rem;color:var(--text-secondary);margin-bottom:8px;">
+              <strong>${esc(r.reviewer_name || "Reviewer")}</strong> requested extension until
+              <strong>${reqDateStr}</strong>${r.extension_reason ? ` · "${esc(r.extension_reason)}"` : ""}
+            </div>
+            <div style="display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:.74rem;color:var(--text-secondary);margin-bottom:5px;">Accept with date:</div>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                  <button class="btn btn-chip btn-chip-green am-ext-accept-requested" data-id="${r.assignment_id}" data-date="${reqDateISO}">
+                    Accept requested (${reqDateStr})
+                  </button>
+                  <span style="font-size:.78rem;color:var(--text-secondary);">or</span>
+                  <input type="date" class="ld-input am-ext-custom-date" value="${reqDateISO}" min="${today}" style="padding:3px 8px;font-size:.78rem;height:30px;width:140px;" />
+                  <button class="btn btn-chip am-ext-accept-custom" data-id="${r.assignment_id}">Accept custom date</button>
+                </div>
+              </div>
+              <div style="flex:1;min-width:180px;">
+                <div style="font-size:.74rem;color:var(--text-secondary);margin-bottom:5px;">Note (optional):</div>
+                <input type="text" class="ld-input am-ext-note" placeholder="Add a note to the reviewer..." style="width:100%;padding:3px 8px;font-size:.78rem;height:30px;" />
+              </div>
+              <button class="btn btn-chip btn-chip-red am-ext-reject" data-id="${r.assignment_id}" style="align-self:flex-end;">Reject</button>
+            </div>
+          </div>`;
+      }).join("");
+
+    return `
+      <div class="am-row ${hasExt ? "am-row-ext" : ""}">
+        <div class="am-row-inner" style="${COL_STYLE}">
+          <span class="am-row-cell title" title="${escAttr(p.title)}">${esc(p.title)}</span>
+          <span class="am-row-cell muted" title="${escAttr(p.author_name || '')}">${p.author_name ? esc(p.author_name) : "—"}</span>
+          <span class="am-row-cell muted" title="${escAttr(activeReviewers.map(r => r.reviewer_name || '').join(', '))}">${reviewerNames}</span>
+          <span class="am-row-cell" style="font-size:.8rem;">${_deadlineBadge(earliestDeadline)}</span>
+          <span class="am-row-cell"><span class="am-status ${statusCls}" style="white-space:nowrap;">${statusLabel}</span></span>
+          <div class="am-row-btns">
+            ${p.overleaf_link ? `<a href="${escAttr(p.overleaf_link)}" target="_blank" rel="noopener" class="btn btn-chip btn-chip-teal">Overleaf ↗</a>` : ""}
+            <button class="btn btn-chip am-view-btn" data-paper-id="${p.paper_id}">View</button>
+            <button class="btn btn-chip btn-chip-purple am-assign-btn" data-paper-id="${p.paper_id}" data-paper-title="${escAttr(p.title)}">+ Reviewer</button>
+          </div>
+        </div>
+        ${extRows ? `<div class="am-row-ext-block">${extRows}</div>` : ""}
+      </div>`;
+  }).join("");
+
+  list.innerHTML = header + rows;
+
+  list.querySelectorAll(".am-view-btn").forEach((btn) => {
+    btn.addEventListener("click", () => showPaperDetails(btn.dataset.paperId));
+  });
+
+  list.querySelectorAll(".am-ext-accept-requested").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const new_deadline = btn.dataset.date;
+      if (!new_deadline) return;
+      const note = btn.closest(".am-ext-reviewer-row")?.querySelector(".am-ext-note")?.value?.trim() || undefined;
+      btn.disabled = true;
+      try {
+        await acceptExtension(btn.dataset.id, { new_deadline, ...(note ? { note } : {}) });
+        await loadAll();
+      } catch (err) {
+        alert(err.message || "Failed to accept extension.");
+        btn.disabled = false;
+      }
+    });
+  });
+
+  list.querySelectorAll(".am-ext-accept-custom").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const row = btn.closest(".am-ext-reviewer-row");
+      const new_deadline = row?.querySelector(".am-ext-custom-date")?.value;
+      if (!new_deadline) { row?.querySelector(".am-ext-custom-date")?.focus(); return; }
+      const note = row?.querySelector(".am-ext-note")?.value?.trim() || undefined;
+      btn.disabled = true;
+      try {
+        await acceptExtension(btn.dataset.id, { new_deadline, ...(note ? { note } : {}) });
+        await loadAll();
+      } catch (err) {
+        alert(err.message || "Failed to accept extension.");
+        btn.disabled = false;
+      }
+    });
+  });
+
+  list.querySelectorAll(".am-ext-reject").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Reject this extension request? The deadline will remain unchanged.")) return;
+      btn.disabled = true;
+      try {
+        await rejectExtension(btn.dataset.id);
+        await loadAll();
+      } catch (err) {
+        alert(err.message || "Failed to reject extension.");
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+// ── Assign reviewer modal ──────────────────────────────────────────────────
+let selectedPaperId = null;
+
+function wireAssignModal() {
+  const modal = document.getElementById("am-modal");
+  const closeBtn = document.getElementById("am-modal-close");
+  const backdrop = modal?.querySelector(".lm-modal-backdrop");
+  const submitBtn = document.getElementById("am-submit-btn");
+  const errorEl = document.getElementById("am-modal-error");
+
+  function close() { modal?.classList.add("hidden"); errorEl?.classList.add("hidden"); }
+  closeBtn?.addEventListener("click", close);
+  backdrop?.addEventListener("click", close);
+
+  document.querySelectorAll(".am-assign-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedPaperId = btn.dataset.paperId;
+      const paperName = document.getElementById("am-modal-paper-name");
+      if (paperName) paperName.textContent = btn.dataset.paperTitle;
+      populateReviewerList();
+      modal?.classList.remove("hidden");
+    });
+  });
+
+  submitBtn?.addEventListener("click", async () => {
+    errorEl?.classList.add("hidden");
+    const checks = document.querySelectorAll(".am-reviewer-check:checked");
+    const reviewerIds = Array.from(checks).map((c) => c.value);
+
+    if (!reviewerIds.length) {
+      showError(errorEl, "Please select at least one reviewer.");
+      return;
+    }
+
+    submitBtn.disabled = true;
+    const deadlineVal = document.getElementById("am-deadline")?.value;
+    const deadline = deadlineVal ? new Date(deadlineVal).toISOString() : null;
+
+    try {
+      for (const reviewerId of reviewerIds) {
+        await createAssignment({ paper_id: selectedPaperId, reviewer_id: reviewerId, deadline });
+      }
+      close();
+      await loadAll();
+    } catch (err) {
+      showError(errorEl, err.message || "Failed to create assignment.");
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+}
+
+const _WL_MAX = 25;
+
+function _workloadBar(wl = 0) {
+  const pct = Math.min(Math.round((wl / _WL_MAX) * 100), 100);
+  const color =
+    wl >= _WL_MAX ? "#ef4444" :
+    wl >= 17      ? "#f97316" :
+    wl >= 9       ? "#f59e0b" :
+                    "#22c55e";
+  return `
+    <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:100px;">
+      <div style="flex:1;height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;">
+        <div style="width:${pct}%;height:100%;background:${color};border-radius:3px;"></div>
+      </div>
+      <span style="font-size:0.7rem;color:#64748b;white-space:nowrap;">${wl}/${_WL_MAX}</span>
+    </div>`;
+}
+
+function populateReviewerList() {
+  const container = document.getElementById("am-reviewer-list");
+  if (!container) return;
+  const uploaderId = cachedPaperUploaderIds[String(selectedPaperId)];
+  // Exclude only the paper uploader (not all co-authors)
+  const eligible = cachedMembers.filter(
+    (m) => !uploaderId || String(m.user_id) !== uploaderId
+  );
+
+  if (!eligible.length) {
+    container.innerHTML = '<div style="padding:10px;font-size:.84rem;color:#64748b;">No eligible reviewers.</div>';
+    return;
+  }
+
+  container.innerHTML = eligible.map((m) => `
+    <label class="am-reviewer-option">
+      <input type="checkbox" class="am-reviewer-check" value="${m.user_id}" />
+      <span class="am-reviewer-name">${esc(m.full_name || m.email)}</span>
+      ${_workloadBar(m.current_workload ?? 0)}
+    </label>
+  `).join("");
+}
+
+function showError(el, msg) {
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+function esc(s) {
+  const d = document.createElement("div");
+  d.textContent = s ?? "";
+  return d.innerHTML;
+}
+
+function escAttr(s) {
+  return String(s ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}

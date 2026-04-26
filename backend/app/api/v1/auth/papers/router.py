@@ -54,6 +54,7 @@ class PaperOut(BaseModel):
     paper_id: UUID
     title: str
     short_description: Optional[str] = None
+    author_ids: list[UUID] = []
     status: str
     version: str
     subject_area: Optional[str] = None

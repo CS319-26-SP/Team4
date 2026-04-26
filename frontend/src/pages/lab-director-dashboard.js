@@ -10,13 +10,18 @@ import { clearToken } from "../services/auth.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
 import { showLabManagement } from "./lab-management.js";
 import { showVenueManagement } from "./venue-management.js";
+import { showAssignmentManagement, preSelectPaper } from "./assignment-management.js";
 import { mountLabSwitcher } from "../components/lab-switcher.js";
+import { showPaperDetails } from "./paper-details.js";
 import {
   getCurrentUser,
   getCurrentLab,
   getLabMembers,
   getLabPapers,
   getLabStats,
+  getLabAssignments,
+  createInvitation,
+  forceAssignReviewer,
 } from "../services/lab-api.js";
 
 const LAB_NAME_MAP = {
@@ -43,7 +48,7 @@ const EMPTY_DATA = {
   ],
   members: [],
   pendingAssignments: [],
-  activeReviews: [],
+  deadlinesAndExtensions: [],
   papers: [],
   activities: [],
   threads: [],
@@ -65,46 +70,134 @@ export async function showLabDirectorDashboard(onLogout, onSwitchLab) {
   renderKPI(currentData.kpi);
   renderOverviewPreviews(currentData);
   renderPendingAssignments(currentData.pendingAssignments);
-  renderActiveReviews(currentData.activeReviews);
+  renderDeadlinesAndExtensions(currentData.deadlinesAndExtensions);
   renderLabPapers(currentData.papers);
   wireSettingsForms(currentData.user, currentData.lab);
 
   initSidebarNav();
   initSidebarToggle();
   initThemeToggle();
-  initProfileButton();
+  initProfileDropdown(currentData.user, currentData.lab, onSwitchLab);
   wireLogout(onLogout);
   wireSwitchLab(onSwitchLab);
 }
 
-function initProfileButton() {
+function initProfileDropdown(user, lab, onSwitchLab) {
   const btn = document.getElementById("ld-profile-btn");
-  if (!btn) return;
-  const clone = btn.cloneNode(true);
-  btn.parentNode.replaceChild(clone, btn);
-  clone.addEventListener("click", () => {
-    // Clear sidebar active state (profile isn't a sidebar item)
-    document
-      .querySelectorAll("#lab-director-page .sidebar-link[data-ld-section]")
-      .forEach((l) => l.classList.remove("active"));
-    document
-      .querySelectorAll("#lab-director-page .dash-section")
-      .forEach((s) => s.classList.add("hidden"));
-    document.getElementById("ld-section-profile")?.classList.remove("hidden");
-    setText("ld-topbar-title", "Your Profile");
-    document.getElementById("ld-sidebar")?.classList.remove("open");
+  const dropdown = document.getElementById("ld-profile-dropdown");
+  if (!btn || !dropdown) return;
+
+  // Clone to drop old listeners
+  const newBtn = btn.cloneNode(true);
+  btn.parentNode.replaceChild(newBtn, btn);
+
+  newBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    dropdown.classList.toggle("hidden");
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!dropdown.contains(e.target) && e.target !== newBtn) {
+      dropdown.classList.add("hidden");
+    }
+  });
+
+  const labName = localStorage.getItem("active_lab_name") || lab?.name || "Lab";
+  const activeLabId = localStorage.getItem("active_lab_id");
+  const labsDir = user.labs || [];
+  const labItemsDir = labsDir.length
+    ? labsDir.map((l) => {
+        const isActive = l.lab_id === activeLabId;
+        const role = l.is_director ? "Coordinator" : "Member";
+        return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}">
+          <span class="pdd-lab-dot"></span>
+          <span class="pdd-lab-text">
+            <span class="pdd-lab-item-name">${escapeHtml(l.name || "Unnamed lab")}</span>
+            <span class="pdd-lab-item-role">${role}${isActive ? " · current" : ""}</span>
+          </span>
+        </button>`;
+      }).join("")
+    : `<div class="pdd-empty">No labs.</div>`;
+
+  const displayName = user.name || user.email || "Lab Director";
+  const initials = displayName.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
+
+  dropdown.innerHTML = `
+    <div class="pdd-header pdd-header-user">
+      <div class="pdd-avatar">${escapeHtml(initials)}</div>
+      <div class="pdd-user-info">
+        <div class="pdd-user-name">${escapeHtml(displayName)}</div>
+        <div class="pdd-user-meta">
+          <span class="pdd-role-badge">Coordinator</span>
+          <span class="pdd-dot">·</span>
+          <span class="pdd-lab-chip">${escapeHtml(labName)}</span>
+        </div>
+      </div>
+    </div>
+    <div class="pdd-divider"></div>
+    <div class="pdd-section-title">My Labs</div>
+    <div class="pdd-labs-list">${labItemsDir}</div>
+    <div class="pdd-divider"></div>
+    <div class="pdd-section-title">Invite Members to ${escapeHtml(labName)}</div>
+    <div class="pdd-invite-wrap">
+      <button id="ld-gen-code-btn" class="btn btn-primary pdd-btn">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;flex-shrink:0;"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        Generate Invite Code
+      </button>
+    </div>
+    <div id="ld-invite-result" class="pdd-invite-result hidden"></div>
+  `;
+
+  dropdown.querySelectorAll(".pdd-lab-btn").forEach((el) => {
+    el.addEventListener("click", () => {
+      localStorage.setItem("active_lab_id", el.dataset.labId);
+      localStorage.setItem("active_lab_name", el.dataset.labName);
+      localStorage.setItem("active_lab_is_director", el.dataset.isDir);
+      dropdown.classList.add("hidden");
+      if (onSwitchLab) onSwitchLab();
+    });
+  });
+
+  document.getElementById("ld-gen-code-btn")?.addEventListener("click", async () => {
+    const genBtn = document.getElementById("ld-gen-code-btn");
+    const result = document.getElementById("ld-invite-result");
+    genBtn.disabled = true;
+    genBtn.textContent = "Generating...";
+    try {
+      const inv = await createInvitation({ max_uses: 10, expires_in_days: 7 });
+      result.classList.remove("hidden");
+      result.innerHTML = `
+        <div class="pdd-code-row">
+          <span class="pdd-code">${escapeHtml(inv.code || inv.token || "—")}</span>
+          <button class="pdd-copy-btn" data-val="${escapeHtml(inv.code || inv.token || "")}">Copy</button>
+        </div>
+        <div class="pdd-code-note">Valid 7 days · max 10 uses</div>
+      `;
+      result.querySelector(".pdd-copy-btn")?.addEventListener("click", (evt) => {
+        navigator.clipboard.writeText(evt.target.dataset.val);
+        evt.target.textContent = "Copied!";
+        setTimeout(() => { evt.target.textContent = "Copy"; }, 2000);
+      });
+    } catch (err) {
+      result.classList.remove("hidden");
+      result.innerHTML = `<div class="pdd-error">${escapeHtml(err.message || "Failed to generate code")}</div>`;
+    } finally {
+      genBtn.disabled = false;
+      genBtn.textContent = "Generate Invite Code";
+    }
   });
 }
 
 // ── Data loader (swap for real API when backend is ready) ─────────────────
 async function loadLabDirectorData() {
   try {
-    const [user, lab, membersRes, papersArr, stats] = await Promise.all([
+    const [user, lab, membersRes, papersArr, stats, assignments] = await Promise.all([
       getCurrentUser().catch(() => null),
       getCurrentLab().catch(() => null),
       getLabMembers().catch(() => ({ members: [] })),
       getLabPapers().catch(() => []),
       getLabStats().catch(() => null),
+      getLabAssignments().catch(() => []),
     ]);
 
     const members = (membersRes.members || []).map((m) => ({
@@ -118,13 +211,50 @@ async function loadLabDirectorData() {
     }));
 
     const papers = (papersArr || []).map((p) => ({
+      paper_id: p.paper_id,
       title: p.title,
       author: "—",
-      status: p.status,
+      status: p.display_status || p.status,
+      reviewer_name: p.reviewer_name || null,
+      reviewers: p.reviewers || [],
+      decline_info: p.decline_info || null,
+      extension_days: p.extension_days || null,
       version: p.version || "v1",
       submittedAt: p.submitted_at,
       score: null,
     }));
+
+    const pendingAssignments = computePendingAssignments(papersArr, assignments);
+
+    const now = Date.now();
+    const sevenDays = 7 * 24 * 60 * 60 * 1000;
+    const deadlinesAndExtensions = (assignments || [])
+      .filter((a) => {
+        if (a.status === "extension_requested") return true;
+        if (a.status === "in_progress" || a.status === "pending") {
+          if (a.deadline) {
+            const dl = new Date(a.deadline).getTime();
+            return dl - now <= sevenDays && dl >= now;
+          }
+        }
+        return false;
+      })
+      .sort((a, b) => {
+        // Extension requests first, then sort by deadline ascending
+        if (a.status === "extension_requested" && b.status !== "extension_requested") return -1;
+        if (b.status === "extension_requested" && a.status !== "extension_requested") return 1;
+        return (new Date(a.deadline || 0)) - (new Date(b.deadline || 0));
+      })
+      .map((a) => ({
+        assignment_id: a.assignment_id,
+        paper_id: a.paper_id,
+        title: a.title,
+        reviewer: a.reviewer_name || a.reviewer_email || "—",
+        deadline: a.deadline,
+        status: a.status,
+        extension_days: a.extension_days,
+        extension_reason: a.extension_reason,
+      }));
 
     const kpi = [
       { label: "Lab Members", value: stats?.member_count ?? "—", sub: "Active researchers" },
@@ -137,11 +267,13 @@ async function loadLabDirectorData() {
 
     return {
       ...EMPTY_DATA,
-      user: user ? { name: user.full_name, email: user.email } : EMPTY_DATA.user,
+      user: user ? { name: user.full_name, email: user.email, labs: user.labs || [] } : EMPTY_DATA.user,
       lab: lab ? { name: lab.name } : EMPTY_DATA.lab,
       kpi,
       members,
       papers,
+      pendingAssignments,
+      deadlinesAndExtensions,
     };
   } catch {
     return EMPTY_DATA;
@@ -176,6 +308,7 @@ function populateTopbarLab() {
 function wireSwitchLab(onSwitchLab) {
   mountLabSwitcher("ld-switch-lab-btn", {
     onLabSelected: () => { if (onSwitchLab) onSwitchLab(); },
+    showJoin: false,
   });
 }
 
@@ -199,6 +332,57 @@ function renderKPI(kpi) {
     .join("");
 }
 
+// ── Pending assignments helpers ────────────────────────────────────────────
+
+function computePendingAssignments(papersArr, assignments) {
+  // Papers never touched by any assignment
+  const allAssignedPaperIds = new Set((assignments || []).map((a) => String(a.paper_id)));
+  const unassignedPapers = (papersArr || [])
+    .filter((p) => !allAssignedPaperIds.has(String(p.paper_id)))
+    .map((p) => ({
+      paper_id: p.paper_id,
+      assignment_id: null,
+      title: p.title,
+      assignmentStatus: "waiting",
+      reviewerName: null,
+      submittedAt: p.submitted_at,
+    }));
+
+  // All declined assignments — show regardless of whether the same paper
+  // has other active reviewers. A decline always needs coordinator action.
+  // Deduplicate by paper_id — keep the most recent decline per paper.
+  const declinedMap = {};
+  (assignments || [])
+    .filter((a) => a.status === "declined")
+    .forEach((a) => {
+      declinedMap[String(a.paper_id)] = {
+        paper_id: a.paper_id,
+        assignment_id: a.assignment_id,
+        title: a.title,
+        assignmentStatus: "declined",
+        reviewerName: a.reviewer_name || a.reviewer_email || null,
+        submittedAt: a.created_at,
+      };
+    });
+
+  return [...unassignedPapers, ...Object.values(declinedMap)];
+}
+
+async function refreshPendingAssignments() {
+  try {
+    const [papersArr, assignments] = await Promise.all([
+      getLabPapers().catch(() => []),
+      getLabAssignments().catch(() => []),
+    ]);
+    const pendingAssignments = computePendingAssignments(papersArr, assignments);
+    if (currentData) currentData.pendingAssignments = pendingAssignments;
+    renderPendingAssignments(pendingAssignments);
+    renderOverviewPreviews({ ...(currentData || {}), pendingAssignments });
+  } catch (err) {
+    console.error("[lab-director] refreshPendingAssignments failed:", err);
+  }
+}
+
 // ── Overview previews (small lists shown on the Overview tab) ──────────────
 function renderOverviewPreviews(data) {
   const pending = (data.pendingAssignments || []).slice(0, 3);
@@ -206,37 +390,59 @@ function renderOverviewPreviews(data) {
   if (pendingEl) {
     pendingEl.innerHTML = pending.length
       ? pending
-          .map(
-            (p) => `
+          .map((p) => {
+            const isDeclined = p.assignmentStatus === "declined";
+            const badgeClass = isDeclined ? "declined" : "pending";
+            const badgeLabel = isDeclined ? "Declined" : "Waiting";
+            const meta = isDeclined && p.reviewerName
+              ? `Declined by ${escapeHtml(p.reviewerName)}`
+              : p.submittedAt ? formatRelative(p.submittedAt) : "";
+            return `
         <div class="ld-list-item">
           <div class="ld-list-item-main">
             <span class="ld-list-item-title">${escapeHtml(p.title)}</span>
-            <span class="ld-list-item-meta">${escapeHtml(p.author || "")} · ${p.submittedAt ? formatRelative(p.submittedAt) : ""}</span>
+            <span class="ld-list-item-meta">${meta}</span>
           </div>
-          <button class="ld-btn secondary">Assign</button>
-        </div>`,
-          )
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="ld-status-badge ${badgeClass}">${badgeLabel}</span>
+            ${isDeclined ? `<button class="ld-btn secondary ov-force-btn" data-assignment-id="${p.assignment_id}" data-reviewer-name="${escapeAttr(p.reviewerName || 'this reviewer')}" style="padding:4px 8px;font-size:0.75rem;">Force Assign</button>` : ""}
+            <button class="ld-btn ov-assign-btn" data-paper-id="${p.paper_id}" data-paper-title="${escapeAttr(p.title)}" style="padding: 4px 8px; font-size: 0.75rem;">Assign Reviewer</button>
+          </div>
+        </div>`;
+          })
           .join("")
       : '<div class="ld-empty">Nothing to assign right now.</div>';
+
+    pendingEl.querySelectorAll(".ov-assign-btn").forEach((btn) => {
+      btn.addEventListener("click", () => navigateToAssignReviewer(btn.dataset.paperId));
+    });
+
+    pendingEl.querySelectorAll(".ov-force-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const name = btn.dataset.reviewerName;
+        if (!confirm(`Force-assign this paper back to ${name}? They will receive it as a mandatory review task.`)) return;
+        btn.disabled = true;
+        try {
+          await forceAssignReviewer(btn.dataset.assignmentId);
+          await refreshPendingAssignments();
+        } catch (err) {
+          alert(err.message || "Failed to force assign.");
+          btn.disabled = false;
+        }
+      });
+    });
   }
 
-  const reviews = (data.activeReviews || []).slice(0, 3);
+  const dlItems = (data.deadlinesAndExtensions || []).slice(0, 3);
   const reviewsEl = document.getElementById("ld-deadlines-preview");
   if (reviewsEl) {
-    reviewsEl.innerHTML = reviews.length
-      ? reviews
-          .map(
-            (r) => `
-        <div class="ld-list-item">
-          <div class="ld-list-item-main">
-            <span class="ld-list-item-title">${escapeHtml(r.title)}</span>
-            <span class="ld-list-item-meta">Reviewer: ${escapeHtml(r.reviewer || "—")} · Due ${r.dueAt ? formatRelative(r.dueAt) : "—"}</span>
-          </div>
-          <span class="ld-status-badge ${escapeHtml(r.status || "under_review")}">${escapeHtml((r.status || "under_review").replace(/_/g, " "))}</span>
-        </div>`,
-          )
-          .join("")
-      : '<div class="ld-empty">No active reviews yet.</div>';
+    reviewsEl.innerHTML = dlItems.length
+      ? dlItems.map((r) => _deadlineItemHtml(r)).join("")
+      : '<div class="ld-empty">No approaching deadlines or extension requests.</div>';
+    reviewsEl.querySelectorAll(".btn-view-ld-details").forEach((btn) => {
+      btn.addEventListener("click", () => showPaperDetails(btn.dataset.id));
+    });
+    _wireExtButtons(reviewsEl);
   }
 }
 
@@ -244,8 +450,13 @@ async function refreshLabPapers() {
   try {
     const papersArr = await getLabPapers();
     const papers = (papersArr || []).map((p) => ({
+      paper_id: p.paper_id,
       title: p.title,
-      status: p.status,
+      status: p.display_status || p.status,
+      reviewer_name: p.reviewer_name || null,
+      reviewers: p.reviewers || [],
+      decline_info: p.decline_info || null,
+      extension_days: p.extension_days || null,
       version: p.version || "v1",
       submittedAt: p.submitted_at,
     }));
@@ -264,42 +475,182 @@ function renderPendingAssignments(items) {
     return;
   }
   list.innerHTML = items
-    .map(
-      (p) => `
-    <div class="ld-list-item">
-      <div class="ld-list-item-main">
-        <span class="ld-list-item-title">${escapeHtml(p.title)}</span>
-        <span class="ld-list-item-meta">${escapeHtml(p.author || "—")} · Submitted ${p.submittedAt ? formatRelative(p.submittedAt) : "—"}</span>
-      </div>
-      <button class="ld-btn">Assign Reviewer</button>
-    </div>`,
-    )
+    .map((p) => {
+      const isDeclined = p.assignmentStatus === "declined";
+      const badge = isDeclined
+        ? `<span class="ld-status-badge declined">Declined</span>`
+        : `<span class="ld-status-badge pending">Waiting</span>`;
+      const meta = isDeclined && p.reviewerName
+        ? `Declined by ${escapeHtml(p.reviewerName)}`
+        : `Submitted ${p.submittedAt ? formatRelative(p.submittedAt) : "—"}`;
+      return `
+      <div class="ld-list-item">
+        <div class="ld-list-item-main">
+          <span class="ld-list-item-title">${escapeHtml(p.title)}</span>
+          <span class="ld-list-item-meta">${meta}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          ${badge}
+          ${isDeclined ? `<button class="ld-btn secondary ld-force-btn" data-assignment-id="${p.assignment_id}" data-reviewer-name="${escapeAttr(p.reviewerName || 'this reviewer')}">Force Assign</button>` : ""}
+          <button class="ld-btn ld-pending-assign-btn" data-paper-id="${p.paper_id}" data-paper-title="${escapeAttr(p.title)}">Assign Reviewer</button>
+        </div>
+      </div>`;
+    })
     .join("");
+
+  list.querySelectorAll(".ld-pending-assign-btn").forEach((btn) => {
+    btn.addEventListener("click", () => navigateToAssignReviewer(btn.dataset.paperId));
+  });
+
+  list.querySelectorAll(".ld-force-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const name = btn.dataset.reviewerName;
+      if (!confirm(`Force-assign this paper back to ${name}? They will receive it as a mandatory review task.`)) return;
+      btn.disabled = true;
+      try {
+        await forceAssignReviewer(btn.dataset.assignmentId);
+        await refreshPendingAssignments();
+      } catch (err) {
+        alert(err.message || "Failed to force assign.");
+        btn.disabled = false;
+      }
+    });
+  });
 }
 
-// ── Active reviews list ────────────────────────────────────────────────────
-function renderActiveReviews(items) {
-  const list = document.getElementById("ld-active-reviews-list");
-  if (!list) return;
-  if (!items?.length) {
-    list.innerHTML = '<div class="ld-empty">No reviews are currently in progress.</div>';
-    return;
+// ── Deadline item HTML helper (shared by preview card and full section) ───────
+function _computeRequestedDate(deadline, extensionDays) {
+  if (!deadline || !extensionDays) return null;
+  const d = new Date(deadline);
+  d.setDate(d.getDate() + extensionDays);
+  return d;
+}
+
+function _deadlineItemHtml(r) {
+  const isExt = r.status === "extension_requested";
+  const badge = isExt
+    ? `<span class="ld-status-badge extension_requested">Extension Requested</span>`
+    : `<span class="ld-status-badge in_progress">Due ${r.deadline ? formatRelative(r.deadline) : "—"}</span>`;
+
+  let meta;
+  let actions;
+  if (isExt) {
+    const reqDate = _computeRequestedDate(r.deadline, r.extension_days);
+    const reqDateStr = reqDate ? reqDate.toLocaleDateString() : "—";
+    const reqDateISO = reqDate ? reqDate.toISOString().split("T")[0] : "";
+    const today = new Date().toISOString().split("T")[0];
+    meta = `Reviewer: ${escapeHtml(r.reviewer)} · Requested until ${reqDateStr}${r.extension_reason ? " · " + escapeHtml(r.extension_reason) : ""}`;
+    actions = `
+      <input type="date" class="ld-input ld-ext-date-input" value="${reqDateISO}" min="${today}" style="padding:3px 6px;font-size:.75rem;height:28px;width:136px;" />
+      <button class="ld-btn ld-ext-accept-btn" data-id="${r.assignment_id}" style="padding:4px 8px;font-size:.75rem;">Accept</button>
+      <button class="ld-btn secondary ld-ext-reject-btn" data-id="${r.assignment_id}" style="padding:4px 8px;font-size:.75rem;">Reject</button>`;
+  } else {
+    meta = `Reviewer: ${escapeHtml(r.reviewer)} · Deadline: ${r.deadline ? new Date(r.deadline).toLocaleDateString() : "—"}`;
+    actions = `<button class="ld-btn btn-view-ld-details" data-id="${r.paper_id}" style="padding:4px 8px;font-size:.75rem;">View</button>`;
   }
-  list.innerHTML = items
-    .map(
-      (r) => `
+
+  return `
     <div class="ld-list-item">
       <div class="ld-list-item-main">
         <span class="ld-list-item-title">${escapeHtml(r.title)}</span>
-        <span class="ld-list-item-meta">Reviewer: ${escapeHtml(r.reviewer || "—")} · Due ${r.dueAt ? formatRelative(r.dueAt) : "—"}</span>
+        <span class="ld-list-item-meta">${meta}</span>
       </div>
-      <span class="ld-status-badge ${escapeHtml(r.status || "under_review")}">${escapeHtml((r.status || "under_review").replace(/_/g, " "))}</span>
-    </div>`,
-    )
-    .join("");
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        ${badge}
+        ${actions}
+      </div>
+    </div>`;
+}
+
+function _refreshDeadlinesUI(items) {
+  renderDeadlinesAndExtensions(items);
+
+  const previewEl = document.getElementById("ld-deadlines-preview");
+  if (previewEl) {
+    const previewItems = items.slice(0, 3);
+    previewEl.innerHTML = previewItems.length
+      ? previewItems.map((r) => _deadlineItemHtml(r)).join("")
+      : '<div class="ld-empty">No approaching deadlines or extension requests.</div>';
+    previewEl.querySelectorAll(".btn-view-ld-details").forEach((btn) => {
+      btn.addEventListener("click", () => showPaperDetails(btn.dataset.id));
+    });
+    _wireExtButtons(previewEl);
+  }
+}
+
+function _wireExtButtons(container) {
+  container.querySelectorAll(".ld-ext-accept-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const dateInput = btn.closest(".ld-list-item")?.querySelector(".ld-ext-date-input");
+      const new_deadline = dateInput?.value;
+      if (!new_deadline) {
+        dateInput?.focus();
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const { acceptExtension } = await import("../services/lab-api.js");
+        await acceptExtension(btn.dataset.id, { new_deadline });
+        currentData.deadlinesAndExtensions = (currentData.deadlinesAndExtensions || [])
+          .filter((r) => r.assignment_id !== btn.dataset.id);
+        _refreshDeadlinesUI(currentData.deadlinesAndExtensions);
+      } catch (err) {
+        console.error("Failed to accept extension:", err);
+        btn.disabled = false;
+      }
+    });
+  });
+
+  container.querySelectorAll(".ld-ext-reject-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        const { rejectExtension } = await import("../services/lab-api.js");
+        await rejectExtension(btn.dataset.id);
+        currentData.deadlinesAndExtensions = (currentData.deadlinesAndExtensions || [])
+          .filter((r) => r.assignment_id !== btn.dataset.id);
+        _refreshDeadlinesUI(currentData.deadlinesAndExtensions);
+      } catch (err) {
+        console.error("Failed to reject extension:", err);
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+// ── Approaching deadlines & extension requests list ────────────────────────
+function renderDeadlinesAndExtensions(items) {
+  const list = document.getElementById("ld-active-reviews-list");
+  if (!list) return;
+  if (!items?.length) {
+    list.innerHTML = '<div class="ld-empty">No approaching deadlines or pending extension requests.</div>';
+    return;
+  }
+  list.innerHTML = items.map((r) => _deadlineItemHtml(r)).join("");
+
+  list.querySelectorAll(".btn-view-ld-details").forEach((btn) => {
+    btn.addEventListener("click", () => showPaperDetails(btn.dataset.id));
+  });
+
+  _wireExtButtons(list);
 }
 
 // ── Lab papers table ───────────────────────────────────────────────────────
+
+const _PAPER_STATUS_LABELS = {
+  awaiting_assignment:  "Pending Reviewer Assignment",
+  pending_acceptance:   "Pending Acceptance",
+  in_review:            "In Review",
+  declined:             "Declined",
+  extension_requested:  "Extension Requested",
+  accepted:             "Accepted",
+  rejected:             "Rejected",
+};
+
+function _paperStatusLabel(status) {
+  return _PAPER_STATUS_LABELS[status] || (status || "Draft").replace(/_/g, " ");
+}
+
 function renderLabPapers(papers) {
   const tbody = document.getElementById("ld-papers-tbody");
   const empty = document.getElementById("ld-papers-empty");
@@ -313,16 +664,46 @@ function renderLabPapers(papers) {
 
   empty?.classList.add("hidden");
   tbody.innerHTML = papers
-    .map(
-      (p) => `
+    .map((p) => {
+      const statusKey = p.status || "awaiting_assignment";
+      const statusLabel = _paperStatusLabel(statusKey);
+
+      let statusExtra = "";
+      if (statusKey === "declined" && p.decline_info) {
+        statusExtra = `<div class="ld-paper-sub">Declined by: ${escapeHtml(p.decline_info)}</div>`;
+      } else if (statusKey === "extension_requested") {
+        const days = p.extension_days ? ` (+${p.extension_days} days requested)` : "";
+        statusExtra = `<div class="ld-paper-sub">Extension requested${escapeHtml(days)}</div>`;
+      }
+
+      if (p.reviewers?.length) {
+        const reviewerText = p.reviewers
+          .map((r) => `${escapeHtml(r.reviewer_name || "Unknown")} (${(r.status || "").replace(/_/g, " ")})`)
+          .join(" · ");
+        statusExtra += `<div class="ld-paper-sub">Reviewers: ${reviewerText}</div>`;
+      } else if ((statusKey === "in_review" || statusKey === "pending_acceptance") && p.reviewer_name) {
+        statusExtra += `<div class="ld-paper-sub">Reviewer: ${escapeHtml(p.reviewer_name)}</div>`;
+      }
+
+      return `
     <tr>
       <td title="${escapeHtml(p.title)}" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(p.title)}</td>
-      <td><span class="ld-status-badge ${escapeHtml(p.status || "draft")}">${escapeHtml((p.status || "draft").replace(/_/g, " "))}</span></td>
+      <td>
+        <span class="ld-status-badge ${escapeHtml(statusKey)}">${escapeHtml(statusLabel)}</span>
+        ${statusExtra}
+      </td>
       <td>${escapeHtml(p.version || "v1")}</td>
       <td>${p.submittedAt ? new Date(p.submittedAt).toLocaleDateString() : "—"}</td>
-    </tr>`,
-    )
+      <td><button class="ld-btn secondary btn-view-ld-paper" data-id="${p.paper_id}">View</button></td>
+    </tr>`;
+    })
     .join("");
+
+  tbody.querySelectorAll(".btn-view-ld-paper").forEach(btn => {
+    btn.addEventListener("click", () => {
+      showPaperDetails(btn.dataset.id);
+    });
+  });
 }
 
 // ── Settings ───────────────────────────────────────────────────────────────
@@ -410,6 +791,19 @@ function initSidebarNav() {
       if (section === "venues") {
         showVenueManagement();
       }
+      if (section === "assign-reviewer") {
+        showAssignmentManagement();
+      }
+    });
+  });
+
+  // Wire data-ld-nav shortcut buttons (e.g. "View all →" on overview cards)
+  document.querySelectorAll("#lab-director-page [data-ld-nav]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = document.querySelector(
+        `#lab-director-page .sidebar-link[data-ld-section="${btn.dataset.ldNav}"]`
+      );
+      if (target) target.click();
     });
   });
 }
@@ -466,6 +860,30 @@ function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str == null ? "" : String(str);
   return div.innerHTML;
+}
+
+function escapeAttr(s) {
+  return String(s ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+function navigateToAssignReviewer(paperId) {
+  // Update sidebar active state
+  document.querySelectorAll("#lab-director-page .sidebar-link[data-ld-section]")
+    .forEach((l) => l.classList.remove("active"));
+  const sidebarLink = document.querySelector('#lab-director-page .sidebar-link[data-ld-section="assign-reviewer"]');
+  if (sidebarLink) sidebarLink.classList.add("active");
+
+  // Show the section
+  document.querySelectorAll("#lab-director-page .dash-section")
+    .forEach((s) => s.classList.add("hidden"));
+  const section = document.getElementById("ld-section-assign-reviewer");
+  if (section) section.classList.remove("hidden");
+
+  setText("ld-topbar-title", "Assign Reviewer");
+  document.getElementById("ld-sidebar")?.classList.remove("open");
+
+  preSelectPaper(paperId);
+  showAssignmentManagement();
 }
 
 function formatRelative(iso) {

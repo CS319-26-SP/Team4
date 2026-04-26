@@ -7,19 +7,32 @@ import { toggleTheme, currentTheme } from "../components/theme.js";
 import { getCurrentUser } from "../services/lab-api.js";
 import { mountLabSwitcher } from "../components/lab-switcher.js";
 import { initJoinLab } from "./join-lab.js";
+import { createInvitation, joinLabByCode } from "../services/lab-api.js";
 import { showPaperSubmission } from "./paper-submission.js";
 import { showAuthorVenues } from "./author-venue.js";
+import { showPaperDetails } from "./paper-details.js";
+import {
+  acceptAssignment,
+  declineAssignment,
+  submitReview,
+  requestExtension,
+  getEvaluationQuestions,
+  getReviewersToEvaluate,
+  submitEvaluation,
+} from "../services/lab-api.js";
 import { initQuiz } from "./game.js";
 import { initWordle } from "./wordle.js";
 
 let cachedData = null;
 let allPapers = [];
+let cachedUser = null;
 
 // ── Public entry point ─────────────────────────────────────────────────────
 export async function showDashboard(onLogout, onSwitchLab) {
   let user;
   try {
     user = await getCurrentUser();
+    cachedUser = user;
   } catch {
     clearToken();
     return;
@@ -39,6 +52,7 @@ export async function showDashboard(onLogout, onSwitchLab) {
   initDashThemeToggle();
   wireLogout(onLogout);
   wireDashSwitchLab(onSwitchLab);
+  initProfileDropdown(user, onSwitchLab);
   initJoinLab(user);
 
   // Load dashboard data from API
@@ -46,7 +60,6 @@ export async function showDashboard(onLogout, onSwitchLab) {
     cachedData = await apiRequest("/dashboard");
     renderOverview(cachedData, user);
     renderPapersTable(cachedData.papers);
-    renderReviewsList(cachedData.papers);
   } catch {
     // API may not have data yet — render empty state
     renderOverview(null, user);
@@ -80,9 +93,195 @@ function populateDashTopbarLab() {
 }
 
 function wireDashSwitchLab(onSwitchLab) {
-  mountLabSwitcher("dash-switch-lab-btn", {
-    onLabSelected: () => { if (onSwitchLab) onSwitchLab(); },
+  // lab switcher is now embedded inside the profile dropdown
+}
+
+// ── Profile dropdown ────────────────────────────────────────────────────────
+function initProfileDropdown(user, onSwitchLab) {
+  const btn = document.getElementById("dash-profile-btn");
+  const dropdown = document.getElementById("dash-profile-dropdown");
+  if (!btn || !dropdown) return;
+
+  const isDirector = localStorage.getItem("active_lab_is_director") === "1";
+  const labName = localStorage.getItem("active_lab_name") || "—";
+
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isOpen = !dropdown.classList.contains("hidden");
+    if (isOpen) { dropdown.classList.add("hidden"); return; }
+    renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab);
+    dropdown.classList.remove("hidden");
   });
+
+  document.addEventListener("click", (e) => {
+    if (!dropdown.contains(e.target) && e.target !== btn) {
+      dropdown.classList.add("hidden");
+    }
+  });
+}
+
+function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab) {
+  const labs = user.labs || [];
+
+  if (isDirector) {
+    const activeLabId = localStorage.getItem("active_lab_id");
+    const labsDir = user.labs || [];
+    const labItemsDir = labsDir.length
+      ? labsDir.map((l) => {
+          const isActive = l.lab_id === activeLabId;
+          const role = l.is_director ? "Coordinator" : "Member";
+          return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}">
+            <span class="pdd-lab-dot"></span>
+            <span class="pdd-lab-text">
+              <span class="pdd-lab-item-name">${escapeHtml(l.name || "Unnamed lab")}</span>
+              <span class="pdd-lab-item-role">${role}${isActive ? " · current" : ""}</span>
+            </span>
+          </button>`;
+        }).join("")
+      : `<div class="pdd-empty">No labs.</div>`;
+
+    const displayName = user.full_name || user.email;
+    const initials = displayName.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
+
+    dropdown.innerHTML = `
+      <div class="pdd-header pdd-header-user">
+        <div class="pdd-avatar">${escapeHtml(initials)}</div>
+        <div class="pdd-user-info">
+          <div class="pdd-user-name">${escapeHtml(displayName)}</div>
+          <div class="pdd-user-meta">
+            <span class="pdd-role-badge">Coordinator</span>
+            <span class="pdd-dot">·</span>
+            <span class="pdd-lab-chip">${escapeHtml(labName)}</span>
+          </div>
+        </div>
+      </div>
+      <div class="pdd-divider"></div>
+      <div class="pdd-section-title">My Labs</div>
+      <div class="pdd-labs-list">${labItemsDir}</div>
+      <div class="pdd-divider"></div>
+      <div class="pdd-section-title">Invite Members to ${escapeHtml(labName)}</div>
+      <div class="pdd-invite-wrap">
+        <button id="pdd-gen-code-btn" class="btn btn-primary pdd-btn">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;flex-shrink:0;"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          Generate Invite Code
+        </button>
+      </div>
+      <div id="pdd-invite-result" class="pdd-invite-result hidden"></div>
+    `;
+
+    dropdown.querySelectorAll(".pdd-lab-btn").forEach((el) => {
+      el.addEventListener("click", () => {
+        localStorage.setItem("active_lab_id", el.dataset.labId);
+        localStorage.setItem("active_lab_name", el.dataset.labName);
+        localStorage.setItem("active_lab_is_director", el.dataset.isDir);
+        dropdown.classList.add("hidden");
+        if (onSwitchLab) onSwitchLab();
+      });
+    });
+
+    document.getElementById("pdd-gen-code-btn")?.addEventListener("click", async () => {
+      const btn = document.getElementById("pdd-gen-code-btn");
+      const result = document.getElementById("pdd-invite-result");
+      btn.disabled = true;
+      btn.textContent = "Generating...";
+      try {
+        const inv = await createInvitation({ max_uses: 10, expires_in_days: 7 });
+        result.classList.remove("hidden");
+        result.innerHTML = `
+          <div class="pdd-code-row">
+            <span class="pdd-code">${escapeHtml(inv.code || inv.token || "—")}</span>
+            <button class="pdd-copy-btn" data-val="${escapeHtml(inv.code || inv.token || "")}">Copy</button>
+          </div>
+          <div class="pdd-code-note">Valid 7 days · max 10 uses</div>
+        `;
+        result.querySelector(".pdd-copy-btn")?.addEventListener("click", (e) => {
+          navigator.clipboard.writeText(e.target.dataset.val);
+          e.target.textContent = "Copied!";
+          setTimeout(() => { e.target.textContent = "Copy"; }, 2000);
+        });
+      } catch (err) {
+        result.classList.remove("hidden");
+        result.innerHTML = `<div class="pdd-error">${escapeHtml(err.message || "Failed to generate code")}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Generate Invite Code";
+      }
+    });
+
+  } else {
+    // Author view
+    const activeLabId = localStorage.getItem("active_lab_id");
+    const labItems = labs.length
+      ? labs.map((l) => {
+          const isActive = l.lab_id === activeLabId;
+          const role = l.is_director ? "Coordinator" : "Member";
+          return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}">
+            <span class="pdd-lab-dot"></span>
+            <span class="pdd-lab-text">
+              <span class="pdd-lab-item-name">${escapeHtml(l.name || "Unnamed lab")}</span>
+              <span class="pdd-lab-item-role">${role}${isActive ? " · current" : ""}</span>
+            </span>
+          </button>`;
+        }).join("")
+      : `<div class="pdd-empty">No labs joined yet.</div>`;
+
+    const authorDisplayName = user.full_name || user.email;
+    const authorInitials = authorDisplayName.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
+    const activeLabChip = labs.find((l) => l.lab_id === activeLabId)?.name || labName || "—";
+
+    dropdown.innerHTML = `
+      <div class="pdd-header pdd-header-user">
+        <div class="pdd-avatar">${escapeHtml(authorInitials)}</div>
+        <div class="pdd-user-info">
+          <div class="pdd-user-name">${escapeHtml(authorDisplayName)}</div>
+          <div class="pdd-user-meta">
+            <span class="pdd-role-badge pdd-role-author">Author</span>
+            <span class="pdd-dot">·</span>
+            <span class="pdd-lab-chip">${escapeHtml(activeLabChip)}</span>
+          </div>
+        </div>
+      </div>
+      <div class="pdd-divider"></div>
+      <div class="pdd-section-title">My Labs</div>
+      <div class="pdd-labs-list">${labItems}</div>
+      <div class="pdd-divider"></div>
+      <div class="pdd-section-title">Join a Lab</div>
+      <div class="pdd-join-wrap">
+        <input id="pdd-join-code" class="ld-input pdd-join-input" placeholder="Enter invite code" />
+        <button id="pdd-join-btn" class="btn btn-primary pdd-btn">Join</button>
+      </div>
+      <div id="pdd-join-result" class="pdd-invite-result hidden"></div>
+    `;
+
+    dropdown.querySelectorAll(".pdd-lab-btn").forEach((el) => {
+      el.addEventListener("click", () => {
+        localStorage.setItem("active_lab_id", el.dataset.labId);
+        localStorage.setItem("active_lab_name", el.dataset.labName);
+        localStorage.setItem("active_lab_is_director", el.dataset.isDir);
+        dropdown.classList.add("hidden");
+        if (onSwitchLab) onSwitchLab();
+      });
+    });
+
+    document.getElementById("pdd-join-btn")?.addEventListener("click", async () => {
+      const code = document.getElementById("pdd-join-code")?.value?.trim();
+      const result = document.getElementById("pdd-join-result");
+      const joinBtn = document.getElementById("pdd-join-btn");
+      if (!code) return;
+      joinBtn.disabled = true;
+      result.classList.add("hidden");
+      try {
+        await joinLabByCode(code);
+        result.classList.remove("hidden");
+        result.innerHTML = `<div class="pdd-success">Joined successfully!</div>`;
+        setTimeout(() => { dropdown.classList.add("hidden"); location.reload(); }, 1200);
+      } catch (err) {
+        result.classList.remove("hidden");
+        result.innerHTML = `<div class="pdd-error">${escapeHtml(err.message || "Invalid code")}</div>`;
+        joinBtn.disabled = false;
+      }
+    });
+  }
 }
 
 // ── Role-based sidebar items ───────────────────────────────────────────────
@@ -128,6 +327,7 @@ function initSidebarNav() {
       if (section === "venues") {
         showAuthorVenues();
       }
+
       if (section === "game") {
         initGamesHub();
       }
@@ -291,77 +491,545 @@ function renderActivities(activities) {
   }).join("");
 }
 
-// ── Papers table ───────────────────────────────────────────────────────────
+// ── Papers section ─────────────────────────────────────────────────────────
+const FINAL_STATUSES = new Set(["accepted", "rejected"]);
+
+function isAuthorPaper(p) {
+  return p.role === "author" && !FINAL_STATUSES.has(p.status) && !(p.unevaluated_review_count > 0);
+}
+function isPendingRequest(p) {
+  return p.role === "reviewer" && p.assignment_status === "pending";
+}
+function isActiveReview(p) {
+  return p.role === "reviewer" && p.assignment_status === "in_progress";
+}
+function isWaitingForReview(p) {
+  return p.role === "author" && (p.unevaluated_review_count > 0) && !FINAL_STATUSES.has(p.status);
+}
+function isHistoryPaper(p) {
+  return !isAuthorPaper(p) && !isPendingRequest(p) && !isActiveReview(p) && !isWaitingForReview(p);
+}
+
 function renderPapersTable(papers) {
   allPapers = papers || [];
-  const tbody = document.getElementById("papers-tbody");
-  const empty = document.getElementById("papers-empty");
-  if (!tbody) return;
+  const container = document.getElementById("papers-content");
+  if (!container) return;
 
-  function render(filtered) {
-    if (!filtered.length) {
-      tbody.innerHTML = "";
-      empty?.classList.remove("hidden");
-      return;
-    }
-    empty?.classList.add("hidden");
-    tbody.innerHTML = filtered.map((p) => `
-      <tr>
-        <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(p.title)}">${escapeHtml(p.title)}</td>
-        <td><span class="role-tag ${p.role}">${p.role}</span></td>
-        <td><span class="status-badge ${p.status.replace(/ /g, '_')}">${p.status.replace(/_/g, " ")}</span></td>
-        <td>${p.version || "—"}</td>
-        <td>${p.score != null ? `${p.score}/5` : "—"}</td>
-        <td>${p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}</td>
-      </tr>
-    `).join("");
+  const authorPapers   = allPapers.filter(isAuthorPaper);
+  const pendingReqs    = allPapers.filter(isPendingRequest);
+  const activeReviews  = allPapers.filter(isActiveReview);
+  const waiting        = allPapers.filter(isWaitingForReview);
+  const history        = allPapers.filter(isHistoryPaper);
+
+  const empty = (msg) => `<div class="activity-empty">${msg}</div>`;
+
+  container.innerHTML = `
+    <div class="section-header" style="margin-bottom:0;"><h2>My Papers</h2></div>
+
+    <div class="lm-subsection-header" style="margin-top:24px;">
+      <h3 class="ld-subsection-title">Author Papers</h3>
+    </div>
+    <div id="papers-author-list" class="mp-list">${authorPapers.length ? "" : empty("No submitted papers.")}</div>
+
+    <div class="lm-subsection-header" style="margin-top:28px;">
+      <h3 class="ld-subsection-title">Pending Review Requests</h3>
+    </div>
+    <div id="papers-pending-list" class="mp-list">${pendingReqs.length ? "" : empty("No pending review requests.")}</div>
+
+    <div class="lm-subsection-header" style="margin-top:28px;">
+      <h3 class="ld-subsection-title">Active Reviews</h3>
+    </div>
+    <div id="papers-inprogress-list" class="mp-list">${activeReviews.length ? "" : empty("No active reviews.")}</div>
+
+    <div class="lm-subsection-header" style="margin-top:28px;">
+      <h3 class="ld-subsection-title">Waiting for Review Evaluation</h3>
+    </div>
+    <div id="papers-waiting-list" class="mp-list">${waiting.length ? "" : empty("No papers awaiting evaluation.")}</div>
+
+    <div class="lm-subsection-header" style="margin-top:28px;">
+      <h3 class="ld-subsection-title">History</h3>
+    </div>
+    <div id="papers-history-list" class="mp-list mp-list-scrollable">${history.length ? "" : empty("No past papers.")}</div>
+  `;
+
+  // Submit review confirmation modal (body-mounted)
+  let submitModal = document.getElementById("mp-submit-modal");
+  if (submitModal) submitModal.remove();
+  submitModal = document.createElement("div");
+  submitModal.id = "mp-submit-modal";
+  submitModal.className = "lm-modal hidden";
+  submitModal.innerHTML = `
+    <div class="lm-modal-backdrop"></div>
+    <div class="lm-modal-card" style="max-width:400px;text-align:left;">
+      <button type="button" class="lm-modal-close" id="mp-submit-close">&times;</button>
+      <h3 style="margin-bottom:12px;">Submit Review</h3>
+      <p style="color:var(--text-secondary);font-size:.9rem;line-height:1.5;margin:0 0 20px;">Are you sure you want to submit this review? This action cannot be undone.</p>
+      <div class="am-modal-error hidden" id="mp-submit-error"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn btn-secondary" id="mp-submit-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="mp-submit-confirm">Yes, Submit</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(submitModal);
+
+  // Decline reason modal (body-mounted)
+  let declineModal = document.getElementById("mp-decline-modal");
+  if (declineModal) declineModal.remove();
+  declineModal = document.createElement("div");
+  declineModal.id = "mp-decline-modal";
+  declineModal.className = "lm-modal hidden";
+  declineModal.innerHTML = `
+    <div class="lm-modal-backdrop"></div>
+    <div class="lm-modal-card" style="max-width:440px;text-align:left;">
+      <button type="button" class="lm-modal-close" id="mp-decline-close">&times;</button>
+      <h3 style="margin-bottom:8px;">Decline Review Request</h3>
+      <p style="color:var(--text-secondary);font-size:.9rem;line-height:1.5;margin:0 0 16px;">Please let us know why you are declining this assignment.</p>
+      <label class="am-label" style="display:block;margin-bottom:6px;">Reason</label>
+      <textarea id="mp-decline-reason" class="ld-input" rows="4" placeholder="e.g. conflict of interest, time constraints..."></textarea>
+      <div class="am-modal-error hidden" id="mp-decline-error" style="margin-top:10px;"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;">
+        <button type="button" class="btn btn-secondary" id="mp-decline-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="mp-decline-confirm">Decline Assignment</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(declineModal);
+
+  // Extension request modal (body-mounted)
+  let extModal = document.getElementById("mp-ext-modal");
+  if (extModal) extModal.remove();
+  extModal = document.createElement("div");
+  extModal.id = "mp-ext-modal";
+  extModal.className = "lm-modal hidden";
+  extModal.innerHTML = `
+    <div class="lm-modal-backdrop"></div>
+    <div class="lm-modal-card" style="max-width:460px;text-align:left;">
+      <button type="button" class="lm-modal-close" id="mp-ext-close">&times;</button>
+      <h3 style="margin-bottom:8px;">Request Deadline Extension</h3>
+      <p style="color:var(--text-secondary);font-size:.9rem;line-height:1.5;margin:0 0 18px;">Your request will be sent to the lab director. The review status won't change until the director approves it.</p>
+      <label class="am-label" style="display:block;margin-bottom:6px;">Reason for extension</label>
+      <textarea id="mp-ext-reason" class="ld-input" rows="3" placeholder="Explain why you need more time..."></textarea>
+      <label class="am-label" style="display:block;margin:14px 0 6px;">Requested new deadline</label>
+      <input type="date" id="mp-ext-date" class="ld-input" style="width:100%;" />
+      <div class="am-modal-error hidden" id="mp-ext-error" style="margin-top:10px;"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;">
+        <button type="button" class="btn btn-secondary" id="mp-ext-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="mp-ext-confirm">Send Request</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(extModal);
+
+  // Evaluate reviewer modal (body-mounted, wide)
+  let evalModal = document.getElementById("mp-eval-modal");
+  if (evalModal) evalModal.remove();
+  evalModal = document.createElement("div");
+  evalModal.id = "mp-eval-modal";
+  evalModal.className = "lm-modal hidden";
+  evalModal.innerHTML = `
+    <div class="lm-modal-backdrop"></div>
+    <div class="mp-eval-card">
+      <div class="mp-eval-header">
+        <div>
+          <h3 id="mp-eval-title">Evaluate Reviewer</h3>
+          <p id="mp-eval-subtitle" class="lm-modal-desc" style="margin:4px 0 0;"></p>
+        </div>
+        <button type="button" class="lm-modal-close" id="mp-eval-close" style="position:static;font-size:1.8rem;">&times;</button>
+      </div>
+      <div id="mp-eval-questions" class="mp-eval-questions"></div>
+      <div class="mp-eval-footer">
+        <div class="am-modal-error hidden" id="mp-eval-error"></div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" class="btn btn-secondary" id="mp-eval-cancel">Cancel</button>
+          <button type="button" class="btn btn-primary" id="mp-eval-submit">Submit Evaluation</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(evalModal);
+
+  renderPaperCards("papers-author-list",    authorPapers,  false);
+  renderPaperCards("papers-pending-list",   pendingReqs,   false);
+  renderPaperCards("papers-inprogress-list", activeReviews, false);
+  renderPaperCards("papers-waiting-list",   waiting,       true);
+  renderPaperCards("papers-history-list",   history,       false);
+  wireSubmitModal();
+  wireDeclineModal();
+  wireExtModal();
+  wireEvalModal();
+}
+
+function renderPaperCards(containerId, papers, showEvaluate) {
+  if (!papers.length) return;
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  container.innerHTML = papers.map((p) => {
+    const date = p.submitted_at || p.created_at;
+    const dateStr = date ? new Date(date).toLocaleDateString() : "—";
+    const overleafBtn = p.overleaf_link
+      ? `<a href="${escapeHtml(p.overleaf_link)}" target="_blank" rel="noopener" class="btn btn-chip btn-chip-teal">Overleaf ↗</a>`
+      : "";
+    const reviewerActions = buildReviewerActions(p);
+    const evaluateBtn = showEvaluate
+      ? `<button class="btn btn-chip btn-chip-purple mp-evaluate-btn" data-paper-id="${p.paper_id}" data-paper-title="${escapeHtml(p.title)}">Evaluate Reviewer</button>`
+      : "";
+
+    return `
+      <div class="mp-card">
+        <div class="mp-card-top">
+          <div class="mp-card-info">
+            <span class="mp-card-title" title="${escapeHtml(p.title)}">${escapeHtml(p.title)}</span>
+            <div class="mp-card-meta">
+              <span class="role-tag ${p.role}">${p.role}</span>
+              <span class="mp-author">Author: ${escapeHtml(cachedUser?.full_name || "—")}</span>
+              ${p.deadline ? deadlineBadge(p.deadline) : ""}
+            </div>
+          </div>
+          <div class="mp-card-actions">
+            ${overleafBtn}
+            <button class="btn btn-chip mp-view-btn" data-id="${p.paper_id}">View</button>
+            ${reviewerActions}
+            ${evaluateBtn}
+          </div>
+        </div>
+      </div>`;
+  }).join("");
+
+  container.querySelectorAll(".mp-view-btn").forEach((btn) => {
+    btn.addEventListener("click", () => showPaperDetails(btn.dataset.id));
+  });
+  wireReviewerButtons(container);
+  wireEvaluateButtons(container);
+}
+
+function deadlineBadge(deadline) {
+  if (!deadline) return "";
+  const ms = new Date(deadline) - Date.now();
+  const days = Math.ceil(ms / 86400000);
+  const label = new Date(deadline).toLocaleDateString();
+  if (days <= 3) {
+    return `<span class="mp-deadline mp-deadline-urgent">⚠ Due ${label} (${days}d left)</span>`;
   }
+  return `<span class="mp-deadline">Due ${label}</span>`;
+}
 
-  render(allPapers);
+function buildReviewerActions(p) {
+  if (p.role !== "reviewer") return "";
+  if (p.assignment_status === "pending") {
+    return `
+      <button class="btn btn-chip btn-chip-green mp-accept-btn" data-aid="${p.assignment_id}">Accept</button>
+      <button class="btn btn-chip btn-chip-red mp-decline-btn" data-aid="${p.assignment_id}">Decline</button>`;
+  }
+  if (p.assignment_status === "in_progress") {
+    let extPart;
+    if (p.extension_approved === true) {
+      const dl = p.deadline ? new Date(p.deadline).toLocaleDateString() : "—";
+      extPart = `<span class="mp-ext-banner mp-ext-accepted">Extension accepted · New deadline: ${dl}</span>`;
+    } else if (p.extension_approved === false) {
+      const dl = p.deadline ? new Date(p.deadline).toLocaleDateString() : "—";
+      extPart = `
+        <span class="mp-ext-banner mp-ext-declined">Extension declined · Deadline remains: ${dl}</span>
+        <button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
+    } else if (p.extension_requested) {
+      extPart = `<span class="mp-ext-banner mp-ext-pending">Extension request sent — awaiting decision</span>`;
+    } else {
+      extPart = `<button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
+    }
+    return `
+      ${extPart}
+      <button class="btn btn-chip btn-chip-purple mp-review-btn" data-aid="${p.assignment_id}">Submit Review</button>`;
+  }
+  return "";
+}
 
-  // Wire filters
-  const roleFilter = document.getElementById("paper-filter-role");
-  const statusFilter = document.getElementById("paper-filter-status");
-
-  [roleFilter, statusFilter].forEach((sel) => {
-    if (!sel) return;
-    const clone = sel.cloneNode(true);
-    sel.parentNode.replaceChild(clone, sel);
-    clone.addEventListener("change", () => applyFilters());
+function wireReviewerButtons(container) {
+  container.querySelectorAll(".mp-accept-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        await acceptAssignment(btn.dataset.aid);
+        const updated = await apiRequest("/dashboard");
+        renderPapersTable(updated.papers);
+      } catch (err) {
+        alert(err.message || "Failed to accept assignment");
+        btn.disabled = false;
+      }
+    });
   });
 
-  function applyFilters() {
-    const r = document.getElementById("paper-filter-role")?.value || "all";
-    const s = document.getElementById("paper-filter-status")?.value || "all";
-    let filtered = allPapers;
-    if (r !== "all") filtered = filtered.filter((p) => p.role === r);
-    if (s !== "all") filtered = filtered.filter((p) => p.status === s);
-    render(filtered);
+  container.querySelectorAll(".mp-decline-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const modal = document.getElementById("mp-decline-modal");
+      if (modal) { modal.dataset.aid = btn.dataset.aid; modal.classList.remove("hidden"); }
+    });
+  });
+
+  container.querySelectorAll(".mp-review-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const modal = document.getElementById("mp-submit-modal");
+      if (modal) { modal.dataset.aid = btn.dataset.aid; modal.classList.remove("hidden"); }
+    });
+  });
+
+  container.querySelectorAll(".mp-ext-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const modal = document.getElementById("mp-ext-modal");
+      if (!modal) return;
+      modal.dataset.aid = btn.dataset.aid;
+      modal.dataset.deadline = btn.dataset.deadline || "";
+      const dateInput = document.getElementById("mp-ext-date");
+      if (dateInput) {
+        dateInput.value = "";
+        if (btn.dataset.deadline) {
+          const currentDl = new Date(btn.dataset.deadline);
+          const minDate = new Date(currentDl);
+          minDate.setDate(minDate.getDate() + 1);
+          dateInput.min = minDate.toISOString().split("T")[0];
+        } else {
+          const tomorrow = new Date();
+          tomorrow.setDate(tomorrow.getDate() + 1);
+          dateInput.min = tomorrow.toISOString().split("T")[0];
+        }
+      }
+      modal.classList.remove("hidden");
+    });
+  });
+}
+
+function wireDeclineModal() {
+  const modal = document.getElementById("mp-decline-modal");
+  if (!modal) return;
+
+  const close = () => {
+    modal.classList.add("hidden");
+    const ta = document.getElementById("mp-decline-reason");
+    if (ta) ta.value = "";
+    document.getElementById("mp-decline-error")?.classList.add("hidden");
+  };
+
+  modal.querySelector(".lm-modal-backdrop")?.addEventListener("click", close);
+  document.getElementById("mp-decline-close")?.addEventListener("click", close);
+  document.getElementById("mp-decline-cancel")?.addEventListener("click", close);
+
+  document.getElementById("mp-decline-confirm")?.addEventListener("click", async () => {
+    const reason = document.getElementById("mp-decline-reason")?.value?.trim() || "other";
+    const errEl = document.getElementById("mp-decline-error");
+    const confirmBtn = document.getElementById("mp-decline-confirm");
+    confirmBtn.disabled = true;
+    errEl?.classList.add("hidden");
+    try {
+      await declineAssignment(modal.dataset.aid, { reason });
+      close();
+      const updated = await apiRequest("/dashboard");
+      renderPapersTable(updated.papers);
+    } catch (err) {
+      if (errEl) { errEl.textContent = err.message || "Failed to decline."; errEl.classList.remove("hidden"); }
+      confirmBtn.disabled = false;
+    }
+  });
+}
+
+function wireExtModal() {
+  const modal = document.getElementById("mp-ext-modal");
+  if (!modal) return;
+
+  const close = () => {
+    modal.classList.add("hidden");
+    const ta = document.getElementById("mp-ext-reason");
+    if (ta) ta.value = "";
+    document.getElementById("mp-ext-error")?.classList.add("hidden");
+  };
+
+  modal.querySelector(".lm-modal-backdrop")?.addEventListener("click", close);
+  document.getElementById("mp-ext-close")?.addEventListener("click", close);
+  document.getElementById("mp-ext-cancel")?.addEventListener("click", close);
+
+  document.getElementById("mp-ext-confirm")?.addEventListener("click", async () => {
+    const reason = document.getElementById("mp-ext-reason")?.value?.trim();
+    const dateVal = document.getElementById("mp-ext-date")?.value;
+    const errEl = document.getElementById("mp-ext-error");
+    const confirmBtn = document.getElementById("mp-ext-confirm");
+
+    if (!reason) {
+      if (errEl) { errEl.textContent = "Please enter a reason."; errEl.classList.remove("hidden"); }
+      return;
+    }
+    if (!dateVal) {
+      if (errEl) { errEl.textContent = "Please select a new deadline date."; errEl.classList.remove("hidden"); }
+      return;
+    }
+
+    // Normalize both to local midnight to avoid timezone off-by-one
+    const [ey, em, ed] = dateVal.split('-').map(Number);
+    const newDateLocal = new Date(ey, em - 1, ed);
+    const baseDeadline = modal.dataset.deadline ? new Date(modal.dataset.deadline) : new Date();
+    const baseLocal = new Date(baseDeadline.getFullYear(), baseDeadline.getMonth(), baseDeadline.getDate());
+    const days = Math.round((newDateLocal - baseLocal) / 86400000);
+    if (days < 1) {
+      if (errEl) { errEl.textContent = "Please select a future date."; errEl.classList.remove("hidden"); }
+      return;
+    }
+
+    confirmBtn.disabled = true;
+    errEl?.classList.add("hidden");
+    try {
+      await requestExtension(modal.dataset.aid, { reason, days });
+      close();
+      const updated = await apiRequest("/dashboard");
+      renderPapersTable(updated.papers);
+    } catch (err) {
+      if (errEl) { errEl.textContent = err.message || "Failed to send request."; errEl.classList.remove("hidden"); }
+      confirmBtn.disabled = false;
+    }
+  });
+}
+
+function wireEvaluateButtons(container) {
+  container.querySelectorAll(".mp-evaluate-btn").forEach((btn) => {
+    btn.addEventListener("click", () => openEvalModal(btn.dataset.paperId, btn.dataset.paperTitle));
+  });
+}
+
+let evalQuestions = [];
+
+async function openEvalModal(paperId, paperTitle) {
+  const modal = document.getElementById("mp-eval-modal");
+  if (!modal) return;
+
+  document.getElementById("mp-eval-title").textContent = "Evaluate Reviewer";
+  document.getElementById("mp-eval-subtitle").textContent = paperTitle;
+  document.getElementById("mp-eval-error")?.classList.add("hidden");
+
+  const qContainer = document.getElementById("mp-eval-questions");
+  qContainer.innerHTML = '<div class="mr-loading">Loading...</div>';
+  modal.classList.remove("hidden");
+
+  try {
+    if (!evalQuestions.length) evalQuestions = await getEvaluationQuestions();
+    const reviewers = await getReviewersToEvaluate(paperId);
+
+    if (!reviewers.length) {
+      qContainer.innerHTML = '<div class="activity-empty">No reviewers to evaluate yet.</div>';
+      return;
+    }
+
+    // Pick first unevaluated reviewer; if all done show message
+    const pending = reviewers.filter((r) => !r.already_evaluated);
+    if (!pending.length) {
+      qContainer.innerHTML = '<div class="activity-empty">All reviewers have been evaluated.</div>';
+      return;
+    }
+    const reviewer = pending[0];
+    modal.dataset.paperId = paperId;
+    modal.dataset.reviewerId = reviewer.reviewer_id;
+    document.getElementById("mp-eval-title").textContent = `Evaluate ${reviewer.masked_name}`;
+
+    qContainer.innerHTML = `
+      <div class="mp-eval-grid">${evalQuestions.map((q, i) => `
+        <div class="mp-eval-q-card">
+          <p class="mp-eval-q-text">${i + 1}. ${escapeHtml(q.question_text)}</p>
+          <div class="er-stars mp-eval-stars" data-index="${i}" data-max="${q.max_score}">
+            ${Array.from({ length: q.max_score }, (_, s) =>
+              `<button type="button" class="er-star" data-value="${s + 1}">&#9733;</button>`
+            ).join("")}
+          </div>
+        </div>`).join("")}
+      </div>
+      <div class="mp-eval-comment-wrap">
+        <label class="am-label">Comments (optional)</label>
+        <textarea id="mp-eval-comment" class="ld-input" rows="4" placeholder="Any additional feedback about this reviewer..."></textarea>
+      </div>`;
+
+    qContainer.querySelectorAll(".mp-eval-stars").forEach((stars) => {
+      stars.querySelectorAll(".er-star").forEach((btn) => {
+        btn.addEventListener("mouseenter", () => hlStars(stars, +btn.dataset.value));
+        btn.addEventListener("mouseleave", () => hlStars(stars, +stars.dataset.selected || 0));
+        btn.addEventListener("click", () => { stars.dataset.selected = btn.dataset.value; hlStars(stars, +btn.dataset.value); });
+      });
+    });
+  } catch (err) {
+    qContainer.innerHTML = `<div class="activity-empty">${escapeHtml(err.message || "Failed to load.")}</div>`;
   }
 }
 
-// ── Reviews list ───────────────────────────────────────────────────────────
-function renderReviewsList(papers) {
-  const list = document.getElementById("reviews-list");
-  if (!list) return;
+function hlStars(starsEl, upTo) {
+  starsEl.querySelectorAll(".er-star").forEach((b) => b.classList.toggle("active", +b.dataset.value <= upTo));
+}
 
-  const reviewPapers = (papers || []).filter((p) => p.role === "reviewer");
-  if (!reviewPapers.length) {
-    list.innerHTML = '<div class="activity-empty">No review assignments yet.</div>';
-    return;
-  }
+function wireEvalModal() {
+  const modal = document.getElementById("mp-eval-modal");
+  const close = () => modal?.classList.add("hidden");
+  document.getElementById("mp-eval-close")?.addEventListener("click", close);
+  document.getElementById("mp-eval-cancel")?.addEventListener("click", close);
+  modal?.querySelector(".lm-modal-backdrop")?.addEventListener("click", close);
 
-  list.innerHTML = reviewPapers.map((p) => `
-    <div class="review-card">
-      <div class="review-card-header">
-        <span class="review-card-title">${escapeHtml(p.title)}</span>
-        <span class="status-badge ${p.status.replace(/ /g, '_')}">${p.status.replace(/_/g, " ")}</span>
-      </div>
-      <div class="review-card-meta">
-        Score: ${p.score != null ? `${p.score}/5` : "Pending"} · Version ${p.version || "—"} · ${p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}
-      </div>
-    </div>
-  `).join("");
+  document.getElementById("mp-eval-submit")?.addEventListener("click", async () => {
+    const paperId = modal.dataset.paperId;
+    const reviewerId = modal.dataset.reviewerId;
+    const errorEl = document.getElementById("mp-eval-error");
+    const submitBtn = document.getElementById("mp-eval-submit");
+
+    const starGroups = document.querySelectorAll(".mp-eval-stars");
+    const scores = [];
+    let missing = false;
+
+    starGroups.forEach((g) => {
+      const val = +g.dataset.selected || 0;
+      if (!val) missing = true;
+      scores.push(val);
+    });
+
+    if (missing) {
+      errorEl.textContent = "Please rate all questions before submitting.";
+      errorEl.classList.remove("hidden");
+      return;
+    }
+
+    const comments = document.getElementById("mp-eval-comment")?.value?.trim() || null;
+
+    submitBtn.disabled = true;
+    errorEl.classList.add("hidden");
+    try {
+      await submitEvaluation(paperId, { reviewer_id: reviewerId, scores, comments });
+      close();
+      const updated = await apiRequest("/dashboard");
+      renderPapersTable(updated.papers);
+    } catch (err) {
+      errorEl.textContent = err.message || "Failed to submit evaluation.";
+      errorEl.classList.remove("hidden");
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+}
+
+function wireSubmitModal() {
+  const modal = document.getElementById("mp-submit-modal");
+  const close = () => modal?.classList.add("hidden");
+  document.getElementById("mp-submit-close")?.addEventListener("click", close);
+  document.getElementById("mp-submit-cancel")?.addEventListener("click", close);
+  modal?.querySelector(".lm-modal-backdrop")?.addEventListener("click", close);
+
+  document.getElementById("mp-submit-confirm")?.addEventListener("click", async () => {
+    const aid = modal.dataset.aid;
+    const errorEl = document.getElementById("mp-submit-error");
+    const confirmBtn = document.getElementById("mp-submit-confirm");
+
+    confirmBtn.disabled = true;
+    errorEl?.classList.add("hidden");
+    try {
+      await submitReview(aid, { score: 3, recommendation: "borderline" });
+      close();
+      const updated = await apiRequest("/dashboard");
+      renderPapersTable(updated.papers);
+    } catch (err) {
+      if (errorEl) { errorEl.textContent = err.message || "Failed to submit."; errorEl.classList.remove("hidden"); }
+    } finally {
+      confirmBtn.disabled = false;
+    }
+  });
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

@@ -4,6 +4,41 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
+class ReviewerBrief(BaseModel):
+    """A single reviewer assignment row embedded in LabPaperOut."""
+
+    reviewer_id: uuid.UUID
+    reviewer_name: str | None = None
+    status: str  # pending_acceptance | in_review | review_done | declined | extension_requested
+    deadline: datetime | None = None
+    assignment_id: uuid.UUID | None = None
+    extension_days: int | None = None
+    extension_reason: str | None = None
+
+
+class LabPaperOut(BaseModel):
+    """GET /labs/current/papers — paper row enriched with assignment state."""
+
+    paper_id: uuid.UUID
+    title: str
+    status: str           # raw Paper.status
+    display_status: str   # derived from assignment state for the coordinator view
+    version: str | None = None
+    submitted_at: datetime | None = None
+    created_at: datetime
+    reviewer_name: str | None = None   # primary reviewer (first active); kept for compat
+    reviewer_id: uuid.UUID | None = None
+    decline_info: str | None = None   # e.g. "Jane Doe: conflicting interests"
+    extension_days: int | None = None
+    assignment_id: uuid.UUID | None = None
+    reviewers: list[ReviewerBrief] = []  # all assigned reviewers with individual statuses
+    overleaf_link: str | None = None
+    author_name: str | None = None
+    uploader_id: uuid.UUID | None = None  # author_ids[0] — excluded from reviewer list
+
+    model_config = {"from_attributes": True}
+
+
 # ---------------------------------------------------------------------------
 # Lab / member shapes
 # ---------------------------------------------------------------------------
@@ -33,6 +68,7 @@ class LabMemberResponse(BaseModel):
     email: str
     is_director: bool
     joined_at: datetime
+    current_workload: int = 0
 
 
 class LabMembersList(BaseModel):

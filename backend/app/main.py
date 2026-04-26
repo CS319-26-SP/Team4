@@ -2,10 +2,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.auth.assignments.router import router as assignments_router
+from app.api.v1.auth.evaluations.router import router as evaluations_router
 from app.api.v1.auth.papers.router import router as papers_router
 from app.api.v1.auth.reviews.router import router as reviews_router
 from app.api.v1.auth.router import router as auth_router
 from app.api.v1.auth.users.router import router as users_router
+from app.api.v1.badges.router import router as badges_router
 from app.api.v1.dashboard.router import router as dashboard_router
 from app.api.v1.games.router import router as games_router
 from app.api.v1.health import router as health_router
@@ -33,9 +35,11 @@ def create_app() -> FastAPI:
     app.include_router(users_router, prefix="/api/v1/auth/users", tags=["users"])
     app.include_router(assignments_router, prefix="/api/v1/auth/assignments", tags=["assignments"])
     app.include_router(reviews_router, prefix="/api/v1/auth/assignments", tags=["reviews"])
+    app.include_router(evaluations_router, prefix="/api/v1/auth", tags=["evaluations"])
     app.include_router(venues_router, prefix="/api/v1/venues", tags=["venues"])
     app.include_router(labs_router, prefix="/api/v1/labs", tags=["labs"])
     app.include_router(games_router, prefix="/api/v1/games", tags=["games"])
+    app.include_router(badges_router, prefix="/api/v1/badges", tags=["badges"])
 
     return app
 

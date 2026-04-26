@@ -568,10 +568,6 @@
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span>Submit Paper</span>
           </button>
-          <button class="sidebar-link" data-section="reviews">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838.838-2.872a2 2 0 0 1 .506-.855z"/></svg>
-            <span>Reviews</span>
-          </button>
           <button class="sidebar-link" data-section="venues">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
             <span>Venues</span>
@@ -621,15 +617,20 @@
           </button>
           <h2 id="topbar-title" class="topbar-title">Overview</h2>
           <div class="topbar-right">
-            <button id="dash-switch-lab-btn" class="topbar-lab-switcher" type="button" title="Switch lab">
-              <span id="dash-topbar-lab" class="topbar-lab-name">Lab</span>
-              <span id="dash-topbar-role" class="topbar-role-label">Author</span>
-            </button>
-            <div class="topbar-user">
-              <div class="topbar-avatar" id="dash-avatar">U</div>
-              <div class="topbar-user-info">
-                <span id="dash-user-name" class="topbar-name"></span>
-              </div>
+            <div class="profile-card-wrap">
+              <button id="dash-profile-btn" class="profile-card-btn" type="button" aria-label="Open profile panel">
+                <div class="topbar-avatar" id="dash-avatar">U</div>
+                <div class="profile-card-info">
+                  <span id="dash-user-name" class="topbar-name"></span>
+                  <span class="profile-card-sub">
+                    <span id="dash-topbar-role" class="topbar-role-label"></span>
+                    <span class="profile-card-dot">·</span>
+                    <span id="dash-topbar-lab" class="topbar-lab-name"></span>
+                  </span>
+                </div>
+                <svg class="profile-card-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div id="dash-profile-dropdown" class="profile-dropdown hidden"></div>
             </div>
           </div>
         </header>
@@ -703,41 +704,7 @@
 
           <!-- ===== PAPERS SECTION ===== -->
           <section id="section-papers" class="dash-section hidden">
-            <div class="section-header">
-              <h2>All Papers</h2>
-              <div class="paper-filters">
-                <select id="paper-filter-role" class="dash-select">
-                  <option value="all">All Roles</option>
-                  <option value="author">As Author</option>
-                  <option value="reviewer">As Reviewer</option>
-                </select>
-                <select id="paper-filter-status" class="dash-select">
-                  <option value="all">All Statuses</option>
-                  <option value="draft">Draft</option>
-                  <option value="submitted">Submitted</option>
-                  <option value="under_review">Under Review</option>
-                  <option value="accepted">Accepted</option>
-                  <option value="rejected">Rejected</option>
-                  <option value="revision_requested">Revision Requested</option>
-                </select>
-              </div>
-            </div>
-            <div class="papers-table-wrap" id="papers-table-wrap">
-              <table class="papers-table" id="papers-table">
-                <thead>
-                  <tr>
-                    <th>Title</th>
-                    <th>Role</th>
-                    <th>Status</th>
-                    <th>Version</th>
-                    <th>Score</th>
-                    <th>Date</th>
-                  </tr>
-                </thead>
-                <tbody id="papers-tbody"></tbody>
-              </table>
-              <div class="papers-empty hidden" id="papers-empty">No papers found.</div>
-            </div>
+            <div id="papers-content"><div class="mr-loading">Loading papers...</div></div>
           </section>
 
           <!-- ===== SUBMIT PAPER SECTION ===== -->
@@ -751,37 +718,37 @@
             <div id="submit-paper-success" class="form-success hidden"></div>
 
             <form id="submit-paper-form" class="paper-form" novalidate>
-              <div class="form-row">
-                <label class="form-field full">
+              <!-- Row 1: Title (2/3) + Venue (1/3) -->
+              <div class="form-row" style="grid-template-columns: 2fr 1fr;">
+                <label class="form-field">
                   <span class="form-label">Title *</span>
                   <input type="text" id="sp-title" required maxlength="500" placeholder="Paper title" />
                 </label>
-              </div>
-
-              <div class="form-row">
-                <label class="form-field full">
-                  <span class="form-label">Short description</span>
-                  <textarea id="sp-desc" rows="3" placeholder="One-paragraph summary"></textarea>
-                </label>
-              </div>
-
-              <div class="form-row">
-                <label class="form-field">
-                  <span class="form-label">Subject area</span>
-                  <input type="text" id="sp-subject" placeholder="e.g. Computer Vision" />
-                </label>
-                <label class="form-field">
-                  <span class="form-label">Keywords (comma separated)</span>
-                  <input type="text" id="sp-keywords" placeholder="vision, transformers, NeRF" />
-                </label>
-              </div>
-
-              <div class="form-row">
                 <label class="form-field">
                   <span class="form-label">Venue</span>
                   <select id="sp-venue">
                     <option value="">— None —</option>
                   </select>
+                </label>
+              </div>
+
+              <!-- Row 2: Short desc -->
+              <div class="form-row">
+                <label class="form-field full">
+                  <span class="form-label">Short description</span>
+                  <textarea id="sp-desc" rows="2" placeholder="One-paragraph summary"></textarea>
+                </label>
+              </div>
+
+              <!-- Row 3: Subject | Keywords | Overleaf -->
+              <div class="form-row" style="grid-template-columns: 1fr 1fr 1fr;">
+                <label class="form-field">
+                  <span class="form-label">Subject area</span>
+                  <input type="text" id="sp-subject" placeholder="e.g. Computer Vision" />
+                </label>
+                <label class="form-field">
+                  <span class="form-label">Keywords</span>
+                  <input type="text" id="sp-keywords" placeholder="vision, transformers, NeRF" />
                 </label>
                 <label class="form-field">
                   <span class="form-label">Overleaf link</span>
@@ -789,40 +756,85 @@
                 </label>
               </div>
 
-              <div class="form-row">
-                <label class="form-field check">
-                  <input type="checkbox" id="sp-use-ai" />
-                  <span>Enable AI-assisted review suggestions</span>
-                </label>
-              </div>
-
-              <div class="form-row">
-                <div class="form-field full">
-                  <span class="form-label">Co-authors</span>
-                  <div id="sp-coauthors" class="coauthor-list"></div>
-                  <button type="button" id="sp-coauthor-add" class="btn btn-ghost btn-sm">+ Add co-author</button>
+              <!-- Row 4: Co-authors and File upload + AI check -->
+              <div class="form-row" style="grid-template-columns: 1fr 1fr; align-items: start;">
+                <!-- Left column: Co-authors -->
+                <div class="form-field">
+                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                    <span class="form-label" style="margin-bottom:0;">Co-authors</span>
+                    <button type="button" id="sp-coauthor-add" class="btn btn-ghost btn-sm" style="padding:2px 8px;">+ Add co-author</button>
+                  </div>
+                  <div id="sp-coauthors" class="coauthor-list" style="margin-bottom:0;"></div>
+                </div>
+                <!-- Right column: File & AI -->
+                <div class="form-field" style="gap:14px;">
+                  <label class="form-field" style="margin:0;">
+                    <span class="form-label">Upload PDF</span>
+                    <input type="file" id="sp-file" accept="application/pdf,.pdf,.doc,.docx" />
+                  </label>
+                  <label class="form-field check" style="margin:0; background: var(--bg-input); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-input);">
+                    <input type="checkbox" id="sp-use-ai" />
+                    <span style="font-size: .8rem; font-weight: 600; color: var(--text-primary);">Enable AI-assisted review suggestions</span>
+                  </label>
                 </div>
               </div>
 
-              <div class="form-row">
-                <label class="form-field full">
-                  <span class="form-label">Upload PDF</span>
-                  <input type="file" id="sp-file" accept="application/pdf,.pdf,.doc,.docx" />
-                </label>
-              </div>
-
-              <div class="form-actions">
+              <div class="form-actions" style="margin-top: 8px; border-top: 1px solid var(--gray-200); padding-top: 16px;">
                 <button type="button" id="sp-save-draft" class="btn btn-secondary">Save Draft</button>
                 <button type="submit" id="sp-submit" class="btn btn-primary">Submit for Review</button>
               </div>
             </form>
           </section>
 
-          <!-- ===== REVIEWS SECTION ===== -->
-          <section id="section-reviews" class="dash-section hidden">
-            <h2>My Reviews</h2>
-            <p class="section-desc">Review assignments and their statuses will appear here.</p>
-            <div id="reviews-list" class="reviews-list"></div>
+          <!-- ===== PAPER DETAILS SECTION ===== -->
+          <section id="section-paper-details" class="dash-section hidden">
+            <div class="section-header" style="display:flex; justify-content:space-between; align-items:flex-start;">
+              <div>
+                <button type="button" class="btn btn-ghost btn-sm" id="pd-back-btn" style="margin-bottom: 12px; padding-left: 0;">&larr; Back</button>
+                <h2 id="pd-title" style="margin-bottom: 8px;">Paper Title</h2>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <span id="pd-status" class="am-status pending">Status</span>
+                  <span id="pd-version" style="font-size:.85rem; color:var(--text-secondary);">Version</span>
+                  <span id="pd-submitted" style="font-size:.85rem; color:var(--text-secondary);"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="ld-card" style="margin-bottom: 24px;">
+              <h3 class="ld-card-title" style="margin-bottom: 12px;">Paper Details</h3>
+              <p id="pd-desc" style="font-size:.9rem; color:var(--text-secondary); margin-bottom: 20px;">No description provided.</p>
+              
+              <div class="lm-stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+                <div class="lm-stat-card">
+                  <span class="lm-stat-label">Subject Area</span>
+                  <span class="lm-stat-value" id="pd-subject" style="font-size:1rem; font-weight:500;">—</span>
+                </div>
+                <div class="lm-stat-card">
+                  <span class="lm-stat-label">Keywords</span>
+                  <span class="lm-stat-value" id="pd-keywords" style="font-size:1rem; font-weight:500;">—</span>
+                </div>
+                <div class="lm-stat-card">
+                  <span class="lm-stat-label">Venue</span>
+                  <span class="lm-stat-value" id="pd-venue" style="font-size:1rem; font-weight:500;">—</span>
+                </div>
+                <div class="lm-stat-card">
+                  <span class="lm-stat-label">Co-authors</span>
+                  <span class="lm-stat-value" id="pd-authors" style="font-size:1rem; font-weight:500;">—</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="ld-card" id="pd-overleaf-card" style="margin-bottom: 24px; display: none;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                  <h3 class="ld-card-title">Overleaf Source</h3>
+                  <p class="ld-card-desc">The author has provided an Overleaf link for this paper.</p>
+                </div>
+                <a id="pd-overleaf-link" href="#" target="_blank" class="btn btn-secondary">Open Overleaf</a>
+              </div>
+            </div>
+
+
           </section>
 
           <!-- ===== VENUES (author) ===== -->
@@ -831,7 +843,11 @@
             <p class="section-desc">Conferences, journals, and workshops where papers can be submitted.</p>
 
             <div style="display:flex;justify-content:flex-end;margin-bottom:1rem">
-              <button id="dash-vm-new-btn" class="btn btn-primary" type="button">+ Add Venue</button>
+              <button id="dash-vm-new-btn" class="btn btn-primary" type="button">+ Request Venue Addition</button>
+            </div>
+
+            <div id="dash-vm-success-msg" class="hidden" style="background:var(--color-success-bg);color:var(--color-success);padding:10px 16px;border-radius:8px;margin-bottom:1rem;">
+              Your venue request has been submitted. The lab coordinator will review it.
             </div>
 
             <div class="ld-table-card">
@@ -849,11 +865,12 @@
               <div id="dash-vm-venues-empty" class="ld-empty hidden">No venues added yet.</div>
             </div>
 
-            <!-- Create venue modal (author) -->
+            <!-- Request venue modal (author) -->
             <div id="dash-vm-modal-create" class="lm-modal hidden">
               <div class="lm-modal-backdrop" data-dash-vm-close></div>
               <div class="lm-modal-card">
-                <h3>Add Venue</h3>
+                <h3>Request Venue Addition</h3>
+                <p class="lm-modal-desc">Your request will be sent to your lab coordinator for approval.</p>
                 <form id="dash-vm-create-form">
                   <div class="form-group">
                     <label>Name *</label>
@@ -881,13 +898,14 @@
                   </div>
                   <div style="display:flex;gap:.5rem;justify-content:flex-end">
                     <button type="button" class="btn btn-secondary" data-dash-vm-close>Cancel</button>
-                    <button type="submit" class="btn btn-primary dash-vm-submit">Create</button>
+                    <button type="submit" class="btn btn-primary dash-vm-submit">Submit Request</button>
                   </div>
                 </form>
               </div>
             </div>
           </section>
 
+          <!-- ===== EVALUATE REVIEWER ===== -->
           <!-- ===== LAB MANAGEMENT (lab_director) ===== -->
           <section id="section-lab-management" class="dash-section hidden">
             <h2>Lab Management</h2>
@@ -1004,9 +1022,9 @@
               </button>
             </div>
           </div>
-          <button class="sidebar-link" data-ld-section="assignments">
+          <button class="sidebar-link" data-ld-section="assign-reviewer">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 14l2 2 4-4"/></svg>
-            <span>Assignments</span>
+            <span>Assign Reviewer</span>
           </button>
           <button class="sidebar-link" data-ld-section="venues">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
@@ -1051,16 +1069,21 @@
           </button>
           <h2 id="ld-topbar-title" class="topbar-title">Overview</h2>
           <div class="topbar-right">
-            <button id="ld-switch-lab-btn" class="topbar-lab-switcher" type="button" title="Switch lab">
-              <span id="ld-topbar-lab" class="topbar-lab-name">Lab</span>
-              <span id="ld-topbar-role" class="topbar-role-label">Coordinator</span>
-            </button>
-            <button id="ld-profile-btn" class="topbar-user ld-topbar-user-btn" type="button" aria-label="Open profile">
-              <div class="topbar-avatar" id="ld-avatar">LD</div>
-              <div class="topbar-user-info">
-                <span id="ld-user-name" class="topbar-name">Lab Director</span>
-              </div>
-            </button>
+            <div class="profile-card-wrap">
+              <button id="ld-profile-btn" class="profile-card-btn" type="button" aria-label="Open profile panel">
+                <div class="topbar-avatar" id="ld-avatar">LD</div>
+                <div class="profile-card-info">
+                  <span id="ld-user-name" class="topbar-name"></span>
+                  <span class="profile-card-sub">
+                    <span id="ld-topbar-role" class="topbar-role-label"></span>
+                    <span class="profile-card-dot">·</span>
+                    <span id="ld-topbar-lab" class="topbar-lab-name"></span>
+                  </span>
+                </div>
+                <svg class="profile-card-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div id="ld-profile-dropdown" class="profile-dropdown hidden"></div>
+            </div>
           </div>
         </header>
 
@@ -1085,17 +1108,17 @@
                     <h3 class="ld-card-title">Pending Reviewer Assignments</h3>
                     <p class="ld-card-desc">Papers submitted by lab members awaiting a reviewer.</p>
                   </div>
-                  <button class="ld-card-link" data-ld-nav="assignments">View all →</button>
+                  <button class="ld-card-link" data-ld-nav="assign-reviewer">View all →</button>
                 </div>
                 <div id="ld-pending-preview" class="ld-list"></div>
               </div>
               <div class="ld-card">
                 <div class="ld-card-head">
                   <div>
-                    <h3 class="ld-card-title">Deadlines This Week</h3>
-                    <p class="ld-card-desc">Active reviews with upcoming due dates.</p>
+                    <h3 class="ld-card-title">Approaching Deadlines & Extension Requests</h3>
+                    <p class="ld-card-desc">Reviews due within 7 days and pending extension requests.</p>
                   </div>
-                  <button class="ld-card-link" data-ld-nav="assignments">View all →</button>
+                  <button class="ld-card-link" data-ld-nav="assign-reviewer">View all →</button>
                 </div>
                 <div id="ld-deadlines-preview" class="ld-list"></div>
               </div>
@@ -1135,6 +1158,7 @@
                     <th>Status</th>
                     <th>Version</th>
                     <th>Submitted</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody id="ld-papers-tbody"></tbody>
@@ -1238,15 +1262,26 @@
             </div>
 
             <div class="ld-subsection">
-              <h3 class="ld-subsection-title">Active Reviews</h3>
+              <h3 class="ld-subsection-title">Approaching Deadlines & Extension Requests</h3>
               <div id="ld-active-reviews-list" class="ld-list"></div>
             </div>
           </section>
+
+          <!-- ===== ASSIGN REVIEWER ===== -->
+          <section id="ld-section-assign-reviewer" class="dash-section hidden"></section>
 
           <!-- ===== VENUES ===== -->
           <section id="ld-section-venues" class="dash-section hidden">
             <h2>Venues</h2>
             <p class="section-desc">Manage conferences, journals, and workshops where papers can be submitted.</p>
+
+            <!-- Pending venue requests from authors -->
+            <div id="vm-requests-section" class="hidden" style="margin-bottom:28px;">
+              <div class="lm-subsection-header" style="margin-bottom:12px;">
+                <h3 class="ld-subsection-title">Pending Venue Requests</h3>
+              </div>
+              <div id="vm-requests-list"></div>
+            </div>
 
             <div class="lm-subsection-header" style="margin-bottom:1rem">
               <h3 class="ld-subsection-title">All Venues</h3>
