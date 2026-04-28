@@ -67,6 +67,10 @@ DELETE FROM users           WHERE email LIKE 'itest_%';
 | `test_venue_flow.py` | Direct venue creation, venue request submit/list/approve/reject |
 | `test_paper_flow.py` | Paper create / list / get / update / status transition / file upload — including authorization (only authors edit/upload, only lab members create) |
 | `test_assignment_flow.py` | Director creates assignment, accept/decline by reviewer, force-reassign declined, duplicate prevention, conflict-of-interest block, non-member reviewer block |
+| `test_extension_flow.py` | Reviewer requests extension; director accepts (deadline updated) or rejects (kept); authorization rules |
+| `test_review_flow.py` | Reviewer submits review (must accept first), one review per assignment, GET review, non-assigned blocked |
+| `test_evaluation_flow.py` | Evaluation questions list, reviewers-to-evaluate (only those with completed reviews), submit (with score validation), duplicate 409, list evaluations (author vs coordinator), reviewer summary aggregate |
+| `test_overleaf_agent.py` | Overleaf agent contract on `:8001` (auto-skips when service is down): POST /submissions, GET /jobs/{id}, alias /submissions/{id}, DELETE /jobs/{id}/comments, job lifecycle leaves "queued" |
 
 ## Adding new tests
 
