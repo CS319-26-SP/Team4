@@ -40,7 +40,9 @@
   font-weight: 700;
   font-size: 1.15rem;
   color: var(--brand-600);
+  cursor: pointer;
 }
+.sidebar-logo img { height: 44px !important; width: auto; }
 
 .sidebar-nav {
   flex: 1;

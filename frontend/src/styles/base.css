@@ -112,3 +112,9 @@ body {
 .r2r-logo-dark  { display: none; }   /* lightLogo.png — shown only in dark mode */
 [data-theme="dark"] .r2r-logo-light { display: none; }
 [data-theme="dark"] .r2r-logo-dark  { display: block; }
+
+/* Welcome and auth pages always have a near-black background — always use the light logo */
+.welcome-logo .r2r-logo-light,
+.auth-logo .r2r-logo-light { display: none; }
+.welcome-logo .r2r-logo-dark,
+.auth-logo .r2r-logo-dark  { display: block; }

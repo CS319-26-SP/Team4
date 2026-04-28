@@ -35,11 +35,7 @@ async function _onPapersUpdated() {
   } catch {
     // keep existing render if refetch fails
   }
-  document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
-  document.getElementById("section-papers")?.classList.remove("hidden");
-  document.querySelectorAll(".sidebar-link[data-section]").forEach((l) => l.classList.remove("active"));
-  document.querySelector('.sidebar-link[data-section="papers"]')?.classList.add("active");
-  setText("topbar-title", "My Papers");
+  navigateToSection("papers");
 }
 
 // ── Public entry point ─────────────────────────────────────────────────────
@@ -63,6 +59,8 @@ export async function showDashboard(onLogout, onSwitchLab) {
   populateDashTopbarLab();
   showRoleSidebar(user);
   initSidebarNav();
+  initPopStateNav();
+  document.querySelector("#dashboard-page .sidebar-logo")?.addEventListener("click", () => navigateToSection("overview"));
   window.removeEventListener("papers-updated", _onPapersUpdated);
   window.addEventListener("papers-updated", _onPapersUpdated);
   initSidebarToggle();
@@ -114,15 +112,21 @@ function wireDashSwitchLab(onSwitchLab) {
 }
 
 // ── Profile dropdown ────────────────────────────────────────────────────────
+let _profileDropdownAbort = null;
+
 function initProfileDropdown(user, onSwitchLab) {
   const btn = document.getElementById("dash-profile-btn");
   const dropdown = document.getElementById("dash-profile-dropdown");
   if (!btn || !dropdown) return;
 
+  // Clone button to clear stale listeners from previous lab switches
+  const newBtn = btn.cloneNode(true);
+  btn.parentNode.replaceChild(newBtn, btn);
+
   const isDirector = localStorage.getItem("active_lab_is_director") === "1";
   const labName = localStorage.getItem("active_lab_name") || "—";
 
-  btn.addEventListener("click", (e) => {
+  newBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     const isOpen = !dropdown.classList.contains("hidden");
     if (isOpen) { dropdown.classList.add("hidden"); return; }
@@ -130,11 +134,14 @@ function initProfileDropdown(user, onSwitchLab) {
     dropdown.classList.remove("hidden");
   });
 
+  // Abort previous document listener before adding a new one
+  if (_profileDropdownAbort) _profileDropdownAbort.abort();
+  _profileDropdownAbort = new AbortController();
   document.addEventListener("click", (e) => {
-    if (!dropdown.contains(e.target) && e.target !== btn) {
+    if (!dropdown.contains(e.target) && e.target !== newBtn) {
       dropdown.classList.add("hidden");
     }
-  });
+  }, { signal: _profileDropdownAbort.signal });
 }
 
 function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab) {
@@ -315,51 +322,67 @@ function showRoleSidebar(user) {
 }
 
 // ── Sidebar navigation ─────────────────────────────────────────────────────
+function navigateToSection(section, { pushHash = true } = {}) {
+  document.querySelectorAll(".sidebar-link[data-section]").forEach((l) => l.classList.remove("active"));
+  document.querySelector(`.sidebar-link[data-section="${section}"]`)?.classList.add("active");
+
+  document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
+  const target = document.getElementById(`section-${section}`);
+  if (target) {
+    target.classList.remove("hidden");
+    target.style.animation = "none";
+    void target.offsetHeight;
+    target.style.animation = "";
+  }
+  setText("topbar-title", document.querySelector(`.sidebar-link[data-section="${section}"] span`)?.textContent || "Overview");
+
+  if (section === "submit-paper") showPaperSubmission();
+  else if (section === "venues") showAuthorVenues();
+  else if (section === "game") initGamesHub();
+
+  apiRequest("/dashboard").then((data) => {
+    cachedData = data;
+    if (section === "overview") {
+      renderOverview(data, cachedUser);
+      setTimeout(markAllActivitiesRead, 800);
+    }
+    renderPapersTable(data.papers);
+  }).catch(() => {});
+
+  document.getElementById("dash-sidebar")?.classList.remove("open");
+
+  if (pushHash) {
+    history.pushState({ section }, "", `#/${section}`);
+  } else {
+    history.replaceState({ section }, "", `#/${section}`);
+  }
+}
+
 function initSidebarNav() {
   const links = document.querySelectorAll(".sidebar-link[data-section]");
   links.forEach((link) => {
     const clone = link.cloneNode(true);
     link.parentNode.replaceChild(clone, link);
-    clone.addEventListener("click", () => {
-      const section = clone.dataset.section;
-      // Update active state
-      document.querySelectorAll(".sidebar-link[data-section]").forEach((l) => l.classList.remove("active"));
-      clone.classList.add("active");
-      // Show matching section, hide others
-      document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
-      const target = document.getElementById(`section-${section}`);
-      if (target) {
-        target.classList.remove("hidden");
-        target.style.animation = "none";
-        // eslint-disable-next-line no-void
-        void target.offsetHeight;
-        target.style.animation = "";
-      }
-      // Update topbar title
-      setText("topbar-title", clone.querySelector("span")?.textContent || "Overview");
-
-      if (section === "submit-paper") {
-        showPaperSubmission();
-      } else if (section === "venues") {
-        showAuthorVenues();
-      } else if (section === "game") {
-        initGamesHub();
-      }
-
-      // Refresh dashboard data on every navigation
-      apiRequest("/dashboard").then((data) => {
-        cachedData = data;
-        if (section === "overview") {
-          renderOverview(data, cachedUser);
-          setTimeout(markAllActivitiesRead, 800);
-        }
-        renderPapersTable(data.papers);
-      }).catch(() => {});
-
-      // Close sidebar on mobile
-      document.getElementById("dash-sidebar")?.classList.remove("open");
-    });
+    clone.addEventListener("click", () => navigateToSection(clone.dataset.section));
   });
+
+  // Restore section from hash, or fall back to default
+  const hash = window.location.hash.replace(/^#\//, "");
+  const validSections = ["overview", "papers", "submit-paper", "venues", "game", "profile", "settings"];
+  const initial = validSections.includes(hash) ? hash : "papers";
+  navigateToSection(initial, { pushHash: false });
+}
+
+let _popStateAbort = null;
+function initPopStateNav() {
+  if (_popStateAbort) _popStateAbort.abort();
+  _popStateAbort = new AbortController();
+  const validSections = ["overview", "papers", "submit-paper", "venues", "game", "profile", "settings"];
+  window.addEventListener("popstate", () => {
+    if (document.getElementById("dashboard-page")?.classList.contains("hidden")) return;
+    const hash = window.location.hash.replace(/^#\//, "");
+    if (validSections.includes(hash)) navigateToSection(hash, { pushHash: false });
+  }, { signal: _popStateAbort.signal });
 }
 
 function initSidebarToggle() {

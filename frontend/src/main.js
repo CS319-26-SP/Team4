@@ -78,9 +78,9 @@ if (isAuthenticated()) {
   if (authPage) authPage.classList.add("hidden");
   resumeSession();
 } else {
-  // Show welcome page, hide auth page
-  if (authPage) authPage.classList.add("hidden");
-  initWelcomePage((mode) => {
+  const initHash = window.location.hash.replace(/^#\//, "");
+  // Shared welcome → auth callback (used both on initial load and on direct #/login navigation)
+  const showAuthPage = (mode) => {
     applyAuthMode(mode || "reviewer");
     if (welcomePage) welcomePage.classList.add("hidden");
     if (authPage) authPage.classList.remove("hidden");
@@ -88,18 +88,47 @@ if (isAuthenticated()) {
       gsap.from(".auth-logo", { y: -20, opacity: 0, duration: 0.6, ease: "power3.out" });
       gsap.from(".auth-card",  { y: 40,  opacity: 0, duration: 0.8, ease: "power3.out", delay: 0.05 });
     }
-  });
-  // Back button on auth page → return to welcome
-  document.getElementById("auth-back-btn")?.addEventListener("click", () => {
+  };
+
+  const showWelcomePage = () => {
     if (authPage) authPage.classList.add("hidden");
     if (welcomePage) {
+      history.replaceState(null, "", "#/welcome");
       welcomePage.classList.remove("hidden");
-      // The transitionToAuth() animation left inline opacity/transform on
-      // the welcome content — clear them so the page is visible again.
-      if (window.gsap) {
-        gsap.set(".welcome-content, .bg-orb, .bg-noise", { clearProps: "all" });
-      }
+      if (window.gsap) gsap.set(".welcome-content, .bg-orb, .bg-noise", { clearProps: "all" });
       window.scrollTo({ top: 0, behavior: "auto" });
+    }
+  };
+
+  if (initHash === "login" || initHash === "register") {
+    // Direct navigation to auth page via URL
+    if (welcomePage) welcomePage.classList.add("hidden");
+    if (authPage) authPage.classList.remove("hidden");
+    applyAuthMode("reviewer");
+    switchTab(initHash);
+    initWelcomePage(showAuthPage); // wire welcome buttons so back→CTA works
+  } else {
+    // Show welcome page
+    history.replaceState(null, "", "#/welcome");
+    if (authPage) authPage.classList.add("hidden");
+    initWelcomePage(showAuthPage);
+  }
+
+  // Use event delegation so the listener survives any inner DOM replacements
+  authPage?.addEventListener("click", (e) => {
+    if (e.target.closest("#auth-back-btn")) showWelcomePage();
+  });
+
+  // Handle browser back/forward between #/welcome, #/login, #/register
+  window.addEventListener("hashchange", () => {
+    if (isAuthenticated()) return;
+    const h = window.location.hash.replace(/^#\//, "");
+    if (h === "welcome" || h === "") {
+      showWelcomePage();
+    } else if (h === "login" || h === "register") {
+      if (welcomePage) welcomePage.classList.add("hidden");
+      if (authPage) authPage.classList.remove("hidden");
+      switchTab(h);
     }
   });
 }
@@ -130,6 +159,7 @@ function initTabs() {
 }
 
 function switchTab(tab) {
+  history.replaceState(null, "", tab === "login" ? "#/login" : "#/register");
   const isLogin = tab === "login";
   const mode    = getAuthMode();
 
@@ -233,6 +263,8 @@ function goToDashboard(user, activeLab) {
         name: localStorage.getItem("active_lab_name") || "Lab",
         is_director: localStorage.getItem("active_lab_is_director") === "1",
       };
+      // Clear hash so the new dashboard initializes to its default section
+      history.replaceState(null, "", "#/");
       goToDashboard(user, lab);
     } else {
       routePostAuth();
@@ -273,6 +305,11 @@ function logout() {
   document.getElementById("lab-director-page")?.classList.add("hidden");
   document.getElementById("select-lab-page")?.classList.add("hidden");
   document.getElementById("auth-page")?.classList.add("hidden");
+  document.getElementById("login-form")?.reset();
+  document.getElementById("register-form")?.reset();
+  // Reset tab state first, then override URL to #/welcome (switchTab writes #/login)
+  switchTab("login");
+  history.replaceState(null, "", "#/welcome");
   if (welcomePage) {
     welcomePage.classList.remove("hidden");
     if (window.gsap) {
@@ -289,7 +326,4 @@ function logout() {
       }
     });
   }
-  document.getElementById("login-form")?.reset();
-  document.getElementById("register-form")?.reset();
-  switchTab("login");
 }

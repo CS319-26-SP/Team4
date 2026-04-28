@@ -75,12 +75,16 @@ export async function showLabDirectorDashboard(onLogout, onSwitchLab) {
   wireSettingsForms(currentData.user, currentData.lab);
 
   initSidebarNav();
+  initLdPopStateNav();
+  document.querySelector("#lab-director-page .sidebar-logo")?.addEventListener("click", () => navigateToLdSection("overview"));
   initSidebarToggle();
   initThemeToggle();
   initProfileDropdown(currentData.user, currentData.lab, onSwitchLab);
   wireLogout(onLogout);
   wireSwitchLab(onSwitchLab);
 }
+
+let _ldProfileDropdownAbort = null;
 
 function initProfileDropdown(user, lab, onSwitchLab) {
   const btn = document.getElementById("ld-profile-btn");
@@ -96,11 +100,13 @@ function initProfileDropdown(user, lab, onSwitchLab) {
     dropdown.classList.toggle("hidden");
   });
 
+  if (_ldProfileDropdownAbort) _ldProfileDropdownAbort.abort();
+  _ldProfileDropdownAbort = new AbortController();
   document.addEventListener("click", (e) => {
     if (!dropdown.contains(e.target) && e.target !== newBtn) {
       dropdown.classList.add("hidden");
     }
-  });
+  }, { signal: _ldProfileDropdownAbort.signal });
 
   const labName = localStorage.getItem("active_lab_name") || lab?.name || "Lab";
   const activeLabId = localStorage.getItem("active_lab_id");
@@ -761,6 +767,42 @@ function wireSettingsForms(user, lab) {
 }
 
 // ── Sidebar navigation ─────────────────────────────────────────────────────
+function navigateToLdSection(section, { pushHash = true } = {}) {
+  document
+    .querySelectorAll("#lab-director-page .sidebar-link[data-ld-section]")
+    .forEach((l) => l.classList.remove("active"));
+  document
+    .querySelector(`#lab-director-page .sidebar-link[data-ld-section="${section}"]`)
+    ?.classList.add("active");
+
+  document
+    .querySelectorAll("#lab-director-page .dash-section")
+    .forEach((s) => s.classList.add("hidden"));
+  const target = document.getElementById(`ld-section-${section}`);
+  if (target) {
+    target.classList.remove("hidden");
+    target.style.animation = "none";
+    void target.offsetHeight;
+    target.style.animation = "";
+  }
+  setText(
+    "ld-topbar-title",
+    document.querySelector(`#lab-director-page .sidebar-link[data-ld-section="${section}"] span`)?.textContent || ""
+  );
+  document.getElementById("ld-sidebar")?.classList.remove("open");
+
+  if (section === "lab-members" || section === "lab-settings") showLabManagement(section);
+  if (section === "lab-papers") refreshLabPapers();
+  if (section === "venues") showVenueManagement();
+  if (section === "assign-reviewer") showAssignmentManagement();
+
+  if (pushHash) {
+    history.pushState({ section }, "", `#/ld/${section}`);
+  } else {
+    history.replaceState({ section }, "", `#/ld/${section}`);
+  }
+}
+
 function initSidebarNav() {
   // Expandable Lab Management group
   const toggle = document.getElementById("ld-lab-mgmt-toggle");
@@ -779,40 +821,14 @@ function initSidebarNav() {
   links.forEach((link) => {
     const clone = link.cloneNode(true);
     link.parentNode.replaceChild(clone, link);
-    clone.addEventListener("click", () => {
-      const section = clone.dataset.ldSection;
-      document
-        .querySelectorAll("#lab-director-page .sidebar-link[data-ld-section]")
-        .forEach((l) => l.classList.remove("active"));
-      clone.classList.add("active");
-
-      document
-        .querySelectorAll("#lab-director-page .dash-section")
-        .forEach((s) => s.classList.add("hidden"));
-      const target = document.getElementById(`ld-section-${section}`);
-      if (target) {
-        target.classList.remove("hidden");
-        target.style.animation = "none";
-        void target.offsetHeight;
-        target.style.animation = "";
-      }
-      setText("ld-topbar-title", clone.querySelector("span")?.textContent || "");
-      document.getElementById("ld-sidebar")?.classList.remove("open");
-
-      if (section === "lab-members" || section === "lab-settings") {
-        showLabManagement(section);
-      }
-      if (section === "lab-papers") {
-        refreshLabPapers();
-      }
-      if (section === "venues") {
-        showVenueManagement();
-      }
-      if (section === "assign-reviewer") {
-        showAssignmentManagement();
-      }
-    });
+    clone.addEventListener("click", () => navigateToLdSection(clone.dataset.ldSection));
   });
+
+  // Restore section from hash, or fall back to default
+  const hash = window.location.hash.replace(/^#\/ld\//, "");
+  const validLdSections = ["overview", "assign-reviewer", "lab-members", "lab-papers", "lab-settings", "venues", "profile", "settings"];
+  const initial = validLdSections.includes(hash) ? hash : "overview";
+  navigateToLdSection(initial, { pushHash: false });
 
   // Wire data-ld-nav shortcut buttons (e.g. "View all →" on overview cards)
   document.querySelectorAll("#lab-director-page [data-ld-nav]").forEach((btn) => {
@@ -823,6 +839,18 @@ function initSidebarNav() {
       if (target) target.click();
     });
   });
+}
+
+let _ldPopStateAbort = null;
+function initLdPopStateNav() {
+  if (_ldPopStateAbort) _ldPopStateAbort.abort();
+  _ldPopStateAbort = new AbortController();
+  const validLdSections = ["overview", "assign-reviewer", "lab-members", "lab-papers", "lab-settings", "venues", "profile", "settings"];
+  window.addEventListener("popstate", () => {
+    if (document.getElementById("lab-director-page")?.classList.contains("hidden")) return;
+    const hash = window.location.hash.replace(/^#\/ld\//, "");
+    if (validLdSections.includes(hash)) navigateToLdSection(hash, { pushHash: false });
+  }, { signal: _ldPopStateAbort.signal });
 }
 
 function initSidebarToggle() {
@@ -884,23 +912,8 @@ function escapeAttr(s) {
 }
 
 function navigateToAssignReviewer(paperId) {
-  // Update sidebar active state
-  document.querySelectorAll("#lab-director-page .sidebar-link[data-ld-section]")
-    .forEach((l) => l.classList.remove("active"));
-  const sidebarLink = document.querySelector('#lab-director-page .sidebar-link[data-ld-section="assign-reviewer"]');
-  if (sidebarLink) sidebarLink.classList.add("active");
-
-  // Show the section
-  document.querySelectorAll("#lab-director-page .dash-section")
-    .forEach((s) => s.classList.add("hidden"));
-  const section = document.getElementById("ld-section-assign-reviewer");
-  if (section) section.classList.remove("hidden");
-
-  setText("ld-topbar-title", "Assign Reviewer");
-  document.getElementById("ld-sidebar")?.classList.remove("open");
-
   preSelectPaper(paperId);
-  showAssignmentManagement();
+  navigateToLdSection("assign-reviewer");
 }
 
 function formatRelative(iso) {
