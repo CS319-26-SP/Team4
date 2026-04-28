@@ -8,10 +8,11 @@ from datetime import datetime, timedelta, timezone, date
 
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
+from app.models.lab import Lab, LabDirector, LabMember
 from app.models.user import User
 from app.models.assignment import Assignment
 from app.models.paper import Paper
-from app.models.lab import LabDirector, LabMember
+from app.api.v1.labs.dependencies import get_active_lab
 
 router = APIRouter()
 
@@ -86,14 +87,15 @@ def _derive_status(assignment: Assignment) -> str:
 @router.get("", response_model=list[AssignmentOut])
 async def list_assignments(
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """List all assignments for the current reviewer."""
+    """List assignments for the current reviewer, scoped to the active lab."""
     stmt = (
         select(Assignment, Paper.title, Paper.version, User.email, User.full_name)
         .join(Paper, Paper.paper_id == Assignment.paper_id)
         .outerjoin(User, User.user_id == Assignment.reviewer_id)
-        .where(Assignment.reviewer_id == current_user.user_id)
+        .where(Assignment.reviewer_id == current_user.user_id, Paper.lab_id == active_lab.lab_id)
         .order_by(Assignment.created_at.desc())
     )
     result = await db.execute(stmt)

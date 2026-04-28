@@ -126,7 +126,7 @@ export async function showAssignmentManagement() {
 }
 
 let cachedMembers = [];
-let cachedPaperUploaderIds = {};  // paper_id → uploader_id (author_ids[0] only)
+let cachedPaperAuthorIds = {};  // paper_id → Set<user_id string> of all authors
 let cachedAssigned = [];
 
 async function loadAll() {
@@ -137,9 +137,9 @@ async function loadAll() {
     ]);
     cachedMembers = (membersRes.members || []).filter((m) => !m.is_director);
 
-    // Only exclude the paper uploader (author_ids[0]), not all co-authors
-    cachedPaperUploaderIds = Object.fromEntries(
-      papers.map((p) => [String(p.paper_id), p.uploader_id ? String(p.uploader_id) : null])
+    // Cache all author_ids per paper so every author is excluded from reviewer list
+    cachedPaperAuthorIds = Object.fromEntries(
+      papers.map((p) => [String(p.paper_id), new Set((p.author_ids || []).map(String))])
     );
 
     const unassigned = papers.filter(
@@ -520,11 +520,9 @@ function _workloadBar(wl = 0) {
 function populateReviewerList() {
   const container = document.getElementById("am-reviewer-list");
   if (!container) return;
-  const uploaderId = cachedPaperUploaderIds[String(selectedPaperId)];
-  // Exclude only the paper uploader (not all co-authors)
-  const eligible = cachedMembers.filter(
-    (m) => !uploaderId || String(m.user_id) !== uploaderId
-  );
+  const authorIds = cachedPaperAuthorIds[String(selectedPaperId)] || new Set();
+  // Exclude all authors of the paper — they cannot review their own paper
+  const eligible = cachedMembers.filter((m) => !authorIds.has(String(m.user_id)));
 
   if (!eligible.length) {
     container.innerHTML = '<div style="padding:10px;font-size:.84rem;color:#64748b;">No eligible reviewers.</div>';

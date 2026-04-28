@@ -1,34 +1,30 @@
 // ---------------------------------------------------------------------------
 // paper-submission.js — "Submit Paper" dashboard section controller
-//
-// Wires the submit-paper form to the real backend:
-//   POST /auth/papers           — create draft (requires overleaf_link)
-//   PATCH /auth/papers/{id}/status — flip draft → submitted
-//   GET  /venues                — populate venue dropdown
 // ---------------------------------------------------------------------------
 import { apiRequest } from "../services/api.js";
-import {
-  createPaper,
-  updatePaperStatus,
-} from "./papers.js";
+import { createPaper, updatePaperStatus } from "./papers.js";
+import { getCurrentUser } from "../services/lab-api.js";
 
 let inited = false;
 let venuesLoaded = false;
+
+// Lab members available as co-authors, and the currently selected ones
+let availableMembers = [];          // [{user_id, full_name, email}] — excludes current user
+let selectedCoAuthors = [];         // [{user_id, name, email}]
 
 /** Called by dashboard.js whenever the Submit Paper section is shown. */
 export function showPaperSubmission() {
   if (!inited) {
     wireForm();
-    addCoAuthorRow();
     inited = true;
   }
-  if (!venuesLoaded) {
-    loadVenues();
-  }
+  if (!venuesLoaded) loadVenues();
+  // Always refresh members so lab switches are reflected
+  loadMembers();
   clearMessages();
 }
 
-// ── Venues ────────────────────────────────────────────────────────────────
+// ── Venues ─────────────────────────────────────────────────────────────────
 
 async function loadVenues() {
   const select = document.getElementById("sp-venue");
@@ -43,39 +39,100 @@ async function loadVenues() {
     }
     venuesLoaded = true;
   } catch {
-    // Non-fatal — user can still submit without a venue.
+    // Non-fatal
   }
 }
 
-// ── Co-author rows ────────────────────────────────────────────────────────
+// ── Lab members ─────────────────────────────────────────────────────────────
 
-function addCoAuthorRow(prefill = { name: "", email: "" }) {
+async function loadMembers() {
+  try {
+    const [res, me] = await Promise.all([
+      apiRequest("/labs/current/directory"),
+      getCurrentUser().catch(() => null),
+    ]);
+    const currentUserId = me?.user_id ? String(me.user_id) : "";
+    availableMembers = (res.members || []).filter(
+      (m) => String(m.user_id) !== currentUserId
+    );
+    renderMemberPicker();
+  } catch {
+    availableMembers = [];
+    renderMemberPicker();
+  }
+}
+
+function renderMemberPicker() {
+  const pickerWrap = document.getElementById("sp-member-picker-wrap");
+  if (!pickerWrap) return;
+
+  // Build the set of already-selected user_ids for the dropdown
+  const selectedIds = new Set(selectedCoAuthors.map((c) => c.user_id));
+  const unselected = availableMembers.filter((m) => !selectedIds.has(m.user_id));
+
+  pickerWrap.innerHTML = unselected.length
+    ? `<select id="sp-member-select" class="ld-input" style="flex:1;font-size:.82rem;">
+        <option value="">— Select a lab member —</option>
+        ${unselected.map((m) => `<option value="${escAttr(m.user_id)}">${escHtml(m.full_name || m.email)} &lt;${escHtml(m.email)}&gt;</option>`).join("")}
+       </select>
+       <button type="button" id="sp-coauthor-add" class="btn btn-ghost btn-sm" style="padding:2px 10px;white-space:nowrap;">+ Add</button>`
+    : `<span style="font-size:.82rem;color:var(--text-secondary);">All lab members added.</span>`;
+
+  document.getElementById("sp-coauthor-add")?.addEventListener("click", () => {
+    const sel = document.getElementById("sp-member-select");
+    if (!sel || !sel.value) return;
+    const member = availableMembers.find((m) => m.user_id === sel.value);
+    if (!member) return;
+    selectedCoAuthors.push({ user_id: member.user_id, name: member.full_name || member.email, email: member.email });
+    renderCoAuthorTags();
+    renderMemberPicker();
+  });
+}
+
+function renderCoAuthorTags() {
   const list = document.getElementById("sp-coauthors");
   if (!list) return;
-  const row = document.createElement("div");
-  row.className = "coauthor-row";
-  row.innerHTML = `
-    <input type="text"  class="ca-name"  placeholder="Full name" value="${escapeAttr(prefill.name)}" />
-    <input type="email" class="ca-email" placeholder="Email"    value="${escapeAttr(prefill.email)}" />
-    <button type="button" class="btn btn-ghost btn-sm ca-remove">×</button>
-  `;
-  row.querySelector(".ca-remove").addEventListener("click", () => row.remove());
-  list.appendChild(row);
+  if (!selectedCoAuthors.length) {
+    list.innerHTML = '<span style="font-size:.8rem;color:var(--text-secondary);">No co-authors added.</span>';
+    return;
+  }
+  list.innerHTML = selectedCoAuthors.map((ca, idx) => `
+    <div class="coauthor-row" style="display:flex;align-items:center;gap:8px;padding:4px 0;">
+      <span style="font-size:.83rem;flex:1;">${escHtml(ca.name)} <span style="color:var(--text-secondary);">&lt;${escHtml(ca.email)}&gt;</span></span>
+      <button type="button" class="btn btn-ghost btn-sm ca-remove" data-idx="${idx}" style="padding:1px 6px;color:#ef4444;">×</button>
+    </div>`).join("");
+
+  list.querySelectorAll(".ca-remove").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = parseInt(btn.dataset.idx, 10);
+      selectedCoAuthors.splice(idx, 1);
+      renderCoAuthorTags();
+      renderMemberPicker();
+    });
+  });
 }
 
 function collectCoAuthors() {
-  return Array.from(document.querySelectorAll("#sp-coauthors .coauthor-row"))
-    .map((row) => ({
-      name:  row.querySelector(".ca-name").value.trim(),
-      email: row.querySelector(".ca-email").value.trim(),
-    }))
-    .filter((ca) => ca.name && ca.email);
+  return selectedCoAuthors.map((ca) => ({ name: ca.name, email: ca.email }));
 }
 
-// ── Form wiring ───────────────────────────────────────────────────────────
+// ── Form wiring ─────────────────────────────────────────────────────────────
 
 function wireForm() {
-  document.getElementById("sp-coauthor-add")?.addEventListener("click", () => addCoAuthorRow());
+  // Inject the member picker wrapper right before the co-author tag list
+  const coauthorsEl = document.getElementById("sp-coauthors");
+  if (coauthorsEl && !document.getElementById("sp-member-picker-wrap")) {
+    const wrap = document.createElement("div");
+    wrap.id = "sp-member-picker-wrap";
+    wrap.style.cssText = "display:flex;gap:6px;align-items:center;margin-bottom:6px;";
+    coauthorsEl.parentElement.insertBefore(wrap, coauthorsEl);
+  }
+
+  // Hide the original static "Add co-author" button — we replaced it
+  const staticAddBtn = document.getElementById("sp-coauthor-add");
+  if (staticAddBtn && !staticAddBtn.closest("#sp-member-picker-wrap")) {
+    staticAddBtn.style.display = "none";
+  }
 
   const form = document.getElementById("submit-paper-form");
   form?.addEventListener("submit", (e) => {
@@ -86,6 +143,8 @@ function wireForm() {
   document.getElementById("sp-save-draft")?.addEventListener("click", () => {
     handleSave({ submit: false });
   });
+
+  renderCoAuthorTags();
 }
 
 function readFormPayload() {
@@ -149,12 +208,12 @@ async function handleSave({ submit }) {
 
 function resetForm() {
   document.getElementById("submit-paper-form")?.reset();
-  const list = document.getElementById("sp-coauthors");
-  if (list) list.innerHTML = "";
-  addCoAuthorRow();
+  selectedCoAuthors = [];
+  renderCoAuthorTags();
+  renderMemberPicker();
 }
 
-// ── UI helpers ────────────────────────────────────────────────────────────
+// ── UI helpers ──────────────────────────────────────────────────────────────
 
 function showError(msg) {
   const el = document.getElementById("submit-paper-error");
@@ -180,6 +239,12 @@ function setLoading(btn, loading) {
   btn.disabled = loading;
 }
 
-function escapeAttr(s) {
+function escHtml(s) {
+  const d = document.createElement("div");
+  d.textContent = s ?? "";
+  return d.innerHTML;
+}
+
+function escAttr(s) {
   return String(s ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }

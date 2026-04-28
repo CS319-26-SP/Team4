@@ -6,9 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
+from app.models.lab import Lab
 from app.models.user import User
 from app.models.paper import Paper, CoAuthor
-from app.models.venue import Venue
+from app.api.v1.labs.dependencies import get_active_lab
 
 router = APIRouter()
 
@@ -81,29 +82,25 @@ class PaperStatusUpdate(BaseModel):
 async def list_papers(
     role: Optional[str] = Query(None, description="Filter by role: author or reviewer"),
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """List papers for the current user.
-
-    - role=author  → papers where user is in author_ids
-    - role=reviewer → papers where user has an assignment
-    - no role → all papers related to user
-    """
+    """List papers for the current user, scoped to the active lab."""
     uid = current_user.user_id
+    lab_id = active_lab.lab_id
 
     if role == "reviewer":
         from app.models.assignment import Assignment
         stmt = (
             select(Paper)
             .join(Assignment, Assignment.paper_id == Paper.paper_id)
-            .where(Assignment.reviewer_id == uid)
+            .where(Assignment.reviewer_id == uid, Paper.lab_id == lab_id)
             .order_by(Paper.created_at.desc())
         )
     else:
-        # Default: author papers (user in author_ids)
         stmt = (
             select(Paper)
-            .where(Paper.author_ids.contains([uid]))
+            .where(Paper.author_ids.contains([uid]), Paper.lab_id == lab_id)
             .order_by(Paper.created_at.desc())
         )
 
@@ -115,10 +112,13 @@ async def list_papers(
 async def get_paper(
     paper_id: UUID,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Get a single paper by ID."""
-    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    """Get a single paper by ID, scoped to the active lab."""
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
     paper = result.scalar_one_or_none()
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
@@ -129,15 +129,11 @@ async def get_paper(
 async def create_paper(
     payload: PaperCreate,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Create a new paper (author submission)."""
-    from app.models.lab import LabMember
-
-    # Resolve user's lab
-    lab_stmt = select(LabMember.lab_id).where(LabMember.user_id == current_user.user_id)
-    lab_result = await db.execute(lab_stmt)
-    lab_id = lab_result.scalar_one_or_none()
+    """Create a new paper (author submission) in the active lab."""
+    lab_id = active_lab.lab_id
     if not lab_id:
         raise HTTPException(
             status_code=400,
@@ -175,15 +171,18 @@ async def update_paper(
     paper_id: UUID,
     payload: PaperUpdate,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Update paper details."""
-    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
     paper = result.scalar_one_or_none()
-    
+
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
-        
+
     if current_user.user_id not in paper.author_ids:
         raise HTTPException(status_code=403, detail="Not authorized to edit this paper")
 
@@ -201,10 +200,13 @@ async def update_paper_status(
     paper_id: UUID,
     payload: PaperStatusUpdate,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Update paper status (submit, accept, reject, etc.)."""
-    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
     paper = result.scalar_one_or_none()
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
@@ -237,16 +239,18 @@ async def upload_paper_file(
     paper_id: UUID,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Upload a PDF or document for a specific paper."""
-    # Verify paper exists and belongs to user
-    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
     paper = result.scalar_one_or_none()
-    
+
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
-        
+
     if current_user.user_id not in paper.author_ids:
         raise HTTPException(status_code=403, detail="Not authorized to upload for this paper")
 

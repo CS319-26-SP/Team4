@@ -183,7 +183,7 @@ async def submit_evaluation(
     - `scores` must have exactly as many entries as there are evaluation questions.
     - Each score must be between 1 and the question's max_score (default 5).
     """
-    await _require_paper_author(paper_id, current_user.user_id, db)
+    paper = await _require_paper_author(paper_id, current_user.user_id, db)
 
     # Verify the reviewer has a completed review for this paper
     review_check = await db.execute(
@@ -260,7 +260,10 @@ async def submit_evaluation(
     new_point = float(avg_result.scalar_one() or average)
 
     member_result = await db.execute(
-        select(LabMember).where(LabMember.user_id == payload.reviewer_id)
+        select(LabMember).where(
+            LabMember.user_id == payload.reviewer_id,
+            LabMember.lab_id == paper.lab_id,
+        )
     )
     member = member_result.scalar_one_or_none()
     if member:

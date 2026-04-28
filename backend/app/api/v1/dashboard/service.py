@@ -73,23 +73,26 @@ def compute_badge(role: str, points: float, paper_count: int) -> BadgeInfo:
 # ---------------------------------------------------------------------------
 # Personal stats
 # ---------------------------------------------------------------------------
-async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID) -> DashboardStats:
+async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> DashboardStats:
     uid = user_id
 
-    # Papers authored (user_id in author_ids array)
+    # Papers authored in this lab
     authored = await db.execute(
-        select(func.count()).select_from(Paper).where(Paper.author_ids.any(uid))
+        select(func.count()).select_from(Paper).where(
+            Paper.author_ids.any(uid), Paper.lab_id == lab_id
+        )
     )
     total_authored = authored.scalar() or 0
 
-    # Assignments as reviewer
+    # Assignments as reviewer in this lab
     assignments_q = await db.execute(
-        select(Assignment).where(Assignment.reviewer_id == uid)
+        select(Assignment)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .where(Assignment.reviewer_id == uid, Paper.lab_id == lab_id)
     )
     assignments = assignments_q.scalars().all()
 
     assignment_ids = [a.assignment_id for a in assignments]
-    completed_ids = [a.assignment_id for a in assignments if a.accepted is True]
     pending = sum(1 for a in assignments if a.accepted is None)
 
     # Reviews completed
@@ -100,20 +103,19 @@ async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID) -> DashboardS
     total_reviewed = len(reviews)
     avg_score = sum(r.score for r in reviews) / total_reviewed if total_reviewed else 0.0
 
-    # Papers statuses for this author
+    # Paper statuses for this author in this lab
     papers_q = await db.execute(
-        select(Paper).where(Paper.author_ids.any(uid))
+        select(Paper).where(Paper.author_ids.any(uid), Paper.lab_id == lab_id)
     )
     papers = papers_q.scalars().all()
     in_review = sum(1 for p in papers if p.status in ("under_review", "in_review"))
     accepted = sum(1 for p in papers if p.status == "accepted")
     rejected = sum(1 for p in papers if p.status == "rejected")
 
-    # Reviewer points are now per-lab on lab_members; aggregate across all
-    # labs the user belongs to for the personal dashboard header.
+    # Reviewer points for this specific lab
     points_q = await db.execute(
-        select(func.coalesce(func.sum(LabMember.reviewer_point), 0.0))
-        .where(LabMember.user_id == uid)
+        select(func.coalesce(LabMember.reviewer_point, 0.0))
+        .where(LabMember.user_id == uid, LabMember.lab_id == lab_id)
     )
     reviewer_points = float(points_q.scalar() or 0.0)
 
@@ -134,7 +136,7 @@ async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID) -> DashboardS
 # Recent activities
 # ---------------------------------------------------------------------------
 async def get_recent_activities(
-    db: AsyncSession, user_id: uuid.UUID, limit: int = 10
+    db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID, limit: int = 10
 ) -> list[ActivityItem]:
     activities: list[ActivityItem] = []
 
@@ -142,10 +144,10 @@ async def get_recent_activities(
     user_q = await db.execute(select(User.full_name).where(User.user_id == user_id))
     user_name = user_q.scalar() or "Unknown"
 
-    # Recent papers by this author
+    # Recent papers by this author in this lab
     papers_q = await db.execute(
         select(Paper)
-        .where(Paper.author_ids.any(user_id))
+        .where(Paper.author_ids.any(user_id), Paper.lab_id == lab_id)
         .order_by(Paper.created_at.desc())
         .limit(limit)
     )
@@ -159,10 +161,11 @@ async def get_recent_activities(
             )
         )
 
-    # Recent assignments for this reviewer
+    # Recent assignments for this reviewer in this lab
     assign_q = await db.execute(
         select(Assignment)
-        .where(Assignment.reviewer_id == user_id)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .where(Assignment.reviewer_id == user_id, Paper.lab_id == lab_id)
         .order_by(Assignment.created_at.desc())
         .limit(limit)
     )
@@ -191,9 +194,11 @@ async def get_recent_activities(
             )
         )
 
-    # Recent reviews submitted by this reviewer
+    # Recent reviews submitted by this reviewer in this lab
     assign_ids_q = await db.execute(
-        select(Assignment.assignment_id).where(Assignment.reviewer_id == user_id)
+        select(Assignment.assignment_id)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .where(Assignment.reviewer_id == user_id, Paper.lab_id == lab_id)
     )
     assign_ids = [r[0] for r in assign_ids_q.all()]
     if assign_ids:
@@ -224,13 +229,14 @@ async def get_recent_activities(
                 )
             )
 
-    # Extension decisions for this reviewer
+    # Extension decisions for this reviewer in this lab
     ext_q = await db.execute(
         select(Assignment, Paper.title, User.full_name)
         .join(Paper, Paper.paper_id == Assignment.paper_id)
         .join(User, User.user_id == Assignment.assigned_by)
         .where(
             Assignment.reviewer_id == user_id,
+            Paper.lab_id == lab_id,
             Assignment.extension_approved.isnot(None),
             Assignment.extension_decided_at.isnot(None),
         )
@@ -265,19 +271,23 @@ async def get_recent_activities(
 # ---------------------------------------------------------------------------
 # Papers list
 # ---------------------------------------------------------------------------
-async def get_user_papers(db: AsyncSession, user_id: uuid.UUID) -> list[PaperRow]:
+async def get_user_papers(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> list[PaperRow]:
     rows: list[PaperRow] = []
 
-    # ── Author papers ──────────────────────────────────────────────────────────
+    # ── Author papers in this lab ──────────────────────────────────────────────
     papers_q = await db.execute(
-        select(Paper).where(Paper.author_ids.any(user_id)).order_by(Paper.created_at.desc())
+        select(Paper)
+        .where(Paper.author_ids.any(user_id), Paper.lab_id == lab_id)
+        .order_by(Paper.created_at.desc())
     )
     author_papers = papers_q.scalars().all()
 
-    # ── Reviewer papers (via assignments) ─────────────────────────────────────
+    # ── Reviewer papers (via assignments) in this lab ─────────────────────────
     STATUS_PRIORITY = {"in_progress": 0, "pending": 1, "completed": 2, "declined": 3}
     assign_q = await db.execute(
-        select(Assignment).where(Assignment.reviewer_id == user_id)
+        select(Assignment)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .where(Assignment.reviewer_id == user_id, Paper.lab_id == lab_id)
     )
     best_assignment: dict[uuid.UUID, tuple[Assignment, str]] = {}
     for a in assign_q.scalars().all():
@@ -434,15 +444,7 @@ async def get_admin_stats(db: AsyncSession) -> AdminStats:
 # ---------------------------------------------------------------------------
 # Lab director stats
 # ---------------------------------------------------------------------------
-async def get_lab_stats(db: AsyncSession, user_id: uuid.UUID) -> LabStats | None:
-    # Find which lab this director manages
-    dir_q = await db.execute(
-        select(LabDirector.lab_id).where(LabDirector.user_id == user_id)
-    )
-    lab_id = dir_q.scalar()
-    if not lab_id:
-        return None
-
+async def get_lab_stats(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> LabStats | None:
     lab_q = await db.execute(select(Lab.name).where(Lab.lab_id == lab_id))
     lab_name = lab_q.scalar() or "Unknown Lab"
 

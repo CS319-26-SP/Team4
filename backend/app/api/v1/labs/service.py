@@ -121,9 +121,9 @@ async def get_lab_overview(db: AsyncSession, lab: Lab) -> LabResponse:
 
 
 async def compute_user_workloads(
-    db: AsyncSession, user_ids: set[uuid.UUID]
+    db: AsyncSession, user_ids: set[uuid.UUID], lab_id: uuid.UUID
 ) -> dict[uuid.UUID, int]:
-    """Compute global workload scores for a set of users (not scoped to any lab).
+    """Compute workload scores for a set of users, scoped to a specific lab.
 
     Rules:
     - Reviewer with active assignment (accepted, review not yet submitted):
@@ -138,13 +138,15 @@ async def compute_user_workloads(
     now = datetime.now(timezone.utc)
     week = timedelta(days=7)
 
-    # Query 1: reviewer workload — globally, no lab filter
+    # Query 1: reviewer workload — scoped to this lab
     reviewer_rows = (
         await db.execute(
             select(Assignment)
+            .join(Paper, Paper.paper_id == Assignment.paper_id)
             .outerjoin(Review, Review.assignment_id == Assignment.assignment_id)
             .where(
                 Assignment.reviewer_id.in_(user_ids),
+                Paper.lab_id == lab_id,
                 Assignment.accepted == True,   # noqa: E712
                 Review.submitted_at.is_(None),
             )
@@ -166,13 +168,14 @@ async def compute_user_workloads(
                 pts = 2
         workloads[assignment.reviewer_id] += pts
 
-    # Query 2: author workload — find all globally active paper_ids, then match authors
+    # Query 2: author workload — scoped to this lab
     active_paper_rows = (
         await db.execute(
             select(Paper.paper_id, Paper.author_ids)
             .join(Assignment, Assignment.paper_id == Paper.paper_id)
             .outerjoin(Review, Review.assignment_id == Assignment.assignment_id)
             .where(
+                Paper.lab_id == lab_id,
                 Assignment.accepted == True,   # noqa: E712
                 Review.submitted_at.is_(None),
             )
@@ -198,7 +201,7 @@ async def list_lab_members(db: AsyncSession, lab_id: uuid.UUID) -> list[LabMembe
         await db.execute(select(LabMember.user_id).where(LabMember.lab_id == lab_id))
     ).scalars().all()
     member_ids = set(member_id_rows)
-    workloads = await compute_user_workloads(db, member_ids)
+    workloads = await compute_user_workloads(db, member_ids, lab_id)
 
     stmt = (
         select(User, LabMember, LabDirector.user_id.label("director_uid"))
@@ -438,6 +441,7 @@ async def get_lab_papers_detailed(
                 overleaf_link=p.overleaf_link,
                 author_name=primary_author_name,
                 uploader_id=p.author_ids[0] if p.author_ids else None,
+                author_ids=p.author_ids or [],
             )
         )
     return rows

@@ -35,7 +35,8 @@ class LabPaperOut(BaseModel):
     reviewers: list[ReviewerBrief] = []  # all assigned reviewers with individual statuses
     overleaf_link: str | None = None
     author_name: str | None = None
-    uploader_id: uuid.UUID | None = None  # author_ids[0] — excluded from reviewer list
+    uploader_id: uuid.UUID | None = None  # author_ids[0] — kept for compat
+    author_ids: list[uuid.UUID] = []     # all system-user authors — excluded from reviewer list
 
     model_config = {"from_attributes": True}
 
@@ -104,6 +105,18 @@ class MyLabsList(BaseModel):
     """Envelope for GET /labs/my-labs."""
 
     labs: list[MyLabResponse] = []
+
+
+class MemberDirectoryEntry(BaseModel):
+    """Minimal member info visible to all lab members (for co-author picker)."""
+
+    user_id: uuid.UUID
+    full_name: str | None = None
+    email: str
+
+
+class MemberDirectory(BaseModel):
+    members: list[MemberDirectoryEntry] = []
 
 
 # ---------------------------------------------------------------------------
