@@ -61,6 +61,7 @@ class PaperRow(BaseModel):
     extension_approved: bool | None = None
     completed_review_count: int = 0
     unevaluated_review_count: int = 0
+    author_name: str | None = None
 
     model_config = {"from_attributes": True}
 

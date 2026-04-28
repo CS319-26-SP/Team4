@@ -235,59 +235,14 @@ async def get_recent_activities(
 async def get_user_papers(db: AsyncSession, user_id: uuid.UUID) -> list[PaperRow]:
     rows: list[PaperRow] = []
 
-    # Papers as author
+    # ── Author papers ──────────────────────────────────────────────────────────
     papers_q = await db.execute(
         select(Paper).where(Paper.author_ids.any(user_id)).order_by(Paper.created_at.desc())
     )
-    for p in papers_q.scalars().all():
-        co_q = await db.execute(
-            select(func.count()).select_from(CoAuthor).where(CoAuthor.paper_id == p.paper_id)
-        )
-        review_count_q = await db.execute(
-            select(func.count())
-            .select_from(Review)
-            .join(Assignment, Assignment.assignment_id == Review.assignment_id)
-            .where(Assignment.paper_id == p.paper_id)
-        )
-        completed_review_count = review_count_q.scalar() or 0
+    author_papers = papers_q.scalars().all()
 
-        # Count reviewers who submitted a review but haven't been evaluated by this author yet
-        unevaluated_q = await db.execute(
-            select(func.count())
-            .select_from(Review)
-            .join(Assignment, Assignment.assignment_id == Review.assignment_id)
-            .where(Assignment.paper_id == p.paper_id)
-            .where(
-                ~Assignment.reviewer_id.in_(
-                    select(ReviewerEvaluation.reviewer_id).where(
-                        ReviewerEvaluation.paper_id == p.paper_id,
-                        ReviewerEvaluation.author_id == user_id,
-                    )
-                )
-            )
-        )
-        unevaluated_review_count = unevaluated_q.scalar() or 0
-
-        rows.append(
-            PaperRow(
-                paper_id=p.paper_id,
-                title=p.title,
-                status=p.status,
-                created_at=p.created_at,
-                submitted_at=p.submitted_at,
-                role="author",
-                version=p.version,
-                co_author_count=co_q.scalar() or 0,
-                overleaf_link=p.overleaf_link,
-                completed_review_count=completed_review_count,
-                unevaluated_review_count=unevaluated_review_count,
-            )
-        )
-
-    # Papers as reviewer (via assignments) — deduplicated by paper_id, best assignment wins
-    # Priority: in_progress > pending > completed > declined
+    # ── Reviewer papers (via assignments) ─────────────────────────────────────
     STATUS_PRIORITY = {"in_progress": 0, "pending": 1, "completed": 2, "declined": 3}
-
     assign_q = await db.execute(
         select(Assignment).where(Assignment.reviewer_id == user_id)
     )
@@ -311,11 +266,86 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID) -> list[PaperRow
         if existing is None or STATUS_PRIORITY[status] < STATUS_PRIORITY[existing[1]]:
             best_assignment[a.paper_id] = (a, status)
 
+    # Batch-fetch reviewer papers
+    reviewer_papers: dict[uuid.UUID, Paper] = {}
+    if best_assignment:
+        rpq = await db.execute(
+            select(Paper).where(Paper.paper_id.in_(list(best_assignment.keys())))
+        )
+        for p in rpq.scalars().all():
+            reviewer_papers[p.paper_id] = p
+
+    # ── Batch-fetch primary author names ──────────────────────────────────────
+    primary_author_ids: set[uuid.UUID] = set()
+    for p in author_papers:
+        if p.author_ids:
+            primary_author_ids.add(p.author_ids[0])
+    for p in reviewer_papers.values():
+        if p.author_ids:
+            primary_author_ids.add(p.author_ids[0])
+
+    author_name_map: dict[uuid.UUID, str] = {}
+    if primary_author_ids:
+        an_rows = (await db.execute(
+            select(User.user_id, User.full_name, User.email)
+            .where(User.user_id.in_(list(primary_author_ids)))
+        )).all()
+        for uid, full_name, email in an_rows:
+            author_name_map[uid] = full_name or email or "Unknown"
+
+    # ── Build author-role rows ─────────────────────────────────────────────────
+    for p in author_papers:
+        co_q = await db.execute(
+            select(func.count()).select_from(CoAuthor).where(CoAuthor.paper_id == p.paper_id)
+        )
+        review_count_q = await db.execute(
+            select(func.count())
+            .select_from(Review)
+            .join(Assignment, Assignment.assignment_id == Review.assignment_id)
+            .where(Assignment.paper_id == p.paper_id)
+        )
+        completed_review_count = review_count_q.scalar() or 0
+
+        unevaluated_q = await db.execute(
+            select(func.count())
+            .select_from(Review)
+            .join(Assignment, Assignment.assignment_id == Review.assignment_id)
+            .where(Assignment.paper_id == p.paper_id)
+            .where(
+                ~Assignment.reviewer_id.in_(
+                    select(ReviewerEvaluation.reviewer_id).where(
+                        ReviewerEvaluation.paper_id == p.paper_id,
+                        ReviewerEvaluation.author_id == user_id,
+                    )
+                )
+            )
+        )
+        unevaluated_review_count = unevaluated_q.scalar() or 0
+
+        primary_author_id = p.author_ids[0] if p.author_ids else None
+        rows.append(
+            PaperRow(
+                paper_id=p.paper_id,
+                title=p.title,
+                status=p.status,
+                created_at=p.created_at,
+                submitted_at=p.submitted_at,
+                role="author",
+                version=p.version,
+                co_author_count=co_q.scalar() or 0,
+                overleaf_link=p.overleaf_link,
+                completed_review_count=completed_review_count,
+                unevaluated_review_count=unevaluated_review_count,
+                author_name=author_name_map.get(primary_author_id) if primary_author_id else None,
+            )
+        )
+
+    # ── Build reviewer-role rows ───────────────────────────────────────────────
     for paper_id, (a, assignment_status) in best_assignment.items():
-        pq = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
-        p = pq.scalar_one_or_none()
+        p = reviewer_papers.get(paper_id)
         if not p:
             continue
+        primary_author_id = p.author_ids[0] if p.author_ids else None
         rows.append(
             PaperRow(
                 paper_id=p.paper_id,
@@ -331,6 +361,7 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID) -> list[PaperRow
                 deadline=a.deadline,
                 extension_requested=a.extension_requested or False,
                 extension_approved=a.extension_approved,
+                author_name=author_name_map.get(primary_author_id) if primary_author_id else None,
             )
         )
 

@@ -699,7 +699,7 @@ function renderPaperCards(containerId, papers, showEvaluate) {
             <span class="mp-card-title" title="${escapeHtml(p.title)}">${escapeHtml(p.title)}</span>
             <div class="mp-card-meta">
               <span class="role-tag ${p.role}">${p.role}</span>
-              <span class="mp-author">Author: ${escapeHtml(cachedUser?.full_name || "—")}</span>
+              <span class="mp-author">Author: ${escapeHtml(p.author_name || "—")}</span>
               ${p.deadline ? deadlineBadge(p.deadline) : ""}
             </div>
           </div>

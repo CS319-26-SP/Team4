@@ -260,11 +260,27 @@ async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
         )
     ).scalar() or 0
 
+    # Reviews submitted on or before the assignment deadline
+    on_time_reviews = (
+        await db.execute(
+            select(func.count())
+            .select_from(Review)
+            .join(Assignment, Assignment.assignment_id == Review.assignment_id)
+            .join(Paper, Paper.paper_id == Assignment.paper_id)
+            .where(
+                Paper.lab_id == lab_id,
+                Review.submitted_at.isnot(None),
+                Review.submitted_at <= Assignment.deadline,
+            )
+        )
+    ).scalar() or 0
+
     return {
         "member_count": member_count,
         "pending_reviews": papers_in_review,
         "total_papers": total_papers,
         "active_invitations": active_invitations,
+        "on_time_reviews": on_time_reviews,
     }
 
 
