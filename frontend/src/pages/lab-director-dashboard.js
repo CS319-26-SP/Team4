@@ -526,26 +526,36 @@ function _computeRequestedDate(deadline, extensionDays) {
   return d;
 }
 
+function _isoToLocalDate(iso) {
+  if (!iso) return null;
+  const [y, m, d] = String(iso).split("T")[0].split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
 function _deadlineItemHtml(r) {
   const isExt = r.status === "extension_requested";
+  const deadlineLocal = r.deadline ? _isoToLocalDate(r.deadline) : null;
   const badge = isExt
     ? `<span class="ld-status-badge extension_requested">Extension Requested</span>`
-    : `<span class="ld-status-badge in_progress">Due ${r.deadline ? formatRelative(r.deadline) : "—"}</span>`;
+    : `<span class="ld-status-badge in_progress">Due ${deadlineLocal ? formatRelative(deadlineLocal.toISOString()) : "—"}</span>`;
 
   let meta;
   let actions;
   if (isExt) {
     const reqDate = _computeRequestedDate(r.deadline, r.extension_days);
     const reqDateStr = reqDate ? reqDate.toLocaleDateString() : "—";
-    const reqDateISO = reqDate ? reqDate.toISOString().split("T")[0] : "";
-    const today = new Date().toISOString().split("T")[0];
+    const reqDateISO = reqDate
+      ? `${reqDate.getFullYear()}-${String(reqDate.getMonth() + 1).padStart(2, "0")}-${String(reqDate.getDate()).padStart(2, "0")}`
+      : "";
+    const _n = new Date();
+    const today = `${_n.getFullYear()}-${String(_n.getMonth() + 1).padStart(2, "0")}-${String(_n.getDate()).padStart(2, "0")}`;
     meta = `Reviewer: ${escapeHtml(r.reviewer)} · Requested until ${reqDateStr}${r.extension_reason ? " · " + escapeHtml(r.extension_reason) : ""}`;
     actions = `
       <input type="date" class="ld-input ld-ext-date-input" value="${reqDateISO}" min="${today}" style="padding:3px 6px;font-size:.75rem;height:28px;width:136px;" />
       <button class="ld-btn ld-ext-accept-btn" data-id="${r.assignment_id}" style="padding:4px 8px;font-size:.75rem;">Accept</button>
       <button class="ld-btn secondary ld-ext-reject-btn" data-id="${r.assignment_id}" style="padding:4px 8px;font-size:.75rem;">Reject</button>`;
   } else {
-    meta = `Reviewer: ${escapeHtml(r.reviewer)} · Deadline: ${r.deadline ? new Date(r.deadline).toLocaleDateString() : "—"}`;
+    meta = `Reviewer: ${escapeHtml(r.reviewer)} · Deadline: ${deadlineLocal ? deadlineLocal.toLocaleDateString() : "—"}`;
     actions = `<button class="ld-btn btn-view-ld-details" data-id="${r.paper_id}" style="padding:4px 8px;font-size:.75rem;">View</button>`;
   }
 
@@ -594,6 +604,7 @@ function _wireExtButtons(container) {
         currentData.deadlinesAndExtensions = (currentData.deadlinesAndExtensions || [])
           .filter((r) => r.assignment_id !== btn.dataset.id);
         _refreshDeadlinesUI(currentData.deadlinesAndExtensions);
+        await _refreshAssignReviewerIfActive();
       } catch (err) {
         console.error("Failed to accept extension:", err);
         btn.disabled = false;
@@ -610,12 +621,20 @@ function _wireExtButtons(container) {
         currentData.deadlinesAndExtensions = (currentData.deadlinesAndExtensions || [])
           .filter((r) => r.assignment_id !== btn.dataset.id);
         _refreshDeadlinesUI(currentData.deadlinesAndExtensions);
+        await _refreshAssignReviewerIfActive();
       } catch (err) {
         console.error("Failed to reject extension:", err);
         btn.disabled = false;
       }
     });
   });
+}
+
+async function _refreshAssignReviewerIfActive() {
+  const section = document.getElementById("ld-section-assign-reviewer");
+  if (!section || section.classList.contains("hidden")) return;
+  const { showAssignmentManagement } = await import("./assignment-management.js");
+  await showAssignmentManagement();
 }
 
 // ── Approaching deadlines & extension requests list ────────────────────────

@@ -65,7 +65,8 @@ class EvaluationOut(BaseModel):
 
 class ReviewerToEvaluate(BaseModel):
     reviewer_id: UUID
-    masked_name: str        # "Reviewer 1", "Reviewer 2", … (blind review)
+    reviewer_name: str      # actual reviewer display name
+    masked_name: str        # "Reviewer 1", "Reviewer 2", … kept for compat
     already_evaluated: bool = False
 
 
@@ -133,10 +134,11 @@ async def get_reviewers_to_evaluate(
     """
     await _require_paper_author(paper_id, current_user.user_id, db)
 
-    # Assignments that have a submitted review
+    # Assignments that have a submitted review, joined with reviewer name
     stmt = (
-        select(Assignment.assignment_id, Assignment.reviewer_id)
+        select(Assignment.assignment_id, Assignment.reviewer_id, User.full_name, User.email)
         .join(Review, Review.assignment_id == Assignment.assignment_id)
+        .outerjoin(User, User.user_id == Assignment.reviewer_id)
         .where(Assignment.paper_id == paper_id)
         .order_by(Assignment.created_at)
     )
@@ -157,10 +159,11 @@ async def get_reviewers_to_evaluate(
     return [
         ReviewerToEvaluate(
             reviewer_id=reviewer_id,
+            reviewer_name=full_name or email or f"Reviewer {idx + 1}",
             masked_name=f"Reviewer {idx + 1}",
             already_evaluated=reviewer_id in already_evaluated,
         )
-        for idx, (_, reviewer_id) in enumerate(rows)
+        for idx, (_, reviewer_id, full_name, email) in enumerate(rows)
     ]
 
 

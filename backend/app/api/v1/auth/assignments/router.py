@@ -435,7 +435,7 @@ async def accept_extension(
         payload.new_deadline.year,
         payload.new_deadline.month,
         payload.new_deadline.day,
-        23, 59, 59,
+        12, 0, 0,
         tzinfo=timezone.utc,
     )
     assignment.extension_approved = True

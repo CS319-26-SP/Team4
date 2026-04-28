@@ -209,16 +209,23 @@ function renderUnassigned(papers) {
 }
 
 // ── Assigned papers ────────────────────────────────────────────────────────
+// Parse only the YYYY-MM-DD part of an ISO string and build a LOCAL date,
+// avoiding UTC→local timezone day-shift (e.g. 23:59:59 UTC = next day in UTC+3).
+function _dateFromIso(iso) {
+  const [y, m, d] = String(iso).split("T")[0].split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
 function _computeRequestedDate(deadline, extensionDays) {
   if (!deadline || !extensionDays) return null;
-  const d = new Date(deadline);
-  d.setDate(d.getDate() + extensionDays);
-  return d;
+  const base = _dateFromIso(deadline);
+  base.setDate(base.getDate() + extensionDays);
+  return base;
 }
 
 function _deadlineBadge(deadline) {
   if (!deadline) return "—";
-  const dl = new Date(deadline);
+  const dl = _dateFromIso(deadline);
   const remaining = dl - Date.now();
   const dateStr = dl.toLocaleDateString();
   if (remaining > 0 && remaining <= THREE_DAYS_MS) {
@@ -277,7 +284,8 @@ function renderAssigned(papers) {
   if (sortEl) sortEl.value = currentSort;
 
   const sorted = _sortPapers(papers);
-  const today = new Date().toISOString().split("T")[0];
+  const _now = new Date();
+  const today = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, "0")}-${String(_now.getDate()).padStart(2, "0")}`;
 
   // Header row
   const header = `
@@ -433,6 +441,11 @@ function wireAssignModal() {
       selectedPaperId = btn.dataset.paperId;
       const paperName = document.getElementById("am-modal-paper-name");
       if (paperName) paperName.textContent = btn.dataset.paperTitle;
+      const deadlineInput = document.getElementById("am-deadline");
+      if (deadlineInput) {
+        deadlineInput.min = new Date().toISOString().split("T")[0];
+        deadlineInput.value = "";
+      }
       populateReviewerList();
       modal?.classList.remove("hidden");
     });
@@ -448,8 +461,19 @@ function wireAssignModal() {
       return;
     }
 
-    submitBtn.disabled = true;
     const deadlineVal = document.getElementById("am-deadline")?.value;
+    if (deadlineVal) {
+      const [dy, dm, dd] = deadlineVal.split("-").map(Number);
+      const chosen = new Date(dy, dm - 1, dd);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (chosen < today) {
+        showError(errorEl, "Deadline cannot be in the past.");
+        return;
+      }
+    }
+
+    submitBtn.disabled = true;
     const deadline = deadlineVal ? new Date(deadlineVal).toISOString() : null;
 
     try {

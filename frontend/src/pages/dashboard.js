@@ -417,7 +417,6 @@ function renderOverview(data, user) {
     const cards = [
       { label: "Papers Authored", value: stats.total_papers_authored ?? 0, icon: "📄" },
       { label: "Reviews Completed", value: stats.total_reviews_completed ?? 0, icon: "✅" },
-      { label: "Avg Review Score", value: stats.avg_review_score?.toFixed(1) ?? "0.0", icon: "⭐" },
       { label: "Reviewer Points", value: stats.reviewer_points?.toFixed(0) ?? "0", icon: "🏅" },
       { label: "Pending Reviews", value: stats.pending_assignments ?? 0, icon: "⏳" },
       { label: "Accepted Papers", value: stats.accepted_papers ?? 0, icon: "🎉" },
@@ -932,18 +931,16 @@ async function openEvalModal(paperId, paperTitle) {
       return;
     }
 
-    // Pick first unevaluated reviewer; if all done show message
     const pending = reviewers.filter((r) => !r.already_evaluated);
     if (!pending.length) {
       qContainer.innerHTML = '<div class="activity-empty">All reviewers have been evaluated.</div>';
       return;
     }
-    const reviewer = pending[0];
-    modal.dataset.paperId = paperId;
-    modal.dataset.reviewerId = reviewer.reviewer_id;
-    document.getElementById("mp-eval-title").textContent = `Evaluate ${reviewer.masked_name}`;
 
-    qContainer.innerHTML = `
+    modal.dataset.paperId = paperId;
+    modal.dataset.reviewerId = pending[0].reviewer_id;
+
+    const questionsHtml = `
       <div class="mp-eval-grid">${evalQuestions.map((q, i) => `
         <div class="mp-eval-q-card">
           <p class="mp-eval-q-text">${i + 1}. ${escapeHtml(q.question_text)}</p>
@@ -958,6 +955,24 @@ async function openEvalModal(paperId, paperTitle) {
         <label class="am-label">Comments (optional)</label>
         <textarea id="mp-eval-comment" class="ld-input" rows="4" placeholder="Any additional feedback about this reviewer..."></textarea>
       </div>`;
+
+    const reviewerPickerHtml = pending.length > 1
+      ? `<div style="margin-bottom:16px;">
+           <label class="am-label" style="display:block;margin-bottom:6px;">Select Reviewer to Evaluate</label>
+           <select id="mp-eval-reviewer-select" class="ld-input" style="width:100%;">
+             ${pending.map((r) => `<option value="${r.reviewer_id}">${escapeHtml(r.reviewer_name)}</option>`).join("")}
+           </select>
+         </div>`
+      : `<div style="margin-bottom:16px;padding:10px 14px;background:var(--surface-secondary,#f8fafc);border-radius:8px;font-size:.9rem;color:var(--text-secondary);">
+           Evaluating: <strong style="color:var(--text-primary);">${escapeHtml(pending[0].reviewer_name)}</strong>
+         </div>`;
+
+    qContainer.innerHTML = reviewerPickerHtml + questionsHtml;
+
+    const selectEl = document.getElementById("mp-eval-reviewer-select");
+    if (selectEl) {
+      selectEl.addEventListener("change", () => { modal.dataset.reviewerId = selectEl.value; });
+    }
 
     qContainer.querySelectorAll(".mp-eval-stars").forEach((stars) => {
       stars.querySelectorAll(".er-star").forEach((btn) => {
