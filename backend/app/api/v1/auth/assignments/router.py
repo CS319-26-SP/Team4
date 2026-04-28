@@ -440,7 +440,6 @@ async def accept_extension(
     )
     assignment.extension_approved = True
     assignment.extension_requested = False
-    assignment.extension_decided_at = datetime.now(timezone.utc)
     await db.commit()
     return {"detail": "Extension accepted", "new_deadline": assignment.deadline.isoformat()}
 
@@ -474,6 +473,5 @@ async def reject_extension(
 
     assignment.extension_approved = False
     assignment.extension_requested = False
-    assignment.extension_decided_at = datetime.now(timezone.utc)
     await db.commit()
     return {"detail": "Extension rejected"}

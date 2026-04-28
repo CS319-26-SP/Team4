@@ -224,39 +224,6 @@ async def get_recent_activities(
                 )
             )
 
-    # Extension decisions for this reviewer
-    ext_q = await db.execute(
-        select(Assignment, Paper.title, User.full_name)
-        .join(Paper, Paper.paper_id == Assignment.paper_id)
-        .join(User, User.user_id == Assignment.assigned_by)
-        .where(
-            Assignment.reviewer_id == user_id,
-            Assignment.extension_approved.isnot(None),
-            Assignment.extension_decided_at.isnot(None),
-        )
-        .order_by(Assignment.extension_decided_at.desc())
-        .limit(limit)
-    )
-    for a, ptitle, coordinator_name in ext_q.all():
-        if a.extension_approved:
-            activities.append(
-                ActivityItem(
-                    type="extension_accepted",
-                    title=ptitle,
-                    timestamp=a.extension_decided_at,
-                    details=f"Your extension request was accepted by {coordinator_name}",
-                )
-            )
-        else:
-            activities.append(
-                ActivityItem(
-                    type="extension_declined",
-                    title=ptitle,
-                    timestamp=a.extension_decided_at,
-                    details=f"Your extension request was declined by {coordinator_name}",
-                )
-            )
-
     # Sort all activities by timestamp desc
     activities.sort(key=lambda a: a.timestamp or "", reverse=True)
     return activities[:limit]

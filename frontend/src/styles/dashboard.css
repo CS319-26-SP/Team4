@@ -97,22 +97,6 @@
   color: var(--color-error) !important;
 }
 
-.sidebar-badge {
-  margin-left: auto;
-  background: #ef4444;
-  color: #fff;
-  font-size: .65rem;
-  font-weight: 700;
-  min-width: 18px;
-  height: 18px;
-  border-radius: 99px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 5px;
-  line-height: 1;
-}
-
 /* ---------- Main wrapper ---------- */
 .dash-main-wrapper {
   flex: 1;
@@ -813,7 +797,7 @@ button.pdd-lab-item.active .pdd-lab-item-role {
 .activity-dot.submission { background: var(--brand-500); }
 .activity-dot.assignment { background: #f59e0b; }
 .activity-dot.review     { background: #10b981; }
-.activity-dot.status_change { background: #8b5cf6; }\n.activity-dot.extension_accepted { background: #10b981; }\n.activity-dot.extension_declined { background: #ef4444; }
+.activity-dot.status_change { background: #8b5cf6; }
 
 .activity-text {
   flex: 1;
@@ -831,42 +815,12 @@ button.pdd-lab-item.active .pdd-lab-item-role {
   font-size: .75rem;
   color: var(--text-secondary);
 }
-.activity-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
 .activity-time {
   font-size: .7rem;
   color: var(--text-secondary);
   white-space: nowrap;
+  flex-shrink: 0;
 }
-
-.activity-read-btn {
-  background: none;
-  border: 1px solid var(--gray-300);
-  border-radius: 4px;
-  color: var(--text-secondary);
-  font-size: .65rem;
-  padding: 1px 6px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background .15s, color .15s;
-}
-.activity-read-btn:hover {
-  background: #10b981;
-  border-color: #10b981;
-  color: #fff;
-}
-[data-theme="dark"] .activity-read-btn { border-color: #3a3f55; }
-
-.activity-read { opacity: 0.5; }
-
-.activity-dot.dot-positive { background: #10b981; }
-.activity-dot.dot-negative { background: #ef4444; }
 
 .activity-empty {
   padding: 32px;

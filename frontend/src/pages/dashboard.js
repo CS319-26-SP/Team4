@@ -481,31 +481,6 @@ function renderOverview(data, user) {
 
   // Recent activities
   renderActivities(data?.recent_activities || []);
-  updateSidebarBadges(data?.papers || []);
-}
-
-const NEGATIVE_ACTIVITY_TYPES = new Set(["extension_declined"]);
-const POSITIVE_ACTIVITY_TYPES = new Set(["submission", "review", "extension_accepted", "status_change"]);
-
-function getActivityDotClass(type) {
-  if (NEGATIVE_ACTIVITY_TYPES.has(type)) return "activity-dot dot-negative";
-  if (POSITIVE_ACTIVITY_TYPES.has(type)) return "activity-dot dot-positive";
-  return `activity-dot ${type}`;
-}
-
-function getReadActivities() {
-  try { return new Set(JSON.parse(localStorage.getItem("read_activities") || "[]")); }
-  catch { return new Set(); }
-}
-
-function markActivityRead(key) {
-  const read = getReadActivities();
-  read.add(key);
-  localStorage.setItem("read_activities", JSON.stringify([...read]));
-}
-
-function activityKey(a) {
-  return `${a.type}:${a.title}:${a.timestamp}`;
 }
 
 function renderActivities(activities) {
@@ -517,70 +492,19 @@ function renderActivities(activities) {
     return;
   }
 
-  const read = getReadActivities();
-
   list.innerHTML = activities.map((a) => {
     const timeStr = a.timestamp ? formatRelativeTime(a.timestamp) : "";
-    const key = activityKey(a);
-    const isRead = read.has(key);
     return `
-      <div class="activity-item${isRead ? " activity-read" : ""}" data-key="${escapeHtml(key)}">
-        <div class="${getActivityDotClass(a.type)}"></div>
+      <div class="activity-item">
+        <div class="activity-dot ${a.type}"></div>
         <div class="activity-text">
           <div class="activity-title">${escapeHtml(a.title)}</div>
           <div class="activity-details">${escapeHtml(a.details)}</div>
         </div>
-        <div class="activity-right">
-          <span class="activity-time">${timeStr}</span>
-          ${isRead ? "" : `<button class="activity-read-btn" title="Mark as read">✓</button>`}
-        </div>
+        <span class="activity-time">${timeStr}</span>
       </div>
     `;
   }).join("");
-
-  list.querySelectorAll(".activity-read-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const item = btn.closest(".activity-item");
-      const key = item?.dataset.key;
-      if (key) {
-        markActivityRead(key);
-        item.classList.add("activity-read");
-        btn.remove();
-        updateSidebarBadges(allPapers);
-      }
-    });
-  });
-}
-
-// ── Sidebar badges ─────────────────────────────────────────────────────────
-function updateSidebarBadges(papers) {
-  const list = papers || [];
-  // Reviewer: pending assignment requests
-  const pendingCount = list.filter(
-    (p) => p.role === "reviewer" && p.assignment_status === "pending"
-  ).length;
-  // Author: papers with pending extension requests from their reviewers
-  const extensionCount = list.filter(
-    (p) => p.role === "author" && p.extension_requested && p.extension_approved === null
-  ).length;
-
-  setBadge('[data-section="papers"]', pendingCount + extensionCount);
-}
-
-function setBadge(selector, count) {
-  const btn = document.querySelector(selector);
-  if (!btn) return;
-  let badge = btn.querySelector(".sidebar-badge");
-  if (count > 0) {
-    if (!badge) {
-      badge = document.createElement("span");
-      badge.className = "sidebar-badge";
-      btn.appendChild(badge);
-    }
-    badge.textContent = count;
-  } else if (badge) {
-    badge.remove();
-  }
 }
 
 // ── Papers section ─────────────────────────────────────────────────────────
@@ -604,7 +528,6 @@ function isHistoryPaper(p) {
 
 function renderPapersTable(papers) {
   allPapers = papers || [];
-  updateSidebarBadges(allPapers);
   const container = document.getElementById("papers-content");
   if (!container) return;
 
@@ -802,9 +725,6 @@ function deadlineBadge(deadline) {
   const ms = new Date(deadline) - Date.now();
   const days = Math.ceil(ms / 86400000);
   const label = new Date(deadline).toLocaleDateString();
-  if (days <= 0) {
-    return `<span class="mp-deadline mp-deadline-urgent">⚠ Due ${label}</span>`;
-  }
   if (days <= 3) {
     return `<span class="mp-deadline mp-deadline-urgent">⚠ Due ${label} (${days}d left)</span>`;
   }
@@ -819,14 +739,19 @@ function buildReviewerActions(p) {
       <button class="btn btn-chip btn-chip-red mp-decline-btn" data-aid="${p.assignment_id}">Decline</button>`;
   }
   if (p.assignment_status === "in_progress") {
-    const deadlinePassed = p.deadline && (new Date(p.deadline) - Date.now()) < 0;
-    let extPart = "";
-    if (!deadlinePassed) {
+    let extPart;
+    if (p.extension_approved === true) {
+      const dl = p.deadline ? new Date(p.deadline).toLocaleDateString() : "—";
+      extPart = `<span class="mp-ext-banner mp-ext-accepted">Extension accepted · New deadline: ${dl}</span>`;
+    } else if (p.extension_approved === false) {
+      const dl = p.deadline ? new Date(p.deadline).toLocaleDateString() : "—";
       extPart = `
-        <button class="btn btn-chip btn-chip-orange mp-ext-btn"
-          data-aid="${p.assignment_id}"
-          data-deadline="${p.deadline || ""}"
-          data-pending="${p.extension_requested ? "1" : "0"}">Request Extension</button>`;
+        <span class="mp-ext-banner mp-ext-declined">Extension declined · Deadline remains: ${dl}</span>
+        <button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
+    } else if (p.extension_requested) {
+      extPart = `<span class="mp-ext-banner mp-ext-pending">Extension request sent — awaiting decision</span>`;
+    } else {
+      extPart = `<button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
     }
     return `
       ${extPart}
@@ -866,12 +791,6 @@ function wireReviewerButtons(container) {
 
   container.querySelectorAll(".mp-ext-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      if (btn.dataset.pending === "1") {
-        btn.textContent = "Extension request sent";
-        btn.disabled = true;
-        setTimeout(() => { btn.textContent = "Request Extension"; btn.disabled = false; }, 3000);
-        return;
-      }
       const modal = document.getElementById("mp-ext-modal");
       if (!modal) return;
       modal.dataset.aid = btn.dataset.aid;
