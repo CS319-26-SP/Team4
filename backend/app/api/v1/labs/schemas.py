@@ -84,6 +84,7 @@ class LabStatsResponse(BaseModel):
     pending_reviews: int
     total_papers: int
     active_invitations: int
+    on_time_reviews: int = 0
 
 
 # ---------------------------------------------------------------------------
