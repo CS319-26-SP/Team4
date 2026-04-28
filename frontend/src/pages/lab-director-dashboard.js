@@ -641,6 +641,7 @@ const _PAPER_STATUS_LABELS = {
   awaiting_assignment:  "Pending Reviewer Assignment",
   pending_acceptance:   "Pending Acceptance",
   in_review:            "In Review",
+  review_done:          "Review Done",
   declined:             "Declined",
   extension_requested:  "Extension Requested",
   accepted:             "Accepted",

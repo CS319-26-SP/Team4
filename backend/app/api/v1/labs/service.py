@@ -246,11 +246,17 @@ async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
     ).scalar() or 0
 
     # Papers in review: distinct papers with at least one accepted assignment
+    # that hasn't had a review submitted yet (excludes review-done papers).
     papers_in_review = (
         await db.execute(
             select(func.count(distinct(Assignment.paper_id)))
+            .outerjoin(Review, Review.assignment_id == Assignment.assignment_id)
             .join(Paper, Paper.paper_id == Assignment.paper_id)
-            .where(Paper.lab_id == lab_id, Assignment.accepted == True)  # noqa: E712
+            .where(
+                Paper.lab_id == lab_id,
+                Assignment.accepted == True,  # noqa: E712
+                Review.submitted_at.is_(None),
+            )
         )
     ).scalar() or 0
 
@@ -281,16 +287,18 @@ def _derive_reviewer_status(a: Assignment, has_review: bool = False) -> str:
 def _compute_paper_display_status(
     paper: Paper,
     assignments_with_names: list[tuple],
+    reviewed_assignment_ids: set | None = None,
 ) -> tuple:
     """Return (display_status, decline_info, extension_days, reviewer_name, reviewer_id, assignment_id).
 
     Priority order:
     1. Paper accepted/rejected → show final state
-    2. Any accepted assignment with pending extension → extension_requested
-    3. Any accepted assignment → in_review
-    4. Any pending assignment (not yet responded) → pending_acceptance
-    5. All assignments declined → declined (most recent decliner info)
-    6. No assignments → awaiting_assignment
+    2. All active assignments have submitted reviews → review_done
+    3. Any accepted assignment with pending extension → extension_requested
+    4. Any accepted assignment → in_review
+    5. Any pending assignment (not yet responded) → pending_acceptance
+    6. All assignments declined → declined (most recent decliner info)
+    7. No assignments → awaiting_assignment
     """
     if paper.status in ("accepted", "rejected"):
         return paper.status, None, None, None, None, None
@@ -300,6 +308,13 @@ def _compute_paper_display_status(
 
     active = [(a, n) for a, n in assignments_with_names if a.accepted is True]
     if active:
+        # All active reviewers have submitted → review is done
+        if reviewed_assignment_ids is not None and all(
+            a.assignment_id in reviewed_assignment_ids for a, _ in active
+        ):
+            a, name = active[0]
+            return "review_done", None, None, name, a.reviewer_id, a.assignment_id
+
         a, name = active[0]
         if a.extension_requested and a.extension_approved is None:
             return "extension_requested", None, a.extension_days, name, a.reviewer_id, a.assignment_id
@@ -366,7 +381,7 @@ async def get_lab_papers_detailed(
     for p in papers:
         paper_assignments = by_paper.get(p.paper_id, [])
         display_status, decline_info, extension_days, reviewer_name, reviewer_id, assignment_id = (
-            _compute_paper_display_status(p, paper_assignments)
+            _compute_paper_display_status(p, paper_assignments, reviewed_assignment_ids)
         )
         reviewers = [
             ReviewerBrief(

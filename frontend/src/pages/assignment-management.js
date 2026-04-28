@@ -466,14 +466,14 @@ function wireAssignModal() {
   });
 }
 
-const _WL_MAX = 25;
+const _WL_MAX = 100;
 
 function _workloadBar(wl = 0) {
   const pct = Math.min(Math.round((wl / _WL_MAX) * 100), 100);
   const color =
     wl >= _WL_MAX ? "#ef4444" :
-    wl >= 17      ? "#f97316" :
-    wl >= 9       ? "#f59e0b" :
+    wl >= 68      ? "#f97316" :
+    wl >= 36      ? "#f59e0b" :
                     "#22c55e";
   return `
     <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:100px;">
