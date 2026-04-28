@@ -317,38 +317,47 @@ function renderAssigned(papers) {
       ? deadlines.reduce((a, b) => (new Date(a) < new Date(b) ? a : b))
       : null;
 
-    const extRows = activeReviewers
+    const _buildExtRow = (assignmentId, reviewerName, deadline, extensionDays, extensionReason) => {
+      const reqDate = _computeRequestedDate(deadline, extensionDays);
+      const reqDateISO = reqDate ? reqDate.toISOString().split("T")[0] : "";
+      const reqDateStr = reqDate ? reqDate.toLocaleDateString() : "—";
+      return `
+        <div class="am-ext-reviewer-row">
+          <div style="font-size:.82rem;color:var(--text-secondary);margin-bottom:8px;">
+            <strong>${esc(reviewerName || "Reviewer")}</strong> requested extension until
+            <strong>${reqDateStr}</strong>${extensionReason ? ` · "${esc(extensionReason)}"` : ""}
+          </div>
+          <div style="display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div style="font-size:.74rem;color:var(--text-secondary);margin-bottom:5px;">Accept with date:</div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <button class="btn btn-chip btn-chip-green am-ext-accept-requested" data-id="${assignmentId}" data-date="${reqDateISO}">
+                  Accept requested (${reqDateStr})
+                </button>
+                <span style="font-size:.78rem;color:var(--text-secondary);">or</span>
+                <input type="date" class="ld-input am-ext-custom-date" value="${reqDateISO}" min="${today}" style="padding:3px 8px;font-size:.78rem;height:30px;width:140px;" />
+                <button class="btn btn-chip am-ext-accept-custom" data-id="${assignmentId}">Accept custom date</button>
+              </div>
+            </div>
+            <div style="flex:1;min-width:180px;">
+              <div style="font-size:.74rem;color:var(--text-secondary);margin-bottom:5px;">Note (optional):</div>
+              <input type="text" class="ld-input am-ext-note" placeholder="Add a note to the reviewer..." style="width:100%;padding:3px 8px;font-size:.78rem;height:30px;" />
+            </div>
+            <button class="btn btn-chip btn-chip-red am-ext-reject" data-id="${assignmentId}" style="align-self:flex-end;">Reject</button>
+          </div>
+        </div>`;
+    };
+
+    let extRows = activeReviewers
       .filter((r) => r.status === "extension_requested")
-      .map((r) => {
-        const reqDate = _computeRequestedDate(r.deadline, r.extension_days);
-        const reqDateISO = reqDate ? reqDate.toISOString().split("T")[0] : "";
-        const reqDateStr = reqDate ? reqDate.toLocaleDateString() : "—";
-        return `
-          <div class="am-ext-reviewer-row">
-            <div style="font-size:.82rem;color:var(--text-secondary);margin-bottom:8px;">
-              <strong>${esc(r.reviewer_name || "Reviewer")}</strong> requested extension until
-              <strong>${reqDateStr}</strong>${r.extension_reason ? ` · "${esc(r.extension_reason)}"` : ""}
-            </div>
-            <div style="display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;">
-              <div>
-                <div style="font-size:.74rem;color:var(--text-secondary);margin-bottom:5px;">Accept with date:</div>
-                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                  <button class="btn btn-chip btn-chip-green am-ext-accept-requested" data-id="${r.assignment_id}" data-date="${reqDateISO}">
-                    Accept requested (${reqDateStr})
-                  </button>
-                  <span style="font-size:.78rem;color:var(--text-secondary);">or</span>
-                  <input type="date" class="ld-input am-ext-custom-date" value="${reqDateISO}" min="${today}" style="padding:3px 8px;font-size:.78rem;height:30px;width:140px;" />
-                  <button class="btn btn-chip am-ext-accept-custom" data-id="${r.assignment_id}">Accept custom date</button>
-                </div>
-              </div>
-              <div style="flex:1;min-width:180px;">
-                <div style="font-size:.74rem;color:var(--text-secondary);margin-bottom:5px;">Note (optional):</div>
-                <input type="text" class="ld-input am-ext-note" placeholder="Add a note to the reviewer..." style="width:100%;padding:3px 8px;font-size:.78rem;height:30px;" />
-              </div>
-              <button class="btn btn-chip btn-chip-red am-ext-reject" data-id="${r.assignment_id}" style="align-self:flex-end;">Reject</button>
-            </div>
-          </div>`;
-      }).join("");
+      .map((r) => _buildExtRow(r.assignment_id, r.reviewer_name, r.deadline, r.extension_days, r.extension_reason))
+      .join("");
+
+    // Fallback: if paper-level display_status is extension_requested but no reviewer-level
+    // status matched (can happen due to stale cache or status sync lag), use paper-level fields.
+    if (!extRows && hasExt && p.assignment_id) {
+      extRows = _buildExtRow(p.assignment_id, p.reviewer_name, earliestDeadline, p.extension_days, p.extension_reason);
+    }
 
     return `
       <div class="am-row ${hasExt ? "am-row-ext" : ""}">
