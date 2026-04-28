@@ -127,19 +127,19 @@ function buildActions(a) {
       <button class="btn btn-secondary btn-sm mr-decline" data-id="${a.assignment_id}">Decline</button>`;
   }
 
-  if (a.status === "extension_requested") {
-    return `<div class="mr-ext-banner pending">Extension request sent — waiting for coordinator decision.</div>`;
-  }
-
-  if (a.status === "in_progress") {
+  if (a.status === "extension_requested" || a.status === "in_progress") {
+    const deadlinePassed = a.deadline && (new Date(a.deadline) - Date.now()) < 0;
+    const isPending = a.status === "extension_requested";
     let extensionBanner = "";
     if (a.extension_approved === true) {
-      const dl = a.deadline ? new Date(a.deadline).toLocaleDateString() : "—";
-      extensionBanner = `<div class="mr-ext-banner accepted">Extension accepted · New deadline: ${dl}</div>`;
-    } else if (a.extension_approved === false) {
-      const dl = a.deadline ? new Date(a.deadline).toLocaleDateString() : "—";
-      extensionBanner = `<div class="mr-ext-banner declined">Extension declined · Deadline remains: ${dl}</div>`;
+      extensionBanner = `<div class="mr-ext-banner accepted">Extension accepted</div>`;
     }
+
+    const extBtn = deadlinePassed ? "" : `
+      <button class="btn btn-ghost btn-sm mr-extension"
+        data-id="${a.assignment_id}"
+        data-deadline="${a.deadline || ''}"
+        data-pending="${isPending ? "1" : "0"}">Request Extension</button>`;
 
     return `
       ${extensionBanner}
@@ -161,7 +161,7 @@ function buildActions(a) {
         <textarea class="ld-input mr-comments-area" rows="2" placeholder="Comments (optional)..." style="margin-top:8px;width:100%;box-sizing:border-box;"></textarea>
         <div class="mr-card-actions" style="margin-top:8px;">
           <button class="btn btn-primary btn-sm mr-submit-review" data-id="${a.assignment_id}">Submit Review</button>
-          <button class="btn btn-ghost btn-sm mr-extension" data-id="${a.assignment_id}" data-deadline="${a.deadline || ''}">Request Extension</button>
+          ${extBtn}
         </div>
       </div>`;
   }
@@ -211,6 +211,12 @@ function wireCardActions(assignments) {
   // Extension — open modal and configure date picker against the current deadline
   document.querySelectorAll(".mr-extension").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (btn.dataset.pending === "1") {
+        btn.textContent = "Extension request sent";
+        btn.disabled = true;
+        setTimeout(() => { btn.textContent = "Request Extension"; btn.disabled = false; }, 3000);
+        return;
+      }
       currentAssignmentId = btn.dataset.id;
       currentExtensionDeadline = btn.dataset.deadline || null;
 
