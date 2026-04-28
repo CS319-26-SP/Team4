@@ -4,9 +4,11 @@
 
 import SplitType from 'split-type';
 import Lenis from 'lenis';
+import { registerCoordinator } from '../services/auth.js';
 
 let lenisInstance = null;
 let rafId = null;
+let _onLoginClick = null;
 
 /**
  * Initialize the Welcome Page
@@ -14,6 +16,7 @@ let rafId = null;
  *                                Called with a mode string: "reviewer" or "coordinator".
  */
 export function initWelcomePage(onLoginClick) {
+  _onLoginClick = onLoginClick;
   const welcomePage = document.getElementById("welcome-page");
   if (!welcomePage) return;
 
@@ -182,7 +185,7 @@ function attachFormListener() {
   const alertBox = document.getElementById("welcome-form-alert");
   if (!form || !alertBox) return;
 
-  form.addEventListener("submit", (e) => {
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
 
     const fields = {
@@ -195,12 +198,11 @@ function attachFormListener() {
       department: document.getElementById("req-department")?.value.trim(),
       lab:        document.getElementById("req-lab")?.value.trim(),
       area:       document.getElementById("req-area")?.value.trim(),
-      team:       document.getElementById("req-team")?.value,
       website:    document.getElementById("req-website")?.value.trim(),
       notes:      document.getElementById("req-notes")?.value.trim(),
     };
 
-    const required = ["name", "title", "email", "password", "confirm", "uni", "department", "lab", "area", "team"];
+    const required = ["name", "title", "email", "password", "confirm", "uni", "department", "lab", "area"];
     for (const key of required) {
       if (!fields[key]) {
         showAlert(alertBox, "Please fill in all required fields.", "error");
@@ -222,13 +224,32 @@ function attachFormListener() {
     if (span) span.textContent = "Sending...";
     btn.disabled = true;
 
-    // TODO: POST to /labs/request once backend exposes the endpoint.
-    setTimeout(() => {
-      showAlert(alertBox, "Lab request submitted. An administrator will review it shortly.", "success");
+    try {
+      await registerCoordinator({
+        full_name:     fields.name,
+        email:         fields.email,
+        password:      fields.password,
+        title:         fields.title,
+        university:    fields.uni,
+        department:    fields.department,
+        lab_name:      fields.lab,
+        research_area: fields.area,
+        website:       fields.website || null,
+        notes:         fields.notes || null,
+      });
       form.reset();
+      showAlert(alertBox, "Lab registered! You can now log in.", "success");
+      setTimeout(() => {
+        const welcomePage = document.getElementById("welcome-page");
+        if (welcomePage && _onLoginClick) {
+          transitionToAuth(welcomePage, () => _onLoginClick("coordinator"));
+        }
+      }, 1800);
+    } catch (err) {
+      showAlert(alertBox, err.message || "Something went wrong. Please try again.", "error");
       if (span) span.textContent = originalText;
       btn.disabled = false;
-    }, 1500);
+    }
   });
 }
 

@@ -3,7 +3,6 @@
 // ---------------------------------------------------------------------------
 import { registerAuthor, registerCoordinator } from "../services/auth.js";
 import { showError, showSuccess, hideMessages } from "../components/banner.js";
-import { showCheckEmailScreen } from "./check-email.js";
 
 /**
  * @param {Function} onRegisterSuccess  callback after successful registration
@@ -61,7 +60,7 @@ export function initRegisterForm(onRegisterSuccess) {
           lab_name: labName, research_area: area, team_size: team,
           website, notes,
         });
-        showCheckEmailScreen(email);
+        onRegisterSuccess();
       } catch (err) {
         showError(err.message);
       } finally {
@@ -74,7 +73,7 @@ export function initRegisterForm(onRegisterSuccess) {
     setLoading(btn, true);
     try {
       await registerAuthor({ full_name, email, password });
-      showCheckEmailScreen(email);
+      onRegisterSuccess();
     } catch (err) {
       showError(err.message);
     } finally {

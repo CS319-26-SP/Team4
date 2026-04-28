@@ -13,7 +13,7 @@ import "./styles/email.css";
 // Components
 import { initTheme }           from "./components/theme.js";
 import { initPasswordToggles } from "./components/password-toggle.js";
-import { hideMessages }        from "./components/banner.js";
+import { hideMessages, showSuccess } from "./components/banner.js";
 import { initLabSelector }     from "./components/lab-selector.js";
 import { initWelcomePage }     from "./components/welcome.js";
 
@@ -62,7 +62,10 @@ initPasswordToggles();
 initTabs();
 initLabSelector();
 initLoginForm(routePostAuth);
-initRegisterForm(routePostAuth);
+initRegisterForm(() => {
+  showSuccess("Account created! You can now log in.");
+  switchTab("login");
+});
 
 // If an invite token is parked but the user isn't authenticated yet, jump
 // straight to the auth page so they can sign in and redeem it.
