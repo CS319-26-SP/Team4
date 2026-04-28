@@ -340,14 +340,21 @@ function initSidebarNav() {
 
       if (section === "submit-paper") {
         showPaperSubmission();
-      }
-      if (section === "venues") {
+      } else if (section === "venues") {
         showAuthorVenues();
-      }
-
-      if (section === "game") {
+      } else if (section === "game") {
         initGamesHub();
       }
+
+      // Refresh dashboard data on every navigation
+      apiRequest("/dashboard").then((data) => {
+        cachedData = data;
+        if (section === "overview") {
+          renderOverview(data, cachedUser);
+          setTimeout(markAllActivitiesRead, 800);
+        }
+        renderPapersTable(data.papers);
+      }).catch(() => {});
 
       // Close sidebar on mobile
       document.getElementById("dash-sidebar")?.classList.remove("open");
@@ -524,7 +531,7 @@ function renderActivities(activities) {
     const key = activityKey(a);
     const isRead = read.has(key);
     return `
-      <div class="activity-item${isRead ? " activity-read" : ""}" data-key="${escapeHtml(key)}">
+      <div class="activity-item${isRead ? " activity-read" : " activity-unread"}" data-key="${escapeHtml(key)}">
         <div class="${getActivityDotClass(a.type)}"></div>
         <div class="activity-text">
           <div class="activity-title">${escapeHtml(a.title)}</div>
@@ -532,27 +539,34 @@ function renderActivities(activities) {
         </div>
         <div class="activity-right">
           <span class="activity-time">${timeStr}</span>
-          ${isRead ? "" : `<button class="activity-read-btn" title="Mark as read">✓</button>`}
+          ${isRead ? "" : `<span class="activity-unread-dot"></span>`}
         </div>
       </div>
     `;
   }).join("");
+}
 
-  list.querySelectorAll(".activity-read-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const item = btn.closest(".activity-item");
-      const key = item?.dataset.key;
-      if (key) {
-        markActivityRead(key);
-        item.classList.add("activity-read");
-        btn.remove();
-        updateSidebarBadges(allPapers);
-      }
-    });
+function markAllActivitiesRead() {
+  const list = document.getElementById("activity-list");
+  if (!list) return;
+  list.querySelectorAll(".activity-item[data-key]").forEach((item) => {
+    markActivityRead(item.dataset.key);
+    item.classList.remove("activity-unread");
+    item.classList.add("activity-read");
+    item.querySelector(".activity-unread-dot")?.remove();
   });
+  updateSidebarBadges(allPapers);
 }
 
 // ── Sidebar badges ─────────────────────────────────────────────────────────
+function countUnreadActivities() {
+  const read = getReadActivities();
+  const items = document.querySelectorAll(".activity-item[data-key]");
+  let count = 0;
+  items.forEach((item) => { if (!read.has(item.dataset.key)) count++; });
+  return count;
+}
+
 function updateSidebarBadges(papers) {
   const list = papers || [];
   // Reviewer: pending assignment requests
@@ -565,6 +579,9 @@ function updateSidebarBadges(papers) {
   ).length;
 
   setBadge('[data-section="papers"]', pendingCount + extensionCount);
+
+  const unread = countUnreadActivities();
+  setBadge('[data-section="overview"]', unread);
 }
 
 function setBadge(selector, count) {
@@ -714,6 +731,27 @@ function renderPapersTable(papers) {
   `;
   document.body.appendChild(extModal);
 
+  // Pending extension info popup (body-mounted)
+  let extInfoModal = document.getElementById("mp-ext-info-modal");
+  if (extInfoModal) extInfoModal.remove();
+  extInfoModal = document.createElement("div");
+  extInfoModal.id = "mp-ext-info-modal";
+  extInfoModal.className = "lm-modal hidden";
+  extInfoModal.innerHTML = `
+    <div class="lm-modal-backdrop"></div>
+    <div class="lm-modal-card" style="max-width:420px;text-align:left;">
+      <button type="button" class="lm-modal-close" id="mp-ext-info-close">&times;</button>
+      <h3 style="margin-bottom:12px;">Extension Already Requested</h3>
+      <div id="mp-ext-info-body" style="margin-bottom:18px;"></div>
+      <p style="color:var(--text-secondary);font-size:.85rem;margin:0 0 18px;">Would you like to modify this request?</p>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn btn-secondary" id="mp-ext-info-close2">Close</button>
+        <button type="button" class="btn btn-primary" id="mp-ext-info-edit">Edit Request</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(extInfoModal);
+
   // Evaluate reviewer modal (body-mounted, wide)
   let evalModal = document.getElementById("mp-eval-modal");
   if (evalModal) evalModal.remove();
@@ -826,7 +864,9 @@ function buildReviewerActions(p) {
         <button class="btn btn-chip btn-chip-orange mp-ext-btn"
           data-aid="${p.assignment_id}"
           data-deadline="${p.deadline || ""}"
-          data-pending="${p.extension_requested ? "1" : "0"}">Request Extension</button>`;
+          data-pending="${p.extension_requested ? "1" : "0"}"
+          data-ext-reason="${escapeHtml(p.extension_reason || "")}"
+          data-ext-days="${p.extension_days || ""}">Request Extension</button>`;
     }
     return `
       ${extPart}
@@ -867,32 +907,70 @@ function wireReviewerButtons(container) {
   container.querySelectorAll(".mp-ext-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (btn.dataset.pending === "1") {
-        btn.textContent = "Extension request sent";
-        btn.disabled = true;
-        setTimeout(() => { btn.textContent = "Request Extension"; btn.disabled = false; }, 3000);
+        const infoModal = document.getElementById("mp-ext-info-modal");
+        if (!infoModal) return;
+        infoModal.dataset.aid = btn.dataset.aid;
+        infoModal.dataset.deadline = btn.dataset.deadline || "";
+        infoModal.dataset.reason = btn.dataset.extReason || "";
+        infoModal.dataset.days = btn.dataset.extDays || "";
+
+        const body = document.getElementById("mp-ext-info-body");
+        if (body) {
+          const dl = btn.dataset.deadline ? new Date(btn.dataset.deadline).toLocaleDateString() : "—";
+          const days = btn.dataset.extDays ? `${btn.dataset.extDays} days` : "—";
+          const reason = btn.dataset.extReason || "—";
+          body.innerHTML = `
+            <div class="ext-info-row"><span class="ext-info-label">Current deadline</span><span class="ext-info-val">${dl}</span></div>
+            <div class="ext-info-row"><span class="ext-info-label">Requested extra</span><span class="ext-info-val">${days}</span></div>
+            <div class="ext-info-row"><span class="ext-info-label">Reason</span><span class="ext-info-val" style="white-space:pre-wrap;">${escapeHtml(reason)}</span></div>
+          `;
+        }
+        infoModal.classList.remove("hidden");
+
+        document.getElementById("mp-ext-info-close")?.addEventListener("click", () => infoModal.classList.add("hidden"), { once: true });
+        document.getElementById("mp-ext-info-close2")?.addEventListener("click", () => infoModal.classList.add("hidden"), { once: true });
+        infoModal.querySelector(".lm-modal-backdrop")?.addEventListener("click", () => infoModal.classList.add("hidden"), { once: true });
+
+        document.getElementById("mp-ext-info-edit")?.addEventListener("click", () => {
+          infoModal.classList.add("hidden");
+          openExtModal(btn);
+        }, { once: true });
         return;
       }
-      const modal = document.getElementById("mp-ext-modal");
-      if (!modal) return;
-      modal.dataset.aid = btn.dataset.aid;
-      modal.dataset.deadline = btn.dataset.deadline || "";
-      const dateInput = document.getElementById("mp-ext-date");
-      if (dateInput) {
-        dateInput.value = "";
-        if (btn.dataset.deadline) {
-          const currentDl = new Date(btn.dataset.deadline);
-          const minDate = new Date(currentDl);
-          minDate.setDate(minDate.getDate() + 1);
-          dateInput.min = minDate.toISOString().split("T")[0];
-        } else {
-          const tomorrow = new Date();
-          tomorrow.setDate(tomorrow.getDate() + 1);
-          dateInput.min = tomorrow.toISOString().split("T")[0];
-        }
-      }
-      modal.classList.remove("hidden");
+      openExtModal(btn);
     });
   });
+}
+
+function openExtModal(btn) {
+  const modal = document.getElementById("mp-ext-modal");
+  if (!modal) return;
+  modal.dataset.aid = btn.dataset.aid;
+  modal.dataset.deadline = btn.dataset.deadline || "";
+  const dateInput = document.getElementById("mp-ext-date");
+  const reasonTA = document.getElementById("mp-ext-reason");
+  if (reasonTA) reasonTA.value = btn.dataset.extReason || "";
+  if (dateInput) {
+    if (btn.dataset.deadline) {
+      const currentDl = new Date(btn.dataset.deadline);
+      const minDate = new Date(currentDl);
+      minDate.setDate(minDate.getDate() + 1);
+      dateInput.min = minDate.toISOString().split("T")[0];
+    } else {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      dateInput.min = tomorrow.toISOString().split("T")[0];
+    }
+    // Pre-fill date if days known
+    if (btn.dataset.extDays && btn.dataset.deadline) {
+      const base = new Date(btn.dataset.deadline);
+      base.setDate(base.getDate() + parseInt(btn.dataset.extDays));
+      dateInput.value = base.toISOString().split("T")[0];
+    } else {
+      dateInput.value = "";
+    }
+  }
+  modal.classList.remove("hidden");
 }
 
 function wireDeclineModal() {
