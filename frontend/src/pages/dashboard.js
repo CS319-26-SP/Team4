@@ -725,6 +725,9 @@ function deadlineBadge(deadline) {
   const ms = new Date(deadline) - Date.now();
   const days = Math.ceil(ms / 86400000);
   const label = new Date(deadline).toLocaleDateString();
+  if (days <= 0) {
+    return `<span class="mp-deadline mp-deadline-urgent">⚠ Due ${label}</span>`;
+  }
   if (days <= 3) {
     return `<span class="mp-deadline mp-deadline-urgent">⚠ Due ${label} (${days}d left)</span>`;
   }
@@ -739,19 +742,19 @@ function buildReviewerActions(p) {
       <button class="btn btn-chip btn-chip-red mp-decline-btn" data-aid="${p.assignment_id}">Decline</button>`;
   }
   if (p.assignment_status === "in_progress") {
-    let extPart;
-    if (p.extension_approved === true) {
-      const dl = p.deadline ? new Date(p.deadline).toLocaleDateString() : "—";
-      extPart = `<span class="mp-ext-banner mp-ext-accepted">Extension accepted · New deadline: ${dl}</span>`;
-    } else if (p.extension_approved === false) {
-      const dl = p.deadline ? new Date(p.deadline).toLocaleDateString() : "—";
+    const deadlinePassed = p.deadline && (new Date(p.deadline) - Date.now()) < 0;
+    let extPart = "";
+    if (!deadlinePassed) {
+      let extBanner = "";
+      if (p.extension_approved === true) {
+        extBanner = `<span class="mp-ext-banner mp-ext-accepted">Extension accepted</span>`;
+      }
       extPart = `
-        <span class="mp-ext-banner mp-ext-declined">Extension declined · Deadline remains: ${dl}</span>
-        <button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
-    } else if (p.extension_requested) {
-      extPart = `<span class="mp-ext-banner mp-ext-pending">Extension request sent — awaiting decision</span>`;
-    } else {
-      extPart = `<button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
+        ${extBanner}
+        <button class="btn btn-chip btn-chip-orange mp-ext-btn"
+          data-aid="${p.assignment_id}"
+          data-deadline="${p.deadline || ""}"
+          data-pending="${p.extension_requested ? "1" : "0"}">Request Extension</button>`;
     }
     return `
       ${extPart}
@@ -791,6 +794,12 @@ function wireReviewerButtons(container) {
 
   container.querySelectorAll(".mp-ext-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (btn.dataset.pending === "1") {
+        btn.textContent = "Extension request sent";
+        btn.disabled = true;
+        setTimeout(() => { btn.textContent = "Request Extension"; btn.disabled = false; }, 3000);
+        return;
+      }
       const modal = document.getElementById("mp-ext-modal");
       if (!modal) return;
       modal.dataset.aid = btn.dataset.aid;

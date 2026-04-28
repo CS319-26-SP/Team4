@@ -797,7 +797,7 @@ button.pdd-lab-item.active .pdd-lab-item-role {
 .activity-dot.submission { background: var(--brand-500); }
 .activity-dot.assignment { background: #f59e0b; }
 .activity-dot.review     { background: #10b981; }
-.activity-dot.status_change { background: #8b5cf6; }
+.activity-dot.status_change { background: #8b5cf6; }\n.activity-dot.extension_accepted { background: #10b981; }\n.activity-dot.extension_declined { background: #ef4444; }
 
 .activity-text {
   flex: 1;
