@@ -74,11 +74,8 @@ async def create_coordinator_with_lab(
     )
     lab = Lab(name=lab_name)
     db.add_all([user, lab])
-    # Flush so both rows have their primary keys before we reference them.
     await db.flush()
 
-    # Directors are also lab_members so that the X-Lab-Id membership check
-    # in get_active_lab keeps working. Workload/point stay at 0 for them.
     db.add_all(
         [
             LabMember(user_id=user.user_id, lab_id=lab.lab_id),
