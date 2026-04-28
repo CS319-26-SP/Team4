@@ -36,6 +36,7 @@ RUN_ID = _uuid.uuid4().hex[:8]
 EMAIL_PREFIX = f"itest_{RUN_ID}_"
 LAB_PREFIX = f"ITestLab_{RUN_ID}_"
 VENUE_PREFIX = f"ITestVenue_{RUN_ID}_"
+PAPER_PREFIX = f"ITestPaper_{RUN_ID}_"
 
 DEFAULT_PASSWORD = "TestPass123!"
 
@@ -50,6 +51,10 @@ def unique_lab() -> str:
 
 def unique_venue() -> str:
     return f"{VENUE_PREFIX}{_uuid.uuid4().hex[:6]}"
+
+
+def unique_paper(slug: str = "p") -> str:
+    return f"{PAPER_PREFIX}{slug}_{_uuid.uuid4().hex[:6]}"
 
 
 # ---------------------------------------------------------------------------
@@ -80,6 +85,9 @@ async def _purge(conn: asyncpg.Connection) -> None:
         "DELETE FROM venue_requests WHERE name LIKE $1 || '%'", VENUE_PREFIX
     )
     await conn.execute("DELETE FROM venues WHERE name LIKE $1 || '%'", VENUE_PREFIX)
+    # papers cascade to assignments, co_authors, paper_reviewer_history.
+    # Delete papers BEFORE labs because papers.lab_id has no ON DELETE CASCADE.
+    await conn.execute("DELETE FROM papers WHERE title LIKE $1 || '%'", PAPER_PREFIX)
     # users / labs cascade to memberships, invitations, directors
     await conn.execute("DELETE FROM labs WHERE name LIKE $1 || '%'", LAB_PREFIX)
     await conn.execute("DELETE FROM users WHERE email LIKE $1 || '%'", EMAIL_PREFIX)
@@ -187,6 +195,30 @@ class Backend:
             "lab_id": lab_id,
             "lab_name": lab_name,
         }
+
+    async def add_member_to_lab(
+        self, *, coordinator: dict, slug: str = "m"
+    ) -> dict:
+        """Register a fresh user and join them to the coordinator's lab.
+
+        Returns the standard {email, token, user} dict, with a `user_id`
+        convenience key pulled out so callers don't have to dig.
+        """
+        member = await self.register_author(slug=slug)
+        invite = await self.c.post(
+            "/api/v1/labs/current/invitations",
+            json={"max_uses": 1, "expires_in_days": 1},
+            headers=self.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
+        )
+        assert invite.status_code == 201, invite.text
+        join = await self.c.post(
+            "/api/v1/labs/join-by-code",
+            json={"code": invite.json()["code"]},
+            headers=self.headers(member["token"]),
+        )
+        assert join.status_code == 200, join.text
+        member["user_id"] = member["user"]["user_id"]
+        return member
 
     @staticmethod
     def headers(token: str, lab_id: str | None = None) -> dict[str, str]:

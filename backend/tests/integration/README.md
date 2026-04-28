@@ -53,6 +53,7 @@ If a test crashes mid-flight and you want to clean up immediately:
 ```sql
 DELETE FROM venue_requests WHERE name LIKE 'ITestVenue_%';
 DELETE FROM venues          WHERE name LIKE 'ITestVenue_%';
+DELETE FROM papers          WHERE title LIKE 'ITestPaper_%';
 DELETE FROM labs            WHERE name LIKE 'ITestLab_%';
 DELETE FROM users           WHERE email LIKE 'itest_%';
 ```
@@ -64,6 +65,8 @@ DELETE FROM users           WHERE email LIKE 'itest_%';
 | `test_auth_flow.py` | Register, login, email verification gate, /auth/me, coordinator registration |
 | `test_lab_flow.py` | My-labs, X-Lab-Id permissions, invitations (create/list/revoke), join-by-code/token, member listing & removal |
 | `test_venue_flow.py` | Direct venue creation, venue request submit/list/approve/reject |
+| `test_paper_flow.py` | Paper create / list / get / update / status transition / file upload — including authorization (only authors edit/upload, only lab members create) |
+| `test_assignment_flow.py` | Director creates assignment, accept/decline by reviewer, force-reassign declined, duplicate prevention, conflict-of-interest block, non-member reviewer block |
 
 ## Adding new tests
 
