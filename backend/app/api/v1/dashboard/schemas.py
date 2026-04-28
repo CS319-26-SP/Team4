@@ -59,6 +59,8 @@ class PaperRow(BaseModel):
     deadline: datetime | None = None
     extension_requested: bool = False
     extension_approved: bool | None = None
+    extension_days: int | None = None
+    extension_reason: str | None = None
     completed_review_count: int = 0
     unevaluated_review_count: int = 0
     author_name: str | None = None

@@ -394,6 +394,8 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID) -> list[PaperRow
                 deadline=a.deadline,
                 extension_requested=a.extension_requested or False,
                 extension_approved=a.extension_approved,
+                extension_days=a.extension_days,
+                extension_reason=a.extension_reason,
                 author_name=author_name_map.get(primary_author_id) if primary_author_id else None,
             )
         )

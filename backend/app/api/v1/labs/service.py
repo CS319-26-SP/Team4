@@ -305,7 +305,7 @@ def _compute_paper_display_status(
     assignments_with_names: list[tuple],
     reviewed_assignment_ids: set | None = None,
 ) -> tuple:
-    """Return (display_status, decline_info, extension_days, reviewer_name, reviewer_id, assignment_id).
+    """Return (display_status, decline_info, extension_days, extension_reason, reviewer_name, reviewer_id, assignment_id).
 
     Priority order:
     1. Paper accepted/rejected → show final state
@@ -317,10 +317,10 @@ def _compute_paper_display_status(
     7. No assignments → awaiting_assignment
     """
     if paper.status in ("accepted", "rejected"):
-        return paper.status, None, None, None, None, None
+        return paper.status, None, None, None, None, None, None
 
     if not assignments_with_names:
-        return "awaiting_assignment", None, None, None, None, None
+        return "awaiting_assignment", None, None, None, None, None, None
 
     active = [(a, n) for a, n in assignments_with_names if a.accepted is True]
     if active:
@@ -329,22 +329,25 @@ def _compute_paper_display_status(
             a.assignment_id in reviewed_assignment_ids for a, _ in active
         ):
             a, name = active[0]
-            return "review_done", None, None, name, a.reviewer_id, a.assignment_id
+            return "review_done", None, None, None, name, a.reviewer_id, a.assignment_id
+
+        # Check all active reviewers for any pending extension
+        for a, name in active:
+            if a.extension_requested and a.extension_approved is None:
+                return "extension_requested", None, a.extension_days, a.extension_reason, name, a.reviewer_id, a.assignment_id
 
         a, name = active[0]
-        if a.extension_requested and a.extension_approved is None:
-            return "extension_requested", None, a.extension_days, name, a.reviewer_id, a.assignment_id
-        return "in_review", None, None, name, a.reviewer_id, a.assignment_id
+        return "in_review", None, None, None, name, a.reviewer_id, a.assignment_id
 
     pending = [(a, n) for a, n in assignments_with_names if a.accepted is None]
     if pending:
         a, name = pending[0]
-        return "pending_acceptance", None, None, name, a.reviewer_id, a.assignment_id
+        return "pending_acceptance", None, None, None, name, a.reviewer_id, a.assignment_id
 
     # All declined — most recent first (already ordered by created_at desc)
     a, name = assignments_with_names[0]
     decline_info = f"{name}: {a.decline_reason}" if a.decline_reason else (name or "Unknown")
-    return "declined", decline_info, None, name, a.reviewer_id, a.assignment_id
+    return "declined", decline_info, None, None, name, a.reviewer_id, a.assignment_id
 
 
 async def get_lab_papers_detailed(
@@ -396,7 +399,7 @@ async def get_lab_papers_detailed(
     rows: list[LabPaperOut] = []
     for p in papers:
         paper_assignments = by_paper.get(p.paper_id, [])
-        display_status, decline_info, extension_days, reviewer_name, reviewer_id, assignment_id = (
+        display_status, decline_info, extension_days, extension_reason, reviewer_name, reviewer_id, assignment_id = (
             _compute_paper_display_status(p, paper_assignments, reviewed_assignment_ids)
         )
         reviewers = [
@@ -429,6 +432,7 @@ async def get_lab_papers_detailed(
                 reviewer_id=reviewer_id,
                 decline_info=decline_info,
                 extension_days=extension_days,
+                extension_reason=extension_reason,
                 assignment_id=assignment_id,
                 reviewers=reviewers,
                 overleaf_link=p.overleaf_link,

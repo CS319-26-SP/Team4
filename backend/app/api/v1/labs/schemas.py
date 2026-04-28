@@ -30,6 +30,7 @@ class LabPaperOut(BaseModel):
     reviewer_id: uuid.UUID | None = None
     decline_info: str | None = None   # e.g. "Jane Doe: conflicting interests"
     extension_days: int | None = None
+    extension_reason: str | None = None
     assignment_id: uuid.UUID | None = None
     reviewers: list[ReviewerBrief] = []  # all assigned reviewers with individual statuses
     overleaf_link: str | None = None
