@@ -150,47 +150,26 @@ function setReviewStatus(text, color) {
   el.style.color = styles.text;
 }
 
-let _reviewPoll = null;
-
 async function runAiReview(overleafUrl, btn) {
-  if (_reviewPoll) { clearInterval(_reviewPoll); _reviewPoll = null; }
   btn.disabled = true;
   setReviewStatus("AI Review: In Progress…", "blue");
 
-  let jobId;
   try {
     const res = await fetch(`${AGENT_BASE}/api/v1/submissions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ overleaf_url: overleafUrl, add_comments: true, advanced_comments: true }),
+      body: JSON.stringify({ overleaf_url: overleafUrl, add_comments: true }),
     });
-    if (!res.ok) throw new Error(`Agent error ${res.status}`);
-    jobId = (await res.json()).job_id;
+    const data = await res.json();
+    if (!res.ok || data.status === "failed") {
+      throw new Error(data.error || `Agent error ${res.status}`);
+    }
+    setReviewStatus("AI Review: Done — comments posted to Overleaf", "green");
   } catch (err) {
     setReviewStatus(`AI Review: Failed — ${err.message || "Could not reach agent"}`, "red");
     btn.disabled = false;
     return;
   }
 
-  _reviewPoll = setInterval(async () => {
-    try {
-      const res = await fetch(`${AGENT_BASE}/api/v1/jobs/${jobId}`);
-      if (!res.ok) throw new Error(`Poll error ${res.status}`);
-      const job = await res.json();
-
-      if (job.status === "completed") {
-        clearInterval(_reviewPoll); _reviewPoll = null;
-        btn.disabled = false;
-        setReviewStatus("AI Review: Done — comments posted to Overleaf", "green");
-      } else if (job.status === "failed") {
-        clearInterval(_reviewPoll); _reviewPoll = null;
-        btn.disabled = false;
-        setReviewStatus(`AI Review: Failed — ${job.error || "Unknown error"}`, "red");
-      }
-    } catch (err) {
-      clearInterval(_reviewPoll); _reviewPoll = null;
-      btn.disabled = false;
-      setReviewStatus(`AI Review: Failed — ${err.message}`, "red");
-    }
-  }, 3000);
+  btn.disabled = false;
 }

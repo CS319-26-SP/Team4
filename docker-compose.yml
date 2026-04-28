@@ -4,6 +4,7 @@ services:
   postgres:
     image: postgres:16
     container_name: lpm-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
@@ -24,12 +25,18 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: lpm-backend
+    restart: unless-stopped
     env_file:
       - .env
     environment:
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      - PYTHONUNBUFFERED=1
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - RESEND_API_KEY
+    # Run migrations then start the server
+    command: >
+      sh -c "uv run alembic upgrade head &&
+             uv run uvicorn app.main:app --host 0.0.0.0 --port 8000"
     volumes:
       - ./backend:/app
     ports:
@@ -37,41 +44,67 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: lpm-frontend
+    restart: unless-stopped
+    environment:
+      VITE_BACKEND_BASE: ${VITE_BACKEND_BASE:-http://localhost:8000}
+      VITE_AGENT_BASE: ${VITE_AGENT_BASE:-http://localhost:8001}
     ports:
       - "5173:5173"
     depends_on:
-      - fastapi-app
+      fastapi-app:
+        condition: service_healthy
 
   overleaf-agent:
     build:
       context: ./agents/overleaf-agent
       dockerfile: Dockerfile
     container_name: lpm-overleaf-agent
+    restart: unless-stopped
     env_file:
       - .env
     environment:
-      AI_PROVIDER: ${AI_PROVIDER:-gemini}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
-      GEMINI_AGENT_MODELS: ${GEMINI_AGENT_MODELS:-gemini-2.5-pro,gemini-2.5-flash,gemini-2.0-flash}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://localhost:11434}
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-mistral:latest}
-      OVERLEAF_EMAIL: ${OVERLEAF_EMAIL:-}
-      OVERLEAF_PASSWORD: ${OVERLEAF_PASSWORD:-}
-      AGENT_DATA_DIR: /app/data
+      # Fixed values
+      - PYTHONUNBUFFERED=1
+      - AGENT_DATA_DIR=/app/data
+      # Pass-through from host system env if set; otherwise .env file values are used.
+      # Bare-name syntax avoids overriding .env with an empty string when not set on host.
+      - AI_PROVIDER
+      - GEMINI_API_KEY
+      - GEMINI_MODEL
+      - OLLAMA_BASE_URL
+      - OLLAMA_MODEL
+      - NVIDIA_NIM_API_KEY
+      - NVIDIA_NIM_BASE_URL
+      - NVIDIA_NIM_MODEL
+      - NIM_API_KEY
+      - NIM_BASE_URL
+      - NIM_MODEL
+      - OVERLEAF_EMAIL
+      - OVERLEAF_PASSWORD
     volumes:
-      # Bind mount so setup_session.py on the host shares the session file with Docker
       - ./agents/overleaf-agent/data:/app/data
     ports:
       - "8001:8001"
-    depends_on:
-      - fastapi-app
+    healthcheck:
+      test: ["CMD", "python3", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8001/docs', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
 
 volumes:
   postgres_data:
