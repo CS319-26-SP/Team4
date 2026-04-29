@@ -675,57 +675,108 @@ function _paperStatusLabel(status) {
 }
 
 function renderLabPapers(papers) {
-  const tbody = document.getElementById("ld-papers-tbody");
+  const list = document.getElementById("ld-papers-list");
   const empty = document.getElementById("ld-papers-empty");
-  if (!tbody) return;
+  if (!list) return;
 
   if (!papers?.length) {
-    tbody.innerHTML = "";
+    list.innerHTML = "";
     empty?.classList.remove("hidden");
     return;
   }
 
   empty?.classList.add("hidden");
-  tbody.innerHTML = papers
+
+  const _reviewerStatusLabel = (s) => (s || "").replace(/_/g, " ");
+  const _reviewerStatusCls = (s) => {
+    const map = {
+      pending_acceptance: "pending",
+      in_review: "in_progress",
+      review_done: "review_done",
+      declined: "declined",
+      extension_requested: "extension_requested",
+    };
+    return map[s] || "pending";
+  };
+
+  list.innerHTML = papers
     .map((p) => {
       const statusKey = p.status || "awaiting_assignment";
       const statusLabel = _paperStatusLabel(statusKey);
+      const uid = String(p.paper_id || "").replace(/-/g, "").slice(0, 12);
+      const reviewers = p.reviewers || [];
 
-      let statusExtra = "";
-      if (statusKey === "declined" && p.decline_info) {
-        statusExtra = `<div class="ld-paper-sub">Declined by: ${escapeHtml(p.decline_info)}</div>`;
-      } else if (statusKey === "extension_requested") {
-        const days = p.extension_days ? ` (+${p.extension_days} days requested)` : "";
-        statusExtra = `<div class="ld-paper-sub">Extension requested${escapeHtml(days)}</div>`;
-      }
+      const reviewerRows = reviewers.map((r) => {
+        const dl = r.deadline ? new Date(r.deadline).toLocaleDateString() : "—";
+        const rCls = _reviewerStatusCls(r.status);
+        const rLabel = _reviewerStatusLabel(r.status);
+        const forceBadge = r.is_force_assigned
+          ? `<span class="lp-force-badge">Force Assigned</span>`
+          : "";
+        return `
+          <div class="lp-reviewer-row">
+            <span class="lp-reviewer-name">${escapeHtml(r.reviewer_name || "Unknown")}</span>
+            <span class="lp-reviewer-deadline">${escapeHtml(dl)}</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="ld-status-badge ${escapeHtml(rCls)}" style="font-size:.7rem;">${escapeHtml(rLabel)}</span>
+              ${forceBadge}
+            </div>
+          </div>`;
+      }).join("");
 
-      if (p.reviewers?.length) {
-        const reviewerText = p.reviewers
-          .map((r) => `${escapeHtml(r.reviewer_name || "Unknown")} (${(r.status || "").replace(/_/g, " ")})`)
-          .join(" · ");
-        statusExtra += `<div class="ld-paper-sub">Reviewers: ${reviewerText}</div>`;
-      } else if ((statusKey === "in_review" || statusKey === "pending_acceptance") && p.reviewer_name) {
-        statusExtra += `<div class="ld-paper-sub">Reviewer: ${escapeHtml(p.reviewer_name)}</div>`;
-      }
+      const hasReviewers = reviewers.length > 0;
+      const activeCount = reviewers.filter((r) => r.status !== "declined").length;
+      const reviewerCountNote = hasReviewers
+        ? `<span class="lp-reviewer-count">${activeCount} reviewer${activeCount !== 1 ? "s" : ""}</span>`
+        : "";
 
       return `
-    <tr>
-      <td title="${escapeHtml(p.title)}" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(p.title)}</td>
-      <td>
-        <span class="ld-status-badge ${escapeHtml(statusKey)}">${escapeHtml(statusLabel)}</span>
-        ${statusExtra}
-      </td>
-      <td>${escapeHtml(p.version || "v1")}</td>
-      <td>${p.submittedAt ? new Date(p.submittedAt).toLocaleDateString() : "—"}</td>
-      <td><button class="ld-btn secondary btn-view-ld-paper" data-id="${p.paper_id}">View</button></td>
-    </tr>`;
+        <div class="lp-paper-item" id="lp-paper-${uid}">
+          <div class="lp-paper-header">
+            <span class="lp-toggle" data-uid="${uid}">▶</span>
+            <div class="lp-paper-info">
+              <span class="lp-paper-title" title="${escapeAttr(p.title)}">${escapeHtml(p.title)}</span>
+              <span class="lp-paper-meta">${escapeHtml(p.version || "v1")} · ${p.submittedAt ? new Date(p.submittedAt).toLocaleDateString() : "—"}</span>
+            </div>
+            <div class="lp-paper-right">
+              ${reviewerCountNote}
+              <span class="ld-status-badge ${escapeHtml(statusKey)}">${escapeHtml(statusLabel)}</span>
+              <button class="ld-btn secondary btn-view-ld-paper" data-id="${escapeAttr(String(p.paper_id))}">View</button>
+            </div>
+          </div>
+          <div class="lp-paper-detail hidden" id="lp-detail-${uid}">
+            ${hasReviewers
+              ? `<div class="lp-reviewer-list">
+                  <div class="lp-reviewer-header"><span>Reviewer</span><span>Deadline</span><span>Status</span></div>
+                  ${reviewerRows}
+                </div>`
+              : `<div class="lp-no-reviewers">No reviewers assigned yet.</div>`}
+          </div>
+        </div>`;
     })
     .join("");
 
-  tbody.querySelectorAll(".btn-view-ld-paper").forEach(btn => {
-    btn.addEventListener("click", () => {
-      showPaperDetails(btn.dataset.id);
+  // Toggle expand/collapse
+  list.querySelectorAll(".lp-toggle").forEach((toggle) => {
+    toggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const uid = toggle.dataset.uid;
+      const detail = document.getElementById(`lp-detail-${uid}`);
+      const isOpen = !detail.classList.contains("hidden");
+      detail.classList.toggle("hidden", isOpen);
+      toggle.textContent = isOpen ? "▶" : "▼";
     });
+  });
+
+  list.querySelectorAll(".lp-paper-header").forEach((header) => {
+    header.addEventListener("click", (e) => {
+      if (e.target.closest("button, a")) return;
+      header.querySelector(".lp-toggle")?.click();
+    });
+  });
+
+  list.querySelectorAll(".btn-view-ld-paper").forEach((btn) => {
+    btn.addEventListener("click", () => showPaperDetails(btn.dataset.id));
   });
 }
 

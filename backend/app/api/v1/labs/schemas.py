@@ -14,6 +14,9 @@ class ReviewerBrief(BaseModel):
     assignment_id: uuid.UUID | None = None
     extension_days: int | None = None
     extension_reason: str | None = None
+    is_force_assigned: bool = False
+    decline_reason: str | None = None
+    decline_comments: str | None = None
 
 
 class LabPaperOut(BaseModel):

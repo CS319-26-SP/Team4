@@ -1705,6 +1705,49 @@ button.pdd-lab-item.active .pdd-lab-item-role {
 .am-reviewer-option input[type="checkbox"] { flex-shrink: 0; accent-color: var(--brand-500); width: 15px; height: 15px; cursor: pointer; }
 .am-reviewer-name { font-size: .85rem; flex: 0 0 auto; min-width: 110px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ── Assignment Management: collapsible paper accordion ── */
+.am-paper-item {
+  background: var(--bg-card); border: 1px solid var(--border-subtle);
+  border-radius: 10px; overflow: hidden;
+}
+.am-paper-item + .am-paper-item { margin-top: 6px; }
+.am-paper-item-ext { border-color: #f59e0b; }
+.am-paper-header {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+  cursor: pointer; user-select: none;
+}
+.am-paper-header:hover { background: var(--bg-secondary); }
+.am-paper-toggle {
+  flex-shrink: 0; font-size: .68rem; color: var(--text-secondary);
+  width: 16px; text-align: center; line-height: 1;
+}
+.am-paper-detail {
+  border-top: 1px solid var(--border-subtle); padding: 6px 14px 10px;
+}
+.am-reviewer-sub-row {
+  padding: 8px 0; border-bottom: 1px solid var(--border-subtle);
+}
+.am-reviewer-sub-row:last-child { border-bottom: none; }
+.am-reviewer-sub-header {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.am-reviewer-sub-name { font-size: .83rem; font-weight: 600; flex: 1; min-width: 100px; }
+.am-reviewer-sub-ext {
+  background: #fffbeb; border-left: 3px solid #f59e0b;
+  padding-left: 8px; border-radius: 0 4px 4px 0;
+}
+[data-theme="dark"] .am-reviewer-sub-ext { background: rgba(251,191,36,.08); }
+.am-reviewer-sub-declined {
+  background: #fef2f2; border-left: 3px solid #ef4444;
+  padding-left: 8px; border-radius: 0 4px 4px 0; opacity: .92;
+}
+[data-theme="dark"] .am-reviewer-sub-declined { background: rgba(239,68,68,.08); }
+.am-decline-info {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+  font-size: .78rem; color: var(--text-secondary); margin-top: 5px; padding-left: 2px;
+}
+.am-decline-label { font-weight: 600; color: var(--text-primary); }
+
 /* ── My Reviews (reviewer) ─────────────────────────────────────────────── */
 .mr-title { font-size: 1.2rem; font-weight: 700; margin-bottom: 16px; }
 .mr-list { display: flex; flex-direction: column; gap: 10px; }
@@ -1731,6 +1774,26 @@ button.pdd-lab-item.active .pdd-lab-item-role {
 [data-theme="dark"] .mr-ext-banner.accepted { background: rgba(34,197,94,.12); color: #86efac; border-color: rgba(34,197,94,.25); }
 [data-theme="dark"] .mr-ext-banner.declined { background: rgba(239,68,68,.12); color: #fca5a5; border-color: rgba(239,68,68,.25); }
 [data-theme="dark"] .mr-ext-banner.pending  { background: rgba(251,191,36,.12); color: #fcd34d; border-color: rgba(251,191,36,.25); }
+.mr-force-badge {
+  display: inline-block; padding: 2px 9px; border-radius: 9999px;
+  font-size: .7rem; font-weight: 700; background: #ffedd5; color: #9a3412;
+}
+[data-theme="dark"] .mr-force-badge { background: rgba(251,146,60,.15); color: #fdba74; }
+.mr-ext-pending-badge {
+  display: inline-block; padding: 2px 9px; border-radius: 9999px;
+  font-size: .7rem; font-weight: 600; background: #fef3c7; color: #92400e;
+}
+[data-theme="dark"] .mr-ext-pending-badge { background: rgba(251,191,36,.15); color: #fcd34d; }
+.mr-ext-denied-badge {
+  display: inline-block; padding: 2px 9px; border-radius: 9999px;
+  font-size: .7rem; font-weight: 600; background: #fee2e2; color: #991b1b;
+}
+[data-theme="dark"] .mr-ext-denied-badge { background: rgba(239,68,68,.15); color: #fca5a5; }
+.mr-ext-denied-inline {
+  font-size: .8rem; color: #991b1b; font-style: italic;
+  padding: 4px 0;
+}
+[data-theme="dark"] .mr-ext-denied-inline { color: #fca5a5; }
 
 /* ── Evaluate Reviewer ─────────────────────────────────────────────────── */
 .er-papers-list { display: flex; flex-direction: column; gap: 12px; }

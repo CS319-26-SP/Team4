@@ -882,25 +882,27 @@ function deadlineBadge(deadline) {
 function buildReviewerActions(p) {
   if (p.role !== "reviewer") return "";
   if (p.assignment_status === "pending") {
-    return `
-      <button class="btn btn-chip btn-chip-green mp-accept-btn" data-aid="${p.assignment_id}">Accept</button>
-      <button class="btn btn-chip btn-chip-red mp-decline-btn" data-aid="${p.assignment_id}">Decline</button>`;
-  }
-  if (p.assignment_status === "in_progress") {
-    const deadlinePassed = p.deadline && (new Date(p.deadline) - Date.now()) < 0;
-    let extPart = "";
-    if (!deadlinePassed) {
-      extPart = `
-        <button class="btn btn-chip btn-chip-orange mp-ext-btn"
+    const isForceAssigned = !!p.is_force_assigned;
+    // Extension rejected = extension_approved is explicitly false and no active pending request
+    const extensionRejected = p.extension_approved === false && !p.extension_requested;
+    const declineBtn = isForceAssigned
+      ? ""
+      : `<button class="btn btn-chip btn-chip-red mp-decline-btn" data-aid="${p.assignment_id}">Decline</button>`;
+    let extBtn = "";
+    if (!extensionRejected) {
+      const label = p.extension_requested ? "Edit Extension Request" : "Request Extension";
+      extBtn = `<button class="btn btn-chip btn-chip-orange mp-ext-btn"
           data-aid="${p.assignment_id}"
           data-deadline="${p.deadline || ""}"
           data-pending="${p.extension_requested ? "1" : "0"}"
           data-ext-reason="${escapeHtml(p.extension_reason || "")}"
-          data-ext-days="${p.extension_days || ""}">Request Extension</button>`;
+          data-ext-days="${p.extension_days || ""}">${label}</button>`;
     }
-    return `
-      ${extPart}
-      <button class="btn btn-chip btn-chip-purple mp-review-btn" data-aid="${p.assignment_id}">Submit Review</button>`;
+    return `<button class="btn btn-chip btn-chip-green mp-accept-btn" data-aid="${p.assignment_id}">Accept</button>${declineBtn}${extBtn}`;
+  }
+  if (p.assignment_status === "in_progress") {
+    // Deadline is fixed after accepting — no extension button
+    return `<button class="btn btn-chip btn-chip-purple mp-review-btn" data-aid="${p.assignment_id}">Submit Review</button>`;
   }
   return "";
 }

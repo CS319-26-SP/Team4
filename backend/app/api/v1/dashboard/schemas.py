@@ -58,6 +58,7 @@ class PaperRow(BaseModel):
     extension_approved: bool | None = None
     extension_days: int | None = None
     extension_reason: str | None = None
+    is_force_assigned: bool = False
     completed_review_count: int = 0
     unevaluated_review_count: int = 0
     author_name: str | None = None

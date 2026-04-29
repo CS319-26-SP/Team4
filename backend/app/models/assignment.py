@@ -43,6 +43,7 @@ class Assignment(Base):
     extension_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     extension_approved: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     extension_decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_force_assigned: Mapped[bool] = mapped_column(Boolean, default=False)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

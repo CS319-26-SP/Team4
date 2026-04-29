@@ -294,6 +294,8 @@ async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
 
 def _derive_reviewer_status(a: Assignment, has_review: bool = False) -> str:
     if a.accepted is None:
+        if a.extension_requested and a.extension_approved is None:
+            return "extension_requested"
         return "pending_acceptance"
     if a.accepted is False:
         return "declined"
@@ -345,6 +347,9 @@ def _compute_paper_display_status(
 
     pending = [(a, n) for a, n in assignments_with_names if a.accepted is None]
     if pending:
+        for a, name in pending:
+            if a.extension_requested and a.extension_approved is None:
+                return "extension_requested", None, a.extension_days, a.extension_reason, name, a.reviewer_id, a.assignment_id
         a, name = pending[0]
         return "pending_acceptance", None, None, None, name, a.reviewer_id, a.assignment_id
 
@@ -415,9 +420,11 @@ async def get_lab_papers_detailed(
                 assignment_id=a.assignment_id,
                 extension_days=a.extension_days,
                 extension_reason=a.extension_reason,
+                is_force_assigned=a.is_force_assigned or False,
+                decline_reason=a.decline_reason,
+                decline_comments=a.decline_comments,
             )
             for a, name in paper_assignments
-            if a.accepted is not False  # exclude declined reviewers from display list
         ]
         primary_author_name = None
         if p.author_ids:

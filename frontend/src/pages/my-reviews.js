@@ -98,6 +98,20 @@ async function loadMyAssignments() {
     list.innerHTML = assignments.map((a) => {
       const deadline = a.deadline ? new Date(a.deadline).toLocaleDateString() : "No deadline";
       const actions = buildActions(a);
+
+      // Extra badges for pending state
+      let extraBadges = "";
+      if (a.status === "pending") {
+        if (a.is_force_assigned) {
+          extraBadges += `<span class="mr-force-badge">Force Assigned</span>`;
+        }
+        if (a.extension_requested) {
+          extraBadges += `<span class="mr-ext-pending-badge">Extension pending review</span>`;
+        } else if (a.extension_approved === false) {
+          extraBadges += `<span class="mr-ext-denied-badge">Extension denied</span>`;
+        }
+      }
+
       return `
         <div class="mr-card" data-id="${a.assignment_id}">
           <div class="mr-card-top">
@@ -105,7 +119,10 @@ async function loadMyAssignments() {
               <span class="mr-card-title">${esc(a.title)}</span>
               <span class="mr-card-meta">Version ${esc(a.version)} &middot; Deadline: ${deadline}</span>
             </div>
-            <span class="am-status ${a.status}">${a.status.replace(/_/g, " ")}</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+              ${extraBadges}
+              <span class="am-status ${a.status}">${a.status.replace(/_/g, " ")}</span>
+            </div>
           </div>
           <div class="mr-card-actions">
             <button class="btn btn-ghost btn-sm mr-view-paper" data-paper-id="${a.paper_id}">View Paper</button>
@@ -122,26 +139,45 @@ async function loadMyAssignments() {
 
 function buildActions(a) {
   if (a.status === "pending") {
+    const isForceAssigned = !!a.is_force_assigned;
+    const extensionRejected = a.extension_approved === false && !a.extension_requested;
+    const extensionPending = !!a.extension_requested;
+
+    const declineBtn = isForceAssigned ? "" : `
+      <button class="btn btn-secondary btn-sm mr-decline" data-id="${a.assignment_id}">Decline</button>`;
+
+    let extensionSection = "";
+    if (extensionRejected) {
+      extensionSection = `<span class="mr-ext-denied-inline">Extension denied — original deadline applies. No further extension can be requested.</span>`;
+    } else if (extensionPending) {
+      extensionSection = `
+        <button class="btn btn-ghost btn-sm mr-extension"
+          data-id="${a.assignment_id}"
+          data-deadline="${a.deadline || ''}"
+          data-pending="1"
+          data-ext-reason="${(a.extension_reason || "").replace(/"/g, "&quot;")}"
+          data-ext-days="${a.extension_days || ""}">Edit Extension Request</button>`;
+    } else {
+      extensionSection = `
+        <button class="btn btn-ghost btn-sm mr-extension"
+          data-id="${a.assignment_id}"
+          data-deadline="${a.deadline || ''}"
+          data-pending="0"
+          data-ext-reason=""
+          data-ext-days="">Request Extension</button>`;
+    }
+
     return `
       <button class="btn btn-primary btn-sm mr-accept" data-id="${a.assignment_id}">Accept</button>
-      <button class="btn btn-secondary btn-sm mr-decline" data-id="${a.assignment_id}">Decline</button>`;
+      ${declineBtn}
+      ${extensionSection}`;
   }
 
   if (a.status === "extension_requested" || a.status === "in_progress") {
-    const deadlinePassed = a.deadline && (new Date(a.deadline) - Date.now()) < 0;
-    const isPending = a.status === "extension_requested";
     let extensionBanner = "";
     if (a.extension_approved === true) {
-      extensionBanner = `<div class="mr-ext-banner accepted">Extension accepted</div>`;
+      extensionBanner = `<div class="mr-ext-banner accepted">Extension accepted — new deadline applies.</div>`;
     }
-
-    const extBtn = deadlinePassed ? "" : `
-      <button class="btn btn-ghost btn-sm mr-extension"
-        data-id="${a.assignment_id}"
-        data-deadline="${a.deadline || ''}"
-        data-pending="${isPending ? "1" : "0"}"
-        data-ext-reason="${(a.extension_reason || "").replace(/"/g, "&quot;")}"
-        data-ext-days="${a.extension_days || ""}">Request Extension</button>`;
 
     return `
       ${extensionBanner}
@@ -163,7 +199,6 @@ function buildActions(a) {
         <textarea class="ld-input mr-comments-area" rows="2" placeholder="Comments (optional)..." style="margin-top:8px;width:100%;box-sizing:border-box;"></textarea>
         <div class="mr-card-actions" style="margin-top:8px;">
           <button class="btn btn-primary btn-sm mr-submit-review" data-id="${a.assignment_id}">Submit Review</button>
-          ${extBtn}
         </div>
       </div>`;
   }

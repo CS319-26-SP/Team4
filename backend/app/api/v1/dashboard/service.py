@@ -355,6 +355,7 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUI
                 extension_approved=a.extension_approved,
                 extension_days=a.extension_days,
                 extension_reason=a.extension_reason,
+                is_force_assigned=a.is_force_assigned or False,
                 author_name=author_name_map.get(primary_author_id) if primary_author_id else None,
             )
         )

@@ -39,6 +39,7 @@ class AssignmentOut(BaseModel):
     extension_approved: Optional[bool] = None
     extension_days: Optional[int] = None
     extension_reason: Optional[str] = None
+    is_force_assigned: bool = False
 
 
 class DeclinePayload(BaseModel):
@@ -65,12 +66,15 @@ def _derive_status(assignment: Assignment) -> str:
     """Derive a human-readable status from the Assignment model fields.
 
     The Assignment model has no 'status' column — state is derived:
+      - accepted IS NULL + extension pending → extension_requested
       - accepted IS NULL  → pending
       - accepted = TRUE   → in_progress
       - accepted = FALSE  → declined
       - extension_requested = TRUE → extension_requested
     """
     if assignment.accepted is None:
+        if assignment.extension_requested and assignment.extension_approved is None:
+            return "extension_requested"
         return "pending"
     if assignment.accepted is False:
         return "declined"
@@ -120,6 +124,7 @@ async def list_assignments(
             extension_approved=a.extension_approved,
             extension_days=a.extension_days,
             extension_reason=a.extension_reason,
+            is_force_assigned=a.is_force_assigned or False,
         )
         for a, title, version, email, name in rows
     ]
@@ -282,6 +287,7 @@ async def list_lab_assignments(
             extension_approved=a.extension_approved,
             extension_days=a.extension_days,
             extension_reason=a.extension_reason,
+            is_force_assigned=a.is_force_assigned or False,
         )
         for a, title, version, email, name in rows
     ]
@@ -329,6 +335,12 @@ async def decline_assignment(
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
+    if assignment.is_force_assigned:
+        raise HTTPException(
+            status_code=403,
+            detail="This assignment was force-assigned and cannot be declined. You may request an extension or accept it.",
+        )
+
     assignment.accepted = False
     assignment.decline_reason = payload.reason
     assignment.decline_comments = payload.comments
@@ -355,8 +367,20 @@ async def request_extension(
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
+    if assignment.accepted is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Extensions can only be requested before accepting an assignment. Once accepted, the deadline is final.",
+        )
+
+    if not assignment.extension_requested and assignment.extension_approved is False:
+        raise HTTPException(
+            status_code=400,
+            detail="Your extension request was already rejected for this assignment. No further extensions can be requested.",
+        )
+
     assignment.extension_requested = True
-    assignment.extension_approved = None   # clear any previous decision so status resolves correctly
+    assignment.extension_approved = None
     assignment.extension_reason = payload.reason
     assignment.extension_days = payload.days
     await db.commit()
@@ -405,6 +429,13 @@ async def force_assign(
     assignment.accepted = None
     assignment.decline_reason = None
     assignment.decline_comments = None
+    assignment.is_force_assigned = True
+    # Clear any stale extension state so the reviewer starts fresh
+    assignment.extension_requested = False
+    assignment.extension_approved = None
+    assignment.extension_reason = None
+    assignment.extension_days = None
+    assignment.extension_decided_at = None
     await db.commit()
     return {"detail": "Assignment force-reassigned to pending"}
 
