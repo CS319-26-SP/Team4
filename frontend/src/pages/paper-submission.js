@@ -52,9 +52,23 @@ async function loadMembers() {
       getCurrentUser().catch(() => null),
     ]);
     const currentUserId = me?.user_id ? String(me.user_id) : "";
+
+    // Auto-add the lab director as a locked (non-removable) co-author
+    const director = (res.members || []).find((m) => m.is_director);
+    selectedCoAuthors = selectedCoAuthors.filter((c) => !c.locked);
+    if (director && String(director.user_id) !== currentUserId) {
+      selectedCoAuthors.unshift({
+        user_id: director.user_id,
+        name: director.full_name || director.email,
+        email: director.email,
+        locked: true,
+      });
+    }
+
     availableMembers = (res.members || []).filter(
-      (m) => String(m.user_id) !== currentUserId
+      (m) => String(m.user_id) !== currentUserId && !m.is_director
     );
+    renderCoAuthorTags();
     renderMemberPicker();
   } catch {
     availableMembers = [];
@@ -99,7 +113,9 @@ function renderCoAuthorTags() {
   list.innerHTML = selectedCoAuthors.map((ca, idx) => `
     <div class="coauthor-row" style="display:flex;align-items:center;gap:8px;padding:4px 0;">
       <span style="font-size:.83rem;flex:1;">${escHtml(ca.name)} <span style="color:var(--text-secondary);">&lt;${escHtml(ca.email)}&gt;</span></span>
-      <button type="button" class="btn btn-ghost btn-sm ca-remove" data-idx="${idx}" style="padding:1px 6px;color:#ef4444;">×</button>
+      ${ca.locked
+        ? `<span style="font-size:.75rem;color:var(--text-secondary);white-space:nowrap;">Lab Director</span>`
+        : `<button type="button" class="btn btn-ghost btn-sm ca-remove" data-idx="${idx}" style="padding:1px 6px;color:#ef4444;">×</button>`}
     </div>`).join("");
 
   list.querySelectorAll(".ca-remove").forEach((btn) => {
@@ -113,7 +129,7 @@ function renderCoAuthorTags() {
 }
 
 function collectCoAuthors() {
-  return selectedCoAuthors.map((ca) => ({ name: ca.name, email: ca.email }));
+  return selectedCoAuthors.map((ca) => ({ user_id: ca.user_id ?? null, name: ca.name, email: ca.email }));
 }
 
 // ── Form wiring ─────────────────────────────────────────────────────────────

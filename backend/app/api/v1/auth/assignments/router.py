@@ -171,17 +171,23 @@ async def create_assignment(
     if not reviewer:
         raise HTTPException(status_code=404, detail="Reviewer user not found")
 
-    # 4. Verify the reviewer is a member of the same lab
+    # 4. Verify the reviewer is a non-guest member of the same lab
     member_result = await db.execute(
         select(LabMember).where(
             LabMember.user_id == payload.reviewer_id,
             LabMember.lab_id == paper.lab_id,
         )
     )
-    if member_result.scalar_one_or_none() is None:
+    reviewer_member = member_result.scalar_one_or_none()
+    if reviewer_member is None:
         raise HTTPException(
             status_code=400,
             detail="Reviewer must be a member of the paper's lab",
+        )
+    if reviewer_member.member_type == "guest":
+        raise HTTPException(
+            status_code=400,
+            detail="Guest members cannot be assigned as reviewers",
         )
 
     # 5. Prevent authors from reviewing their own paper

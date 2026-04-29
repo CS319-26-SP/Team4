@@ -74,6 +74,7 @@ class LabMemberResponse(BaseModel):
     is_director: bool
     joined_at: datetime
     current_workload: int = 0
+    member_type: str = "member"
 
 
 class LabMembersList(BaseModel):
@@ -102,6 +103,7 @@ class MyLabResponse(BaseModel):
     name: str
     is_director: bool
     joined_at: datetime
+    member_type: str = "member"
 
 
 class MyLabsList(BaseModel):
@@ -116,6 +118,8 @@ class MemberDirectoryEntry(BaseModel):
     user_id: uuid.UUID
     full_name: str | None = None
     email: str
+    member_type: str = "member"
+    is_director: bool = False
 
 
 class MemberDirectory(BaseModel):
@@ -138,6 +142,7 @@ class InvitationResponse(BaseModel):
     uses_count: int
     revoked: bool
     is_usable: bool
+    member_type: str = "member"
 
 
 class InvitationsList(BaseModel):
@@ -152,6 +157,7 @@ class InvitationCreateRequest(BaseModel):
 
     max_uses: int | None = Field(default=None, ge=1, le=10_000)
     expires_in_days: int | None = Field(default=None, ge=1, le=365)
+    member_type: str = Field(default="member", pattern="^(member|guest)$")
 
 
 # ---------------------------------------------------------------------------
@@ -163,6 +169,7 @@ class InvitationPreviewResponse(BaseModel):
     lab_name: str
     director_name: str | None = None
     is_usable: bool
+    member_type: str = "member"
 
 
 class JoinByCodeRequest(BaseModel):

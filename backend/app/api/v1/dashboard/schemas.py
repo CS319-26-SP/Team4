@@ -96,3 +96,4 @@ class DashboardResponse(BaseModel):
     papers: list[PaperRow]
     admin_stats: AdminStats | None = None
     lab_stats: LabStats | None = None
+    member_type: str = "member"  # "member" or "guest" for the active lab

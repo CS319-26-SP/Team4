@@ -69,12 +69,13 @@ async def get_lab_members(
     if not lab_id:
         return []
 
-    # Get users in that lab, excluding current_user
+    # Get non-guest users in that lab, excluding current_user
     stmt = (
         select(User)
         .join(LabMember, LabMember.user_id == User.user_id)
         .where(LabMember.lab_id == lab_id)
         .where(User.user_id != current_user.user_id)
+        .where(LabMember.member_type != "guest")
     )
     result = await db.execute(stmt)
     return result.scalars().all()

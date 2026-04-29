@@ -56,6 +56,7 @@ def _to_invitation_response(inv: LabInvitation) -> InvitationResponse:
         uses_count=inv.uses_count,
         revoked=inv.revoked,
         is_usable=inv.is_usable,
+        member_type=inv.member_type,
     )
 
 
@@ -68,7 +69,7 @@ async def list_user_labs(
     """Return every lab the user is a member of, with director flag.
     Used by the dashboard lab switcher."""
     stmt = (
-        select(Lab, LabMember.joined_at, LabDirector.user_id)
+        select(Lab, LabMember.joined_at, LabDirector.user_id, LabMember.member_type)
         .join(LabMember, LabMember.lab_id == Lab.lab_id)
         .outerjoin(
             LabDirector,
@@ -85,8 +86,9 @@ async def list_user_labs(
             name=lab.name,
             is_director=director_uid is not None,
             joined_at=joined_at,
+            member_type=member_type,
         )
-        for lab, joined_at, director_uid in rows
+        for lab, joined_at, director_uid, member_type in rows
     ]
 
 
@@ -183,6 +185,7 @@ async def list_lab_members(db: AsyncSession, lab_id: uuid.UUID) -> list[LabMembe
                 is_director=director_uid is not None,
                 joined_at=lab_member.joined_at,
                 current_workload=wl,
+                member_type=lab_member.member_type,
             )
         )
 
@@ -455,6 +458,7 @@ async def create_invitation(
     created_by: uuid.UUID,
     max_uses: int | None,
     expires_in_days: int | None,
+    member_type: str = "member",
 ) -> InvitationResponse:
     expires_at: datetime | None = None
     if expires_in_days is not None:
@@ -471,6 +475,7 @@ async def create_invitation(
             max_uses=max_uses,
             uses_count=0,
             revoked=False,
+            member_type=member_type,
         )
         db.add(inv)
         try:
@@ -534,7 +539,9 @@ async def accept_invitation(
 ) -> tuple[Lab, datetime]:
     """Add the user as a LabMember and bump uses_count. Caller must have
     already checked is_usable and "not already a member"."""
-    member = LabMember(user_id=user_id, lab_id=invitation.lab_id)
+    member = LabMember(
+        user_id=user_id, lab_id=invitation.lab_id, member_type=invitation.member_type
+    )
     invitation.uses_count += 1
     db.add(member)
     await db.commit()

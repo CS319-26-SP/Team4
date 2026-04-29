@@ -68,12 +68,16 @@ async def get_lab_directory(
     Used by the co-author picker on the paper submission form.
     """
     from sqlalchemy import select
-    from app.models.lab import LabMember
+    from app.models.lab import LabDirector, LabMember
     from app.models.user import User as UserModel
+
+    director_id_row = (await db.execute(
+        select(LabDirector.user_id).where(LabDirector.lab_id == lab.lab_id)
+    )).scalar_one_or_none()
 
     rows = (
         await db.execute(
-            select(UserModel.user_id, UserModel.full_name, UserModel.email)
+            select(UserModel.user_id, UserModel.full_name, UserModel.email, LabMember.member_type)
             .join(LabMember, LabMember.user_id == UserModel.user_id)
             .where(LabMember.lab_id == lab.lab_id)
             .order_by(UserModel.full_name)
@@ -81,8 +85,14 @@ async def get_lab_directory(
     ).all()
     return MemberDirectory(
         members=[
-            MemberDirectoryEntry(user_id=uid, full_name=full_name, email=email)
-            for uid, full_name, email in rows
+            MemberDirectoryEntry(
+                user_id=uid,
+                full_name=full_name,
+                email=email,
+                member_type=member_type,
+                is_director=(uid == director_id_row),
+            )
+            for uid, full_name, email, member_type in rows
         ]
     )
 
@@ -143,6 +153,7 @@ async def create_invitation(
         created_by=user.user_id,
         max_uses=body.max_uses,
         expires_in_days=body.expires_in_days,
+        member_type=body.member_type,
     )
 
 
@@ -225,6 +236,7 @@ async def preview_invitation(
         lab_name=lab.name,
         director_name=director.full_name if director else None,
         is_usable=invitation.is_usable,
+        member_type=invitation.member_type,
     )
 
 

@@ -223,6 +223,12 @@ async def get_recent_activities(
 async def get_user_papers(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> list[PaperRow]:
     rows: list[PaperRow] = []
 
+    # Determine if this user is a guest in the lab — guests only see author papers
+    member_row = (await db.execute(
+        select(LabMember).where(LabMember.user_id == user_id, LabMember.lab_id == lab_id)
+    )).scalar_one_or_none()
+    is_guest = member_row is not None and member_row.member_type == "guest"
+
     # ── Author papers in this lab ──────────────────────────────────────────────
     papers_q = await db.execute(
         select(Paper)
@@ -231,41 +237,42 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUI
     )
     author_papers = papers_q.scalars().all()
 
-    # ── Reviewer papers (via assignments) in this lab ─────────────────────────
-    STATUS_PRIORITY = {"in_progress": 0, "pending": 1, "completed": 2, "declined": 3}
-    assign_q = await db.execute(
-        select(Assignment)
-        .join(Paper, Paper.paper_id == Assignment.paper_id)
-        .where(Assignment.reviewer_id == user_id, Paper.lab_id == lab_id)
-    )
+    # ── Reviewer papers (via assignments) in this lab — skipped for guests ─────
+    # ── Reviewer papers (via assignments) in this lab — guests are excluded ──────
     best_assignment: dict[uuid.UUID, tuple[Assignment, str]] = {}
-    for a in assign_q.scalars().all():
-        has_review = (
-            await db.execute(
-                select(func.count()).select_from(Review).where(Review.assignment_id == a.assignment_id)
-            )
-        ).scalar() or 0
-        if a.accepted is None:
-            status = "pending"
-        elif a.accepted is False:
-            status = "declined"
-        elif has_review:
-            status = "completed"
-        else:
-            status = "in_progress"
-
-        existing = best_assignment.get(a.paper_id)
-        if existing is None or STATUS_PRIORITY[status] < STATUS_PRIORITY[existing[1]]:
-            best_assignment[a.paper_id] = (a, status)
-
-    # Batch-fetch reviewer papers
     reviewer_papers: dict[uuid.UUID, Paper] = {}
-    if best_assignment:
-        rpq = await db.execute(
-            select(Paper).where(Paper.paper_id.in_(list(best_assignment.keys())))
+    if not is_guest:
+        STATUS_PRIORITY = {"in_progress": 0, "pending": 1, "completed": 2, "declined": 3}
+        assign_q = await db.execute(
+            select(Assignment)
+            .join(Paper, Paper.paper_id == Assignment.paper_id)
+            .where(Assignment.reviewer_id == user_id, Paper.lab_id == lab_id)
         )
-        for p in rpq.scalars().all():
-            reviewer_papers[p.paper_id] = p
+        for a in assign_q.scalars().all():
+            has_review = (
+                await db.execute(
+                    select(func.count()).select_from(Review).where(Review.assignment_id == a.assignment_id)
+                )
+            ).scalar() or 0
+            if a.accepted is None:
+                status = "pending"
+            elif a.accepted is False:
+                status = "declined"
+            elif has_review:
+                status = "completed"
+            else:
+                status = "in_progress"
+
+            existing = best_assignment.get(a.paper_id)
+            if existing is None or STATUS_PRIORITY[status] < STATUS_PRIORITY[existing[1]]:
+                best_assignment[a.paper_id] = (a, status)
+
+        if best_assignment:
+            rpq = await db.execute(
+                select(Paper).where(Paper.paper_id.in_(list(best_assignment.keys())))
+            )
+            for p in rpq.scalars().all():
+                reviewer_papers[p.paper_id] = p
 
     # ── Batch-fetch primary author names ──────────────────────────────────────
     primary_author_ids: set[uuid.UUID] = set()

@@ -361,16 +361,21 @@ export async function rejectVenueRequest(requestId) {
   return apiRequest(`/venues/requests/${requestId}/reject`, { method: "PATCH" });
 }
 
+/** GET /labs/my-labs */
+export async function getMyLabs() {
+  return apiRequest("/labs/my-labs");
+}
+
 /** GET /labs/current/invitations */
 export async function getInvitations() {
   return apiRequest("/labs/current/invitations");
 }
 
 /** POST /labs/current/invitations */
-export async function createInvitation({ max_uses = null, expires_in_days = null } = {}) {
+export async function createInvitation({ max_uses = null, expires_in_days = null, member_type = "member" } = {}) {
   return apiRequest("/labs/current/invitations", {
     method: "POST",
-    body: JSON.stringify({ max_uses, expires_in_days }),
+    body: JSON.stringify({ max_uses, expires_in_days, member_type }),
   });
 }
 
@@ -397,6 +402,14 @@ export async function joinLabByToken(token) {
   return apiRequest("/labs/join-by-token", {
     method: "POST",
     body: JSON.stringify({ token }),
+  });
+}
+
+/** POST /auth/papers/{paperId}/member-co-authors — add a lab member as co-author */
+export async function addMemberCoAuthor(paperId, userId) {
+  return apiRequest(`/auth/papers/${paperId}/member-co-authors`, {
+    method: "POST",
+    body: JSON.stringify({ user_id: userId }),
   });
 }
 

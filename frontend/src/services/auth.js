@@ -17,6 +17,7 @@ export function clearToken() {
   localStorage.removeItem("active_lab_id");
   localStorage.removeItem("active_lab_name");
   localStorage.removeItem("active_lab_is_director");
+  localStorage.removeItem("active_lab_member_type");
   localStorage.removeItem("mock_user_id");
 }
 

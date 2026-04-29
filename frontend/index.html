@@ -1278,6 +1278,22 @@
                     <input type="number" id="lm-expires" min="1" max="365" placeholder="e.g. 7" />
                   </div>
                 </div>
+                <div class="form-group">
+                  <label>Member Type</label>
+                  <div class="lm-type-toggle" id="lm-member-type-toggle">
+                    <button type="button" class="lm-type-opt active" data-value="member">
+                      <span class="lm-type-icon">👤</span>
+                      <span class="lm-type-label">Member</span>
+                      <span class="lm-type-sub">Author &amp; reviewer</span>
+                    </button>
+                    <button type="button" class="lm-type-opt" data-value="guest">
+                      <span class="lm-type-icon">👁</span>
+                      <span class="lm-type-label">Guest</span>
+                      <span class="lm-type-sub">View co-authored only</span>
+                    </button>
+                  </div>
+                  <input type="hidden" id="lm-member-type" value="member" />
+                </div>
                 <button class="ld-btn lm-modal-submit" type="submit">Generate</button>
               </form>
             </div>

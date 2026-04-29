@@ -9,7 +9,7 @@ from app.core.dependencies import get_current_user
 from app.models.lab import Lab
 from app.models.user import User
 from app.models.paper import Paper, CoAuthor
-from app.api.v1.labs.dependencies import get_active_lab
+from app.api.v1.labs.dependencies import get_active_lab, get_active_non_guest_member
 from app.utils.email import (
     send_submission_received_email,
     send_revision_requested_email,
@@ -31,6 +31,7 @@ from datetime import datetime
 class CoAuthorSchema(BaseModel):
     name: str
     email: str
+    user_id: Optional[UUID] = None
 
 
 class PaperCreate(BaseModel):
@@ -91,10 +92,18 @@ async def list_papers(
     db: AsyncSession = Depends(get_db_session),
 ):
     """List papers for the current user, scoped to the active lab."""
+    from app.models.lab import LabMember
     uid = current_user.user_id
     lab_id = active_lab.lab_id
 
-    if role == "reviewer":
+    # Check if the caller is a guest in this lab
+    member_row = (await db.execute(
+        select(LabMember).where(LabMember.user_id == uid, LabMember.lab_id == lab_id)
+    )).scalar_one_or_none()
+    is_guest = member_row is not None and member_row.member_type == "guest"
+
+    # Guests can only see papers they are co-authored on; reviewer role is not applicable
+    if role == "reviewer" and not is_guest:
         from app.models.assignment import Assignment
         stmt = (
             select(Paper)
@@ -134,7 +143,7 @@ async def get_paper(
 async def create_paper(
     payload: PaperCreate,
     current_user: User = Depends(get_current_user),
-    active_lab: Lab = Depends(get_active_lab),
+    active_lab: Lab = Depends(get_active_non_guest_member),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Create a new paper (author submission) in the active lab."""
@@ -158,10 +167,20 @@ async def create_paper(
                 detail="A paper with this Overleaf link already exists in this lab.",
             )
 
+    from app.models.lab import LabDirector
+    from sqlalchemy import select as sa_select
+    director_row = (await db.execute(
+        sa_select(LabDirector.user_id).where(LabDirector.lab_id == lab_id)
+    )).scalar_one_or_none()
+
+    author_ids = [current_user.user_id]
+    if director_row and director_row != current_user.user_id:
+        author_ids.append(director_row)
+
     paper = Paper(
         title=payload.title,
         short_description=payload.short_description,
-        author_ids=[current_user.user_id],
+        author_ids=author_ids,
         status="draft",
         subject_area=payload.subject_area,
         keywords=payload.keywords,
@@ -174,10 +193,12 @@ async def create_paper(
     db.add(paper)
     await db.flush()  # Ensure paper_id is generated
 
-    # Add co-authors
+    # Add co-authors — if user_id provided, also add to author_ids so they can view the paper
     if payload.co_authors:
         for ca in payload.co_authors:
             db.add(CoAuthor(paper_id=paper.paper_id, name=ca.name, email=ca.email))
+            if ca.user_id and ca.user_id not in paper.author_ids:
+                paper.author_ids = list(paper.author_ids) + [ca.user_id]
 
     await db.commit()
     await db.refresh(paper)
@@ -189,7 +210,7 @@ async def update_paper(
     paper_id: UUID,
     payload: PaperUpdate,
     current_user: User = Depends(get_current_user),
-    active_lab: Lab = Depends(get_active_lab),
+    active_lab: Lab = Depends(get_active_non_guest_member),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Update paper details."""
@@ -234,7 +255,7 @@ async def update_paper_status(
     paper_id: UUID,
     payload: PaperStatusUpdate,
     current_user: User = Depends(get_current_user),
-    active_lab: Lab = Depends(get_active_lab),
+    active_lab: Lab = Depends(get_active_non_guest_member),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Update paper status (submit, accept, reject, etc.)."""
@@ -319,3 +340,54 @@ async def upload_paper_file(
     await db.commit()
     
     return {"detail": "File uploaded successfully", "filename": file.filename, "file_path": file_path}
+
+
+# ---------------------------------------------------------------------------
+# Co-author management (add a lab member — including guests — as co-author)
+# ---------------------------------------------------------------------------
+
+class MemberCoAuthorRequest(BaseModel):
+    user_id: UUID
+
+
+@router.post("/{paper_id}/member-co-authors", status_code=200)
+async def add_member_co_author(
+    paper_id: UUID,
+    payload: MemberCoAuthorRequest,
+    current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_non_guest_member),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Add a lab member (full member or guest) as a co-author on a paper.
+
+    Only a non-guest author of the paper may call this. The target user must
+    be a member of the same lab (any member_type). The target user's user_id
+    is appended to paper.author_ids so they can view the paper.
+    """
+    from app.models.lab import LabMember
+
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
+    paper = result.scalar_one_or_none()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+
+    if current_user.user_id not in paper.author_ids:
+        raise HTTPException(status_code=403, detail="Only an author of this paper can add co-authors")
+
+    target_member = (await db.execute(
+        select(LabMember).where(
+            LabMember.user_id == payload.user_id,
+            LabMember.lab_id == active_lab.lab_id,
+        )
+    )).scalar_one_or_none()
+    if target_member is None:
+        raise HTTPException(status_code=400, detail="Target user is not a member of this lab")
+
+    if payload.user_id in (paper.author_ids or []):
+        raise HTTPException(status_code=409, detail="User is already a co-author of this paper")
+
+    paper.author_ids = list(paper.author_ids or []) + [payload.user_id]
+    await db.commit()
+    return {"detail": "Co-author added", "paper_id": str(paper_id), "user_id": str(payload.user_id)}

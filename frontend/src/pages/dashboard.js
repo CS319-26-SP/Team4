@@ -7,7 +7,7 @@ import { toggleTheme, currentTheme } from "../components/theme.js";
 import { getCurrentUser } from "../services/lab-api.js";
 import { mountLabSwitcher } from "../components/lab-switcher.js";
 import { initJoinLab } from "./join-lab.js";
-import { createInvitation, joinLabByCode } from "../services/lab-api.js";
+import { createInvitation, joinLabByCode, getMyLabs } from "../services/lab-api.js";
 import { showPaperSubmission } from "./paper-submission.js";
 import { showAuthorVenues } from "./author-venue.js";
 import { showPaperDetails } from "./paper-details.js";
@@ -31,7 +31,7 @@ async function _onPapersUpdated() {
   try {
     const data = await apiRequest("/dashboard");
     cachedData = data;
-    renderPapersTable(data.papers);
+    renderPapersTable(data.papers, data.member_type);
   } catch {
     // keep existing render if refetch fails
   }
@@ -57,6 +57,17 @@ export async function showDashboard(onLogout, onSwitchLab) {
 
   populateUserInfo(user);
   populateDashTopbarLab();
+
+  // Sync active lab's member_type from API so guest restrictions are always up-to-date
+  try {
+    const { labs } = await getMyLabs();
+    const activeLabId = localStorage.getItem("active_lab_id");
+    const activeLab = labs?.find((l) => l.lab_id === activeLabId);
+    if (activeLab) {
+      localStorage.setItem("active_lab_member_type", activeLab.member_type || "member");
+    }
+  } catch { /* non-critical, fall back to stored value */ }
+
   showRoleSidebar(user);
   initSidebarNav();
   initPopStateNav();
@@ -73,8 +84,10 @@ export async function showDashboard(onLogout, onSwitchLab) {
   // Load dashboard data from API
   try {
     cachedData = await apiRequest("/dashboard");
+    // Re-run sidebar visibility now that we have member_type from API
+    showRoleSidebar(user);
     renderOverview(cachedData, user);
-    renderPapersTable(cachedData.papers);
+    renderPapersTable(cachedData.papers, cachedData.member_type);
   } catch {
     // API may not have data yet — render empty state
     renderOverview(null, user);
@@ -153,8 +166,8 @@ function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab)
     const labItemsDir = labsDir.length
       ? labsDir.map((l) => {
           const isActive = l.lab_id === activeLabId;
-          const role = l.is_director ? "Coordinator" : "Member";
-          return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}">
+          const role = l.is_director ? "Coordinator" : l.member_type === "guest" ? "Guest" : "Member";
+          return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}" data-member-type="${l.member_type || "member"}">
             <span class="pdd-lab-dot"></span>
             <span class="pdd-lab-text">
               <span class="pdd-lab-item-name">${escapeHtml(l.name || "Unnamed lab")}</span>
@@ -198,6 +211,7 @@ function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab)
         localStorage.setItem("active_lab_id", el.dataset.labId);
         localStorage.setItem("active_lab_name", el.dataset.labName);
         localStorage.setItem("active_lab_is_director", el.dataset.isDir);
+        localStorage.setItem("active_lab_member_type", el.dataset.memberType || "member");
         dropdown.classList.add("hidden");
         if (onSwitchLab) onSwitchLab();
       });
@@ -238,8 +252,8 @@ function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab)
     const labItems = labs.length
       ? labs.map((l) => {
           const isActive = l.lab_id === activeLabId;
-          const role = l.is_director ? "Coordinator" : "Member";
-          return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}">
+          const role = l.is_director ? "Coordinator" : l.member_type === "guest" ? "Guest" : "Member";
+          return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}" data-member-type="${l.member_type || "member"}">
             <span class="pdd-lab-dot"></span>
             <span class="pdd-lab-text">
               <span class="pdd-lab-item-name">${escapeHtml(l.name || "Unnamed lab")}</span>
@@ -282,6 +296,7 @@ function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab)
         localStorage.setItem("active_lab_id", el.dataset.labId);
         localStorage.setItem("active_lab_name", el.dataset.labName);
         localStorage.setItem("active_lab_is_director", el.dataset.isDir);
+        localStorage.setItem("active_lab_member_type", el.dataset.memberType || "member");
         dropdown.classList.add("hidden");
         if (onSwitchLab) onSwitchLab();
       });
@@ -313,11 +328,20 @@ function showRoleSidebar(user) {
   document.querySelectorAll("[class*='sidebar-role-']").forEach((el) => el.classList.add("hidden"));
 
   const isDirector = localStorage.getItem("active_lab_is_director") === "1";
+  const isGuest = (cachedData?.member_type || localStorage.getItem("active_lab_member_type")) === "guest";
+
   if (isDirector) {
     document.querySelectorAll(".sidebar-role-lab_director").forEach((el) => el.classList.remove("hidden"));
   }
   if (user.is_system_admin) {
     document.querySelectorAll(".sidebar-role-system_admin").forEach((el) => el.classList.remove("hidden"));
+  }
+
+  // Guests cannot submit papers — hide that nav item
+  const submitEl = document.querySelector(".sidebar-link[data-section='submit-paper']");
+  if (submitEl) {
+    submitEl.closest("li")?.classList.toggle("hidden", isGuest);
+    submitEl.classList.toggle("hidden", isGuest);
   }
 }
 
@@ -336,8 +360,13 @@ function navigateToSection(section, { pushHash = true } = {}) {
   }
   setText("topbar-title", document.querySelector(`.sidebar-link[data-section="${section}"] span`)?.textContent || "Overview");
 
-  if (section === "submit-paper") showPaperSubmission();
-  else if (section === "venues") showAuthorVenues();
+  if (section === "submit-paper") {
+    if (localStorage.getItem("active_lab_member_type") === "guest") {
+      navigateToSection("papers");
+      return;
+    }
+    showPaperSubmission();
+  } else if (section === "venues") showAuthorVenues();
   else if (section === "game") initGamesHub();
 
   apiRequest("/dashboard").then((data) => {
@@ -346,7 +375,7 @@ function navigateToSection(section, { pushHash = true } = {}) {
       renderOverview(data, cachedUser);
       setTimeout(markAllActivitiesRead, 800);
     }
-    renderPapersTable(data.papers);
+    renderPapersTable(data.papers, data.member_type);
   }).catch(() => {});
 
   document.getElementById("dash-sidebar")?.classList.remove("open");
@@ -431,6 +460,7 @@ function wireLogout(onLogout) {
 // ── Overview rendering ─────────────────────────────────────────────────────
 function renderOverview(data, user) {
   const stats = data?.stats || {};
+  const isGuest = data?.member_type === "guest";
 
   // Competitive badges
   const badgeRow = document.getElementById("comp-badges-row");
@@ -451,13 +481,18 @@ function renderOverview(data, user) {
   // Stat cards
   const statGrid = document.getElementById("stat-grid");
   if (statGrid) {
-    const cards = [
-      { label: "Papers Authored", value: stats.total_papers_authored ?? 0, icon: "📄" },
-      { label: "Reviews Completed", value: stats.total_reviews_completed ?? 0, icon: "✅" },
-      { label: "Reviewer Points", value: stats.reviewer_points?.toFixed(0) ?? "0", icon: "🏅" },
-      { label: "Pending Reviews", value: stats.pending_assignments ?? 0, icon: "⏳" },
-      { label: "Accepted Papers", value: stats.accepted_papers ?? 0, icon: "🎉" },
-    ];
+    const cards = isGuest
+      ? [
+          { label: "Papers Authored", value: stats.total_papers_authored ?? 0, icon: "📄" },
+          { label: "Accepted Papers", value: stats.accepted_papers ?? 0, icon: "🎉" },
+        ]
+      : [
+          { label: "Papers Authored", value: stats.total_papers_authored ?? 0, icon: "📄" },
+          { label: "Reviews Completed", value: stats.total_reviews_completed ?? 0, icon: "✅" },
+          { label: "Reviewer Points", value: stats.reviewer_points?.toFixed(0) ?? "0", icon: "🏅" },
+          { label: "Pending Reviews", value: stats.pending_assignments ?? 0, icon: "⏳" },
+          { label: "Accepted Papers", value: stats.accepted_papers ?? 0, icon: "🎉" },
+        ];
     statGrid.innerHTML = cards.map((c) => `
       <div class="stat-card">
         <span class="stat-icon">${c.icon}</span>
@@ -649,11 +684,13 @@ function isHistoryPaper(p) {
   return !isAuthorPaper(p) && !isPendingRequest(p) && !isActiveReview(p) && !isWaitingForReview(p);
 }
 
-function renderPapersTable(papers) {
+function renderPapersTable(papers, memberType) {
   allPapers = papers || [];
   updateSidebarBadges(allPapers);
   const container = document.getElementById("papers-content");
   if (!container) return;
+
+  const isGuest = (memberType || localStorage.getItem("active_lab_member_type")) === "guest";
 
   const authorPapers   = allPapers.filter(isAuthorPaper);
   const pendingReqs    = allPapers.filter(isPendingRequest);
@@ -663,14 +700,7 @@ function renderPapersTable(papers) {
 
   const empty = (msg) => `<div class="activity-empty">${msg}</div>`;
 
-  container.innerHTML = `
-    <div class="section-header" style="margin-bottom:0;"><h2>My Papers</h2></div>
-
-    <div class="lm-subsection-header" style="margin-top:24px;">
-      <h3 class="ld-subsection-title">Author Papers</h3>
-    </div>
-    <div id="papers-author-list" class="mp-list">${authorPapers.length ? "" : empty("No submitted papers.")}</div>
-
+  const reviewerSections = isGuest ? "" : `
     <div class="lm-subsection-header" style="margin-top:28px;">
       <h3 class="ld-subsection-title">Pending Review Requests</h3>
     </div>
@@ -685,6 +715,17 @@ function renderPapersTable(papers) {
       <h3 class="ld-subsection-title">Waiting for Review Evaluation</h3>
     </div>
     <div id="papers-waiting-list" class="mp-list">${waiting.length ? "" : empty("No papers awaiting evaluation.")}</div>
+  `;
+
+  container.innerHTML = `
+    <div class="section-header" style="margin-bottom:0;"><h2>My Papers</h2></div>
+
+    <div class="lm-subsection-header" style="margin-top:24px;">
+      <h3 class="ld-subsection-title">Author Papers</h3>
+    </div>
+    <div id="papers-author-list" class="mp-list">${authorPapers.length ? "" : empty("No submitted papers.")}</div>
+
+    ${reviewerSections}
 
     <div class="lm-subsection-header" style="margin-top:28px;">
       <h3 class="ld-subsection-title">History</h3>
@@ -914,7 +955,7 @@ function wireReviewerButtons(container) {
       try {
         await acceptAssignment(btn.dataset.aid);
         const updated = await apiRequest("/dashboard");
-        renderPapersTable(updated.papers);
+        renderPapersTable(updated.papers, updated.member_type);
       } catch (err) {
         alert(err.message || "Failed to accept assignment");
         btn.disabled = false;
@@ -1030,7 +1071,7 @@ function wireDeclineModal() {
       await declineAssignment(modal.dataset.aid, { reason });
       close();
       const updated = await apiRequest("/dashboard");
-      renderPapersTable(updated.papers);
+      renderPapersTable(updated.papers, updated.member_type);
     } catch (err) {
       if (errEl) { errEl.textContent = err.message || "Failed to decline."; errEl.classList.remove("hidden"); }
       confirmBtn.disabled = false;
@@ -1085,7 +1126,7 @@ function wireExtModal() {
       await requestExtension(modal.dataset.aid, { reason, days });
       close();
       const updated = await apiRequest("/dashboard");
-      renderPapersTable(updated.papers);
+      renderPapersTable(updated.papers, updated.member_type);
     } catch (err) {
       if (errEl) { errEl.textContent = err.message || "Failed to send request."; errEl.classList.remove("hidden"); }
       confirmBtn.disabled = false;
@@ -1218,7 +1259,7 @@ function wireEvalModal() {
       await submitEvaluation(paperId, { reviewer_id: reviewerId, scores, comments });
       close();
       const updated = await apiRequest("/dashboard");
-      renderPapersTable(updated.papers);
+      renderPapersTable(updated.papers, updated.member_type);
     } catch (err) {
       errorEl.textContent = err.message || "Failed to submit evaluation.";
       errorEl.classList.remove("hidden");
@@ -1246,7 +1287,7 @@ function wireSubmitModal() {
       await submitReview(aid, { score: 3, recommendation: "borderline" });
       close();
       const updated = await apiRequest("/dashboard");
-      renderPapersTable(updated.papers);
+      renderPapersTable(updated.papers, updated.member_type);
     } catch (err) {
       if (errorEl) { errorEl.textContent = err.message || "Failed to submit."; errorEl.classList.remove("hidden"); }
     } finally {

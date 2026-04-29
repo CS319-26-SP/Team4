@@ -135,7 +135,7 @@ async function loadAll() {
       getLabPapers().catch(() => []),
       getLabMembers().catch(() => ({ members: [] })),
     ]);
-    cachedMembers = (membersRes.members || []).filter((m) => !m.is_director);
+    cachedMembers = (membersRes.members || []).filter((m) => !m.is_director && m.member_type !== "guest");
 
     // Cache all author_ids per paper so every author is excluded from reviewer list
     cachedPaperAuthorIds = Object.fromEntries(

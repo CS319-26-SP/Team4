@@ -105,9 +105,9 @@ function renderMembers(members) {
     .map(
       (m) => `
       <tr data-member-id="${escapeHtml(m.user_id)}">
-        <td>${escapeHtml(m.full_name ?? "")}${m.is_director ? ' <span class="lm-badge">Director</span>' : ""}</td>
+        <td>${escapeHtml(m.full_name ?? "")}${m.is_director ? ' <span class="lm-badge">Director</span>' : m.member_type === "guest" ? ' <span class="lm-badge guest">Guest</span>' : ""}</td>
         <td>${escapeHtml(m.email)}</td>
-        <td>${m.is_director ? "Director" : "Member"}</td>
+        <td>${m.is_director ? "Director" : m.member_type === "guest" ? "Guest" : "Member"}</td>
         <td>${formatDate(m.joined_at)}</td>
         <td>${_workloadLabel(m.current_workload)}</td>
         <td style="text-align:right;">
@@ -168,6 +168,7 @@ function renderInvites(invites) {
             <div class="lm-invite-top">
               <code class="lm-code">${escapeHtml(inv.code)}</code>
               <span class="lm-invite-state ${stateClass}">${state}</span>
+              <span class="lm-invite-type ${inv.member_type === "guest" ? "guest" : "member"}">${inv.member_type === "guest" ? "Guest" : "Member"}</span>
             </div>
             <div class="lm-invite-meta">
               Uses: ${uses} · Expires: ${expires} · Created ${formatDate(inv.created_at)}
@@ -209,7 +210,22 @@ function renderInvites(invites) {
 
 function wireStaticHandlers() {
   const newBtn = document.getElementById("lm-new-invite-btn");
-  newBtn?.addEventListener("click", () => openModal("lm-modal-create"));
+  newBtn?.addEventListener("click", () => {
+    // Reset type toggle to "member" on each open
+    document.querySelectorAll("#lm-member-type-toggle .lm-type-opt").forEach((b) => {
+      b.classList.toggle("active", b.dataset.value === "member");
+    });
+    document.getElementById("lm-member-type").value = "member";
+    openModal("lm-modal-create");
+  });
+
+  document.getElementById("lm-member-type-toggle")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".lm-type-opt");
+    if (!btn) return;
+    document.querySelectorAll("#lm-member-type-toggle .lm-type-opt").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("lm-member-type").value = btn.dataset.value;
+  });
 
   document.querySelectorAll("[data-lm-close]").forEach((el) => {
     el.addEventListener("click", (e) => {
@@ -235,12 +251,13 @@ function wireStaticHandlers() {
     const expiresRaw = document.getElementById("lm-expires").value.trim();
     const max_uses = maxUsesRaw ? Number(maxUsesRaw) : null;
     const expires_in_days = expiresRaw ? Number(expiresRaw) : null;
+    const member_type = document.getElementById("lm-member-type")?.value || "member";
 
     const submitBtn = createForm.querySelector(".lm-modal-submit");
     submitBtn.disabled = true;
 
     try {
-      const inv = await createInvitation({ max_uses, expires_in_days });
+      const inv = await createInvitation({ max_uses, expires_in_days, member_type });
       createForm.reset();
       closeModal("lm-modal-create");
       showCreatedModal(inv);

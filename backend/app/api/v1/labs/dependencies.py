@@ -48,6 +48,29 @@ async def get_active_lab(
     return lab
 
 
+async def get_active_non_guest_member(
+    lab: Lab = Depends(get_active_lab),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> Lab:
+    """Same as get_active_lab, but rejects guests.
+
+    Use on endpoints that guests are not allowed to perform
+    (paper creation, status transitions, etc.).
+    """
+    stmt = select(LabMember).where(
+        LabMember.lab_id == lab.lab_id,
+        LabMember.user_id == user.user_id,
+    )
+    member = (await db.execute(stmt)).scalar_one_or_none()
+    if member is not None and member.member_type == "guest":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Guests cannot perform this action",
+        )
+    return lab
+
+
 async def get_current_director_lab(
     lab: Lab = Depends(get_active_lab),
     user: User = Depends(get_current_user),

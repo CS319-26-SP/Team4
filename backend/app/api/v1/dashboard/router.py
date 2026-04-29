@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
-from app.models.lab import Lab, LabDirector
+from app.models.lab import Lab, LabDirector, LabMember
 from app.models.user import User
 from app.api.v1.labs.dependencies import get_active_lab
 from app.api.v1.badges import service as badges_service
@@ -51,6 +51,14 @@ async def get_dashboard(
     if is_director:
         lab_stats = await service.get_lab_stats(db, current_user.user_id, lab_id)
 
+    member_row = (await db.execute(
+        select(LabMember.member_type).where(
+            LabMember.user_id == current_user.user_id,
+            LabMember.lab_id == lab_id,
+        )
+    )).scalar_one_or_none()
+    member_type = member_row or "member"
+
     return DashboardResponse(
         stats=stats,
         badges=badges,
@@ -58,4 +66,5 @@ async def get_dashboard(
         papers=papers,
         admin_stats=admin_stats,
         lab_stats=lab_stats,
+        member_type=member_type,
     )

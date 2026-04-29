@@ -26,6 +26,9 @@ class LabMember(Base):
     Carries the per-lab reviewer/author data (expertise, workload, points).
     Directors are tracked in ``lab_directors`` and typically do not have a
     row here — if they do, the app layer keeps workload/point at 0.
+
+    member_type: "member" (full author/reviewer) or "guest" (read-only, can
+    only be co-authored onto papers by a real member).
     """
 
     __tablename__ = "lab_members"
@@ -42,6 +45,7 @@ class LabMember(Base):
     expertise_topics: Mapped[list[str] | None] = mapped_column(ARRAY(Text), nullable=True)
     current_workload: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     reviewer_point: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    member_type: Mapped[str] = mapped_column(String(16), default="member", nullable=False)
 
 
 class LabDirector(Base):
@@ -90,6 +94,7 @@ class LabInvitation(Base):
     max_uses: Mapped[int | None] = mapped_column(Integer, nullable=True)
     uses_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    member_type: Mapped[str] = mapped_column(String(16), default="member", nullable=False)
 
     @property
     def is_usable(self) -> bool:

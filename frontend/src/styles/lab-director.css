@@ -787,6 +787,11 @@
   border: 1px solid rgba(167, 139, 250, 0.35);
   color: #8b5cf6;
 }
+.lm-badge.guest {
+  background: rgba(234, 179, 8, 0.12);
+  border: 1px solid rgba(234, 179, 8, 0.35);
+  color: #ca8a04;
+}
 .lm-muted { color: var(--text-secondary); font-size: 0.85rem; }
 
 /* Invitations list */
@@ -837,6 +842,63 @@
   border: 1px solid var(--border-subtle);
 }
 .lm-invite-meta { font-size: 0.78rem; color: var(--text-secondary); }
+.lm-invite-type {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.lm-invite-type.member {
+  background: rgba(99, 102, 241, 0.1);
+  color: #818cf8;
+  border: 1px solid rgba(99, 102, 241, 0.3);
+}
+.lm-invite-type.guest {
+  background: rgba(234, 179, 8, 0.1);
+  color: #eab308;
+  border: 1px solid rgba(234, 179, 8, 0.3);
+}
+/* Member-type toggle in invite modal */
+.lm-type-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+.lm-type-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 8px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-card, rgba(255,255,255,0.03));
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  line-height: 1.2;
+}
+.lm-type-opt:hover {
+  border-color: rgba(99, 102, 241, 0.4);
+  color: var(--text-primary);
+}
+.lm-type-opt.active {
+  border-color: #6366f1;
+  background: rgba(99, 102, 241, 0.12);
+  color: #a5b4fc;
+}
+.lm-type-opt[data-value="guest"].active {
+  border-color: #eab308;
+  background: rgba(234, 179, 8, 0.1);
+  color: #eab308;
+}
+.lm-type-icon { font-size: 1.15rem; }
+.lm-type-label { font-size: .82rem; font-weight: 600; }
+.lm-type-sub   { font-size: .7rem; opacity: .75; text-align: center; }
+
 .lm-invite-url {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 0.78rem;
