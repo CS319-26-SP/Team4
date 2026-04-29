@@ -6,9 +6,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
+from app.models.lab import Lab
 from app.models.user import User
 from app.models.paper import Paper, CoAuthor
-from app.models.venue import Venue
+from app.api.v1.labs.dependencies import get_active_lab
+from app.utils.email import (
+    send_submission_received_email,
+    send_revision_requested_email,
+    send_paper_decision_email,
+)
 
 router = APIRouter()
 
@@ -81,29 +87,25 @@ class PaperStatusUpdate(BaseModel):
 async def list_papers(
     role: Optional[str] = Query(None, description="Filter by role: author or reviewer"),
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """List papers for the current user.
-
-    - role=author  → papers where user is in author_ids
-    - role=reviewer → papers where user has an assignment
-    - no role → all papers related to user
-    """
+    """List papers for the current user, scoped to the active lab."""
     uid = current_user.user_id
+    lab_id = active_lab.lab_id
 
     if role == "reviewer":
         from app.models.assignment import Assignment
         stmt = (
             select(Paper)
             .join(Assignment, Assignment.paper_id == Paper.paper_id)
-            .where(Assignment.reviewer_id == uid)
+            .where(Assignment.reviewer_id == uid, Paper.lab_id == lab_id)
             .order_by(Paper.created_at.desc())
         )
     else:
-        # Default: author papers (user in author_ids)
         stmt = (
             select(Paper)
-            .where(Paper.author_ids.contains([uid]))
+            .where(Paper.author_ids.contains([uid]), Paper.lab_id == lab_id)
             .order_by(Paper.created_at.desc())
         )
 
@@ -115,10 +117,13 @@ async def list_papers(
 async def get_paper(
     paper_id: UUID,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Get a single paper by ID."""
-    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    """Get a single paper by ID, scoped to the active lab."""
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
     paper = result.scalar_one_or_none()
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
@@ -129,20 +134,29 @@ async def get_paper(
 async def create_paper(
     payload: PaperCreate,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Create a new paper (author submission)."""
-    from app.models.lab import LabMember
-
-    # Resolve user's lab
-    lab_stmt = select(LabMember.lab_id).where(LabMember.user_id == current_user.user_id)
-    lab_result = await db.execute(lab_stmt)
-    lab_id = lab_result.scalar_one_or_none()
+    """Create a new paper (author submission) in the active lab."""
+    lab_id = active_lab.lab_id
     if not lab_id:
         raise HTTPException(
             status_code=400,
             detail="You must join a lab before submitting a paper",
         )
+
+    if payload.overleaf_link:
+        existing = await db.execute(
+            select(Paper.paper_id).where(
+                Paper.lab_id == lab_id,
+                Paper.overleaf_link == payload.overleaf_link,
+            )
+        )
+        if existing.scalar_one_or_none():
+            raise HTTPException(
+                status_code=409,
+                detail="A paper with this Overleaf link already exists in this lab.",
+            )
 
     paper = Paper(
         title=payload.title,
@@ -175,19 +189,38 @@ async def update_paper(
     paper_id: UUID,
     payload: PaperUpdate,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Update paper details."""
-    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
     paper = result.scalar_one_or_none()
-    
+
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
-        
+
     if current_user.user_id not in paper.author_ids:
         raise HTTPException(status_code=403, detail="Not authorized to edit this paper")
 
     update_data = payload.dict(exclude_unset=True)
+
+    new_link = update_data.get("overleaf_link")
+    if new_link and new_link != paper.overleaf_link:
+        dup = await db.execute(
+            select(Paper.paper_id).where(
+                Paper.lab_id == active_lab.lab_id,
+                Paper.overleaf_link == new_link,
+                Paper.paper_id != paper.paper_id,
+            )
+        )
+        if dup.scalar_one_or_none():
+            raise HTTPException(
+                status_code=409,
+                detail="A paper with this Overleaf link already exists in this lab.",
+            )
+
     for key, value in update_data.items():
         setattr(paper, key, value)
 
@@ -201,10 +234,13 @@ async def update_paper_status(
     paper_id: UUID,
     payload: PaperStatusUpdate,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Update paper status (submit, accept, reject, etc.)."""
-    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
     paper = result.scalar_one_or_none()
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
@@ -223,12 +259,29 @@ async def update_paper_status(
     if payload.status not in valid_statuses:
         raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid_statuses}")
 
+    old_status = paper.status
     paper.status = payload.status
+
     # First time the paper leaves draft → stamp submitted_at.
-    if payload.status != "draft" and paper.submitted_at is None:
+    first_submission = payload.status != "draft" and paper.submitted_at is None
+    if first_submission:
         paper.submitted_at = func.now()
 
     await db.commit()
+
+    # Email notifications
+    author_result = await db.execute(
+        select(User).where(User.user_id == paper.author_ids[0])
+    )
+    author = author_result.scalar_one_or_none()
+    if author and old_status == "draft" and first_submission:
+        send_submission_received_email(author.email, author.full_name, paper.title)
+    elif author and payload.status in ("accepted", "rejected"):
+        send_paper_decision_email(author.email, author.full_name, paper.title, payload.status)
+    elif author and payload.status == "pending_final_decision":
+        # All reviews in — tell author a decision is pending (reuse revision email concept)
+        pass
+
     return {"detail": "Status updated", "paper_id": str(paper_id), "status": payload.status}
 
 
@@ -237,16 +290,18 @@ async def upload_paper_file(
     paper_id: UUID,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Upload a PDF or document for a specific paper."""
-    # Verify paper exists and belongs to user
-    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
     paper = result.scalar_one_or_none()
-    
+
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
-        
+
     if current_user.user_id not in paper.author_ids:
         raise HTTPException(status_code=403, detail="Not authorized to upload for this paper")
 

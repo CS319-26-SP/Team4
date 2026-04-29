@@ -84,15 +84,15 @@ function renderStats(stats) {
 
 // ── Members table ─────────────────────────────────────────────────────────
 
-const _WORKLOAD_MAX = 25;
+const _WORKLOAD_MAX = 100;
 
 function _workloadMeter(workload) {
   const wl = workload ?? 0;
   const pct = Math.min(Math.round((wl / _WORKLOAD_MAX) * 100), 100);
   const color =
     wl >= _WORKLOAD_MAX ? "#ef4444" :
-    wl >= 17            ? "#f97316" :
-    wl >= 9             ? "#f59e0b" :
+    wl >= 68            ? "#f97316" :
+    wl >= 36            ? "#f59e0b" :
                           "#22c55e";
   return `
     <div style="display:flex;align-items:center;gap:8px;min-width:130px;">

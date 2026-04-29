@@ -392,6 +392,34 @@ async def award_lab_badges(
     return BadgeRefreshResponse(lab_id=lab_id, awarded=awarded, revoked=revoked)
 
 
+async def get_user_competitive_badges_live(
+    db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID
+) -> list[Badge]:
+    """Live-compute which competitive badges this user currently holds in a lab.
+
+    Runs the same winner logic as the leaderboard but returns only the badges
+    where user_id is among the current winners.  Nothing is written to the DB.
+    """
+    member_ids = await _get_member_ids(db, lab_id)
+
+    badge_winners: dict[uuid.UUID, list[uuid.UUID]] = {
+        _PAPER_MILL_ID:   (await _monthly_top_submitter(db, lab_id, member_ids))[0],
+        _GOLDEN_RATIO_ID: (await _highest_acceptance_rate(db, lab_id, member_ids))[0],
+        _THE_SAGE_ID:     (await _highest_evaluation_score(db, lab_id, member_ids))[0],
+        _THE_GRIND_ID:    (await _monthly_top_reviewer(db, lab_id, member_ids))[0],
+        _THE_ATLAS_ID:    (await _highest_workload(db, lab_id, member_ids))[0],
+    }
+
+    earned_ids = [bid for bid, winners in badge_winners.items() if user_id in winners]
+    if not earned_ids:
+        return []
+
+    badge_q = await db.execute(
+        select(Badge).where(Badge.badge_id.in_(earned_ids))
+    )
+    return list(badge_q.scalars().all())
+
+
 async def get_user_badges(
     db: AsyncSession, user_id: uuid.UUID
 ) -> UserBadgesResponse:

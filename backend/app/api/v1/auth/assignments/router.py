@@ -8,10 +8,12 @@ from datetime import datetime, timedelta, timezone, date
 
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
+from app.models.lab import Lab, LabDirector, LabMember
 from app.models.user import User
 from app.models.assignment import Assignment
 from app.models.paper import Paper
-from app.models.lab import LabDirector, LabMember
+from app.api.v1.labs.dependencies import get_active_lab
+from app.utils.email import send_reviewer_assigned_email, send_deadline_extended_email
 
 router = APIRouter()
 
@@ -86,14 +88,15 @@ def _derive_status(assignment: Assignment) -> str:
 @router.get("", response_model=list[AssignmentOut])
 async def list_assignments(
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """List all assignments for the current reviewer."""
+    """List assignments for the current reviewer, scoped to the active lab."""
     stmt = (
         select(Assignment, Paper.title, Paper.version, User.email, User.full_name)
         .join(Paper, Paper.paper_id == Assignment.paper_id)
         .outerjoin(User, User.user_id == Assignment.reviewer_id)
-        .where(Assignment.reviewer_id == current_user.user_id)
+        .where(Assignment.reviewer_id == current_user.user_id, Paper.lab_id == active_lab.lab_id)
         .order_by(Assignment.created_at.desc())
     )
     result = await db.execute(stmt)
@@ -209,6 +212,9 @@ async def create_assignment(
     db.add(assignment)
     await db.commit()
     await db.refresh(assignment)
+
+    deadline_str = assignment.deadline.strftime("%B %d, %Y") if assignment.deadline else "TBD"
+    send_reviewer_assigned_email(reviewer.email, reviewer.full_name, paper.title, deadline_str)
 
     return AssignmentOut(
         assignment_id=assignment.assignment_id,
@@ -431,16 +437,30 @@ async def accept_extension(
     if dir_result.scalar_one_or_none() is None:
         raise HTTPException(status_code=403, detail="Only the lab director can accept extensions")
 
-    assignment.deadline = datetime(
+    new_dt = datetime(
         payload.new_deadline.year,
         payload.new_deadline.month,
         payload.new_deadline.day,
-        23, 59, 59,
+        12, 0, 0,
         tzinfo=timezone.utc,
     )
+    assignment.deadline = new_dt
     assignment.extension_approved = True
     assignment.extension_requested = False
+    assignment.extension_decided_at = datetime.now(timezone.utc)
     await db.commit()
+
+    # Notify reviewer
+    reviewer_result = await db.execute(select(User).where(User.user_id == assignment.reviewer_id))
+    reviewer = reviewer_result.scalar_one_or_none()
+    paper_result = await db.execute(select(Paper).where(Paper.paper_id == assignment.paper_id))
+    paper = paper_result.scalar_one_or_none()
+    if reviewer and paper:
+        send_deadline_extended_email(
+            reviewer.email, reviewer.full_name,
+            paper.title, new_dt.strftime("%B %d, %Y"),
+        )
+
     return {"detail": "Extension accepted", "new_deadline": assignment.deadline.isoformat()}
 
 
@@ -473,5 +493,6 @@ async def reject_extension(
 
     assignment.extension_approved = False
     assignment.extension_requested = False
+    assignment.extension_decided_at = datetime.now(timezone.utc)
     await db.commit()
     return {"detail": "Extension rejected"}

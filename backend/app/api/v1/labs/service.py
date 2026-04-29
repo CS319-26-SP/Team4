@@ -22,6 +22,7 @@ from app.models.lab import Lab, LabDirector, LabInvitation, LabMember
 from app.models.paper import Paper
 from app.models.review import Review
 from app.models.user import User
+from app.utils.email import send_role_assigned_email
 
 
 # Ambiguous characters (I, O, 0, 1) intentionally excluded for user-friendly codes.
@@ -121,9 +122,9 @@ async def get_lab_overview(db: AsyncSession, lab: Lab) -> LabResponse:
 
 
 async def compute_user_workloads(
-    db: AsyncSession, user_ids: set[uuid.UUID]
+    db: AsyncSession, user_ids: set[uuid.UUID], lab_id: uuid.UUID
 ) -> dict[uuid.UUID, int]:
-    """Compute global workload scores for a set of users (not scoped to any lab).
+    """Compute workload scores for a set of users, scoped to a specific lab.
 
     Rules:
     - Reviewer with active assignment (accepted, review not yet submitted):
@@ -138,13 +139,15 @@ async def compute_user_workloads(
     now = datetime.now(timezone.utc)
     week = timedelta(days=7)
 
-    # Query 1: reviewer workload — globally, no lab filter
+    # Query 1: reviewer workload — scoped to this lab
     reviewer_rows = (
         await db.execute(
             select(Assignment)
+            .join(Paper, Paper.paper_id == Assignment.paper_id)
             .outerjoin(Review, Review.assignment_id == Assignment.assignment_id)
             .where(
                 Assignment.reviewer_id.in_(user_ids),
+                Paper.lab_id == lab_id,
                 Assignment.accepted == True,   # noqa: E712
                 Review.submitted_at.is_(None),
             )
@@ -166,13 +169,14 @@ async def compute_user_workloads(
                 pts = 2
         workloads[assignment.reviewer_id] += pts
 
-    # Query 2: author workload — find all globally active paper_ids, then match authors
+    # Query 2: author workload — scoped to this lab
     active_paper_rows = (
         await db.execute(
             select(Paper.paper_id, Paper.author_ids)
             .join(Assignment, Assignment.paper_id == Paper.paper_id)
             .outerjoin(Review, Review.assignment_id == Assignment.assignment_id)
             .where(
+                Paper.lab_id == lab_id,
                 Assignment.accepted == True,   # noqa: E712
                 Review.submitted_at.is_(None),
             )
@@ -198,7 +202,7 @@ async def list_lab_members(db: AsyncSession, lab_id: uuid.UUID) -> list[LabMembe
         await db.execute(select(LabMember.user_id).where(LabMember.lab_id == lab_id))
     ).scalars().all()
     member_ids = set(member_id_rows)
-    workloads = await compute_user_workloads(db, member_ids)
+    workloads = await compute_user_workloads(db, member_ids, lab_id)
 
     stmt = (
         select(User, LabMember, LabDirector.user_id.label("director_uid"))
@@ -246,11 +250,32 @@ async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
     ).scalar() or 0
 
     # Papers in review: distinct papers with at least one accepted assignment
+    # that hasn't had a review submitted yet (excludes review-done papers).
     papers_in_review = (
         await db.execute(
             select(func.count(distinct(Assignment.paper_id)))
+            .outerjoin(Review, Review.assignment_id == Assignment.assignment_id)
             .join(Paper, Paper.paper_id == Assignment.paper_id)
-            .where(Paper.lab_id == lab_id, Assignment.accepted == True)  # noqa: E712
+            .where(
+                Paper.lab_id == lab_id,
+                Assignment.accepted == True,  # noqa: E712
+                Review.submitted_at.is_(None),
+            )
+        )
+    ).scalar() or 0
+
+    # Reviews submitted on or before the assignment deadline
+    on_time_reviews = (
+        await db.execute(
+            select(func.count())
+            .select_from(Review)
+            .join(Assignment, Assignment.assignment_id == Review.assignment_id)
+            .join(Paper, Paper.paper_id == Assignment.paper_id)
+            .where(
+                Paper.lab_id == lab_id,
+                Review.submitted_at.isnot(None),
+                Review.submitted_at <= Assignment.deadline,
+            )
         )
     ).scalar() or 0
 
@@ -259,6 +284,7 @@ async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
         "pending_reviews": papers_in_review,
         "total_papers": total_papers,
         "active_invitations": active_invitations,
+        "on_time_reviews": on_time_reviews,
     }
 
 
@@ -281,39 +307,51 @@ def _derive_reviewer_status(a: Assignment, has_review: bool = False) -> str:
 def _compute_paper_display_status(
     paper: Paper,
     assignments_with_names: list[tuple],
+    reviewed_assignment_ids: set | None = None,
 ) -> tuple:
-    """Return (display_status, decline_info, extension_days, reviewer_name, reviewer_id, assignment_id).
+    """Return (display_status, decline_info, extension_days, extension_reason, reviewer_name, reviewer_id, assignment_id).
 
     Priority order:
     1. Paper accepted/rejected → show final state
-    2. Any accepted assignment with pending extension → extension_requested
-    3. Any accepted assignment → in_review
-    4. Any pending assignment (not yet responded) → pending_acceptance
-    5. All assignments declined → declined (most recent decliner info)
-    6. No assignments → awaiting_assignment
+    2. All active assignments have submitted reviews → review_done
+    3. Any accepted assignment with pending extension → extension_requested
+    4. Any accepted assignment → in_review
+    5. Any pending assignment (not yet responded) → pending_acceptance
+    6. All assignments declined → declined (most recent decliner info)
+    7. No assignments → awaiting_assignment
     """
     if paper.status in ("accepted", "rejected"):
-        return paper.status, None, None, None, None, None
+        return paper.status, None, None, None, None, None, None
 
     if not assignments_with_names:
-        return "awaiting_assignment", None, None, None, None, None
+        return "awaiting_assignment", None, None, None, None, None, None
 
     active = [(a, n) for a, n in assignments_with_names if a.accepted is True]
     if active:
+        # All active reviewers have submitted → review is done
+        if reviewed_assignment_ids is not None and all(
+            a.assignment_id in reviewed_assignment_ids for a, _ in active
+        ):
+            a, name = active[0]
+            return "review_done", None, None, None, name, a.reviewer_id, a.assignment_id
+
+        # Check all active reviewers for any pending extension
+        for a, name in active:
+            if a.extension_requested and a.extension_approved is None:
+                return "extension_requested", None, a.extension_days, a.extension_reason, name, a.reviewer_id, a.assignment_id
+
         a, name = active[0]
-        if a.extension_requested and a.extension_approved is None:
-            return "extension_requested", None, a.extension_days, name, a.reviewer_id, a.assignment_id
-        return "in_review", None, None, name, a.reviewer_id, a.assignment_id
+        return "in_review", None, None, None, name, a.reviewer_id, a.assignment_id
 
     pending = [(a, n) for a, n in assignments_with_names if a.accepted is None]
     if pending:
         a, name = pending[0]
-        return "pending_acceptance", None, None, name, a.reviewer_id, a.assignment_id
+        return "pending_acceptance", None, None, None, name, a.reviewer_id, a.assignment_id
 
     # All declined — most recent first (already ordered by created_at desc)
     a, name = assignments_with_names[0]
     decline_info = f"{name}: {a.decline_reason}" if a.decline_reason else (name or "Unknown")
-    return "declined", decline_info, None, name, a.reviewer_id, a.assignment_id
+    return "declined", decline_info, None, None, name, a.reviewer_id, a.assignment_id
 
 
 async def get_lab_papers_detailed(
@@ -365,8 +403,8 @@ async def get_lab_papers_detailed(
     rows: list[LabPaperOut] = []
     for p in papers:
         paper_assignments = by_paper.get(p.paper_id, [])
-        display_status, decline_info, extension_days, reviewer_name, reviewer_id, assignment_id = (
-            _compute_paper_display_status(p, paper_assignments)
+        display_status, decline_info, extension_days, extension_reason, reviewer_name, reviewer_id, assignment_id = (
+            _compute_paper_display_status(p, paper_assignments, reviewed_assignment_ids)
         )
         reviewers = [
             ReviewerBrief(
@@ -398,11 +436,13 @@ async def get_lab_papers_detailed(
                 reviewer_id=reviewer_id,
                 decline_info=decline_info,
                 extension_days=extension_days,
+                extension_reason=extension_reason,
                 assignment_id=assignment_id,
                 reviewers=reviewers,
                 overleaf_link=p.overleaf_link,
                 author_name=primary_author_name,
                 uploader_id=p.author_ids[0] if p.author_ids else None,
+                author_ids=p.author_ids or [],
             )
         )
     return rows
@@ -540,6 +580,13 @@ async def accept_invitation(
     await db.refresh(member)
 
     lab = await get_lab(db, invitation.lab_id)
+
+    # Notify user they joined a lab
+    user_result = await db.execute(select(User).where(User.user_id == user_id))
+    user = user_result.scalar_one_or_none()
+    if user and lab:
+        send_role_assigned_email(user.email, user.full_name, lab.name)
+
     return lab, member.joined_at
 
 

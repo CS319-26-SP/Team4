@@ -75,12 +75,16 @@ export async function showLabDirectorDashboard(onLogout, onSwitchLab) {
   wireSettingsForms(currentData.user, currentData.lab);
 
   initSidebarNav();
+  initLdPopStateNav();
+  document.querySelector("#lab-director-page .sidebar-logo")?.addEventListener("click", () => navigateToLdSection("overview"));
   initSidebarToggle();
   initThemeToggle();
   initProfileDropdown(currentData.user, currentData.lab, onSwitchLab);
   wireLogout(onLogout);
   wireSwitchLab(onSwitchLab);
 }
+
+let _ldProfileDropdownAbort = null;
 
 function initProfileDropdown(user, lab, onSwitchLab) {
   const btn = document.getElementById("ld-profile-btn");
@@ -96,11 +100,13 @@ function initProfileDropdown(user, lab, onSwitchLab) {
     dropdown.classList.toggle("hidden");
   });
 
+  if (_ldProfileDropdownAbort) _ldProfileDropdownAbort.abort();
+  _ldProfileDropdownAbort = new AbortController();
   document.addEventListener("click", (e) => {
     if (!dropdown.contains(e.target) && e.target !== newBtn) {
       dropdown.classList.add("hidden");
     }
-  });
+  }, { signal: _ldProfileDropdownAbort.signal });
 
   const labName = localStorage.getItem("active_lab_name") || lab?.name || "Lab";
   const activeLabId = localStorage.getItem("active_lab_id");
@@ -226,10 +232,18 @@ async function loadLabDirectorData() {
 
     const pendingAssignments = computePendingAssignments(papersArr, assignments);
 
+    // Build set of paper_ids whose review process is fully done
+    const reviewDonePaperIds = new Set(
+      (papersArr || [])
+        .filter((p) => (p.display_status || p.status) === "review_done")
+        .map((p) => String(p.paper_id))
+    );
+
     const now = Date.now();
     const sevenDays = 7 * 24 * 60 * 60 * 1000;
     const deadlinesAndExtensions = (assignments || [])
       .filter((a) => {
+        if (reviewDonePaperIds.has(String(a.paper_id))) return false;
         if (a.status === "extension_requested") return true;
         if (a.status === "in_progress" || a.status === "pending") {
           if (a.deadline) {
@@ -262,7 +276,7 @@ async function loadLabDirectorData() {
       { label: "Total Papers", value: stats?.total_papers ?? "—", sub: "In this lab" },
       { label: "Active Invitations", value: stats?.active_invitations ?? "—", sub: "Pending use" },
       { label: "Acceptance Rate", value: "—", sub: "Last 30 days" },
-      { label: "On-time Reviews", value: "—", sub: "Submitted by deadline" },
+      { label: "On-time Reviews", value: stats?.on_time_reviews ?? "—", sub: "Submitted by deadline" },
     ];
 
     return {
@@ -439,9 +453,6 @@ function renderOverviewPreviews(data) {
     reviewsEl.innerHTML = dlItems.length
       ? dlItems.map((r) => _deadlineItemHtml(r)).join("")
       : '<div class="ld-empty">No approaching deadlines or extension requests.</div>';
-    reviewsEl.querySelectorAll(".btn-view-ld-details").forEach((btn) => {
-      btn.addEventListener("click", () => showPaperDetails(btn.dataset.id));
-    });
     _wireExtButtons(reviewsEl);
   }
 }
@@ -526,27 +537,37 @@ function _computeRequestedDate(deadline, extensionDays) {
   return d;
 }
 
+function _isoToLocalDate(iso) {
+  if (!iso) return null;
+  const [y, m, d] = String(iso).split("T")[0].split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
 function _deadlineItemHtml(r) {
   const isExt = r.status === "extension_requested";
+  const deadlineLocal = r.deadline ? _isoToLocalDate(r.deadline) : null;
   const badge = isExt
     ? `<span class="ld-status-badge extension_requested">Extension Requested</span>`
-    : `<span class="ld-status-badge in_progress">Due ${r.deadline ? formatRelative(r.deadline) : "—"}</span>`;
+    : `<span class="ld-status-badge in_progress">Due ${deadlineLocal ? formatRelative(deadlineLocal.toISOString()) : "—"}</span>`;
 
   let meta;
   let actions;
   if (isExt) {
     const reqDate = _computeRequestedDate(r.deadline, r.extension_days);
     const reqDateStr = reqDate ? reqDate.toLocaleDateString() : "—";
-    const reqDateISO = reqDate ? reqDate.toISOString().split("T")[0] : "";
-    const today = new Date().toISOString().split("T")[0];
+    const reqDateISO = reqDate
+      ? `${reqDate.getFullYear()}-${String(reqDate.getMonth() + 1).padStart(2, "0")}-${String(reqDate.getDate()).padStart(2, "0")}`
+      : "";
+    const _n = new Date();
+    const today = `${_n.getFullYear()}-${String(_n.getMonth() + 1).padStart(2, "0")}-${String(_n.getDate()).padStart(2, "0")}`;
     meta = `Reviewer: ${escapeHtml(r.reviewer)} · Requested until ${reqDateStr}${r.extension_reason ? " · " + escapeHtml(r.extension_reason) : ""}`;
     actions = `
       <input type="date" class="ld-input ld-ext-date-input" value="${reqDateISO}" min="${today}" style="padding:3px 6px;font-size:.75rem;height:28px;width:136px;" />
       <button class="ld-btn ld-ext-accept-btn" data-id="${r.assignment_id}" style="padding:4px 8px;font-size:.75rem;">Accept</button>
       <button class="ld-btn secondary ld-ext-reject-btn" data-id="${r.assignment_id}" style="padding:4px 8px;font-size:.75rem;">Reject</button>`;
   } else {
-    meta = `Reviewer: ${escapeHtml(r.reviewer)} · Deadline: ${r.deadline ? new Date(r.deadline).toLocaleDateString() : "—"}`;
-    actions = `<button class="ld-btn btn-view-ld-details" data-id="${r.paper_id}" style="padding:4px 8px;font-size:.75rem;">View</button>`;
+    meta = `Reviewer: ${escapeHtml(r.reviewer)} · Deadline: ${deadlineLocal ? deadlineLocal.toLocaleDateString() : "—"}`;
+    actions = "";
   }
 
   return `
@@ -571,9 +592,6 @@ function _refreshDeadlinesUI(items) {
     previewEl.innerHTML = previewItems.length
       ? previewItems.map((r) => _deadlineItemHtml(r)).join("")
       : '<div class="ld-empty">No approaching deadlines or extension requests.</div>';
-    previewEl.querySelectorAll(".btn-view-ld-details").forEach((btn) => {
-      btn.addEventListener("click", () => showPaperDetails(btn.dataset.id));
-    });
     _wireExtButtons(previewEl);
   }
 }
@@ -594,6 +612,7 @@ function _wireExtButtons(container) {
         currentData.deadlinesAndExtensions = (currentData.deadlinesAndExtensions || [])
           .filter((r) => r.assignment_id !== btn.dataset.id);
         _refreshDeadlinesUI(currentData.deadlinesAndExtensions);
+        await _refreshAssignReviewerIfActive();
       } catch (err) {
         console.error("Failed to accept extension:", err);
         btn.disabled = false;
@@ -610,12 +629,20 @@ function _wireExtButtons(container) {
         currentData.deadlinesAndExtensions = (currentData.deadlinesAndExtensions || [])
           .filter((r) => r.assignment_id !== btn.dataset.id);
         _refreshDeadlinesUI(currentData.deadlinesAndExtensions);
+        await _refreshAssignReviewerIfActive();
       } catch (err) {
         console.error("Failed to reject extension:", err);
         btn.disabled = false;
       }
     });
   });
+}
+
+async function _refreshAssignReviewerIfActive() {
+  const section = document.getElementById("ld-section-assign-reviewer");
+  if (!section || section.classList.contains("hidden")) return;
+  const { showAssignmentManagement } = await import("./assignment-management.js");
+  await showAssignmentManagement();
 }
 
 // ── Approaching deadlines & extension requests list ────────────────────────
@@ -627,11 +654,6 @@ function renderDeadlinesAndExtensions(items) {
     return;
   }
   list.innerHTML = items.map((r) => _deadlineItemHtml(r)).join("");
-
-  list.querySelectorAll(".btn-view-ld-details").forEach((btn) => {
-    btn.addEventListener("click", () => showPaperDetails(btn.dataset.id));
-  });
-
   _wireExtButtons(list);
 }
 
@@ -641,6 +663,7 @@ const _PAPER_STATUS_LABELS = {
   awaiting_assignment:  "Pending Reviewer Assignment",
   pending_acceptance:   "Pending Acceptance",
   in_review:            "In Review",
+  review_done:          "Review Done",
   declined:             "Declined",
   extension_requested:  "Extension Requested",
   accepted:             "Accepted",
@@ -744,6 +767,42 @@ function wireSettingsForms(user, lab) {
 }
 
 // ── Sidebar navigation ─────────────────────────────────────────────────────
+function navigateToLdSection(section, { pushHash = true } = {}) {
+  document
+    .querySelectorAll("#lab-director-page .sidebar-link[data-ld-section]")
+    .forEach((l) => l.classList.remove("active"));
+  document
+    .querySelector(`#lab-director-page .sidebar-link[data-ld-section="${section}"]`)
+    ?.classList.add("active");
+
+  document
+    .querySelectorAll("#lab-director-page .dash-section")
+    .forEach((s) => s.classList.add("hidden"));
+  const target = document.getElementById(`ld-section-${section}`);
+  if (target) {
+    target.classList.remove("hidden");
+    target.style.animation = "none";
+    void target.offsetHeight;
+    target.style.animation = "";
+  }
+  setText(
+    "ld-topbar-title",
+    document.querySelector(`#lab-director-page .sidebar-link[data-ld-section="${section}"] span`)?.textContent || ""
+  );
+  document.getElementById("ld-sidebar")?.classList.remove("open");
+
+  if (section === "lab-members" || section === "lab-settings") showLabManagement(section);
+  if (section === "lab-papers") refreshLabPapers();
+  if (section === "venues") showVenueManagement();
+  if (section === "assign-reviewer") showAssignmentManagement();
+
+  if (pushHash) {
+    history.pushState({ section }, "", `#/ld/${section}`);
+  } else {
+    history.replaceState({ section }, "", `#/ld/${section}`);
+  }
+}
+
 function initSidebarNav() {
   // Expandable Lab Management group
   const toggle = document.getElementById("ld-lab-mgmt-toggle");
@@ -762,40 +821,14 @@ function initSidebarNav() {
   links.forEach((link) => {
     const clone = link.cloneNode(true);
     link.parentNode.replaceChild(clone, link);
-    clone.addEventListener("click", () => {
-      const section = clone.dataset.ldSection;
-      document
-        .querySelectorAll("#lab-director-page .sidebar-link[data-ld-section]")
-        .forEach((l) => l.classList.remove("active"));
-      clone.classList.add("active");
-
-      document
-        .querySelectorAll("#lab-director-page .dash-section")
-        .forEach((s) => s.classList.add("hidden"));
-      const target = document.getElementById(`ld-section-${section}`);
-      if (target) {
-        target.classList.remove("hidden");
-        target.style.animation = "none";
-        void target.offsetHeight;
-        target.style.animation = "";
-      }
-      setText("ld-topbar-title", clone.querySelector("span")?.textContent || "");
-      document.getElementById("ld-sidebar")?.classList.remove("open");
-
-      if (section === "lab-members" || section === "lab-settings") {
-        showLabManagement(section);
-      }
-      if (section === "lab-papers") {
-        refreshLabPapers();
-      }
-      if (section === "venues") {
-        showVenueManagement();
-      }
-      if (section === "assign-reviewer") {
-        showAssignmentManagement();
-      }
-    });
+    clone.addEventListener("click", () => navigateToLdSection(clone.dataset.ldSection));
   });
+
+  // Restore section from hash, or fall back to default
+  const hash = window.location.hash.replace(/^#\/ld\//, "");
+  const validLdSections = ["overview", "assign-reviewer", "lab-members", "lab-papers", "lab-settings", "venues", "profile", "settings"];
+  const initial = validLdSections.includes(hash) ? hash : "overview";
+  navigateToLdSection(initial, { pushHash: false });
 
   // Wire data-ld-nav shortcut buttons (e.g. "View all →" on overview cards)
   document.querySelectorAll("#lab-director-page [data-ld-nav]").forEach((btn) => {
@@ -806,6 +839,18 @@ function initSidebarNav() {
       if (target) target.click();
     });
   });
+}
+
+let _ldPopStateAbort = null;
+function initLdPopStateNav() {
+  if (_ldPopStateAbort) _ldPopStateAbort.abort();
+  _ldPopStateAbort = new AbortController();
+  const validLdSections = ["overview", "assign-reviewer", "lab-members", "lab-papers", "lab-settings", "venues", "profile", "settings"];
+  window.addEventListener("popstate", () => {
+    if (document.getElementById("lab-director-page")?.classList.contains("hidden")) return;
+    const hash = window.location.hash.replace(/^#\/ld\//, "");
+    if (validLdSections.includes(hash)) navigateToLdSection(hash, { pushHash: false });
+  }, { signal: _ldPopStateAbort.signal });
 }
 
 function initSidebarToggle() {
@@ -867,23 +912,8 @@ function escapeAttr(s) {
 }
 
 function navigateToAssignReviewer(paperId) {
-  // Update sidebar active state
-  document.querySelectorAll("#lab-director-page .sidebar-link[data-ld-section]")
-    .forEach((l) => l.classList.remove("active"));
-  const sidebarLink = document.querySelector('#lab-director-page .sidebar-link[data-ld-section="assign-reviewer"]');
-  if (sidebarLink) sidebarLink.classList.add("active");
-
-  // Show the section
-  document.querySelectorAll("#lab-director-page .dash-section")
-    .forEach((s) => s.classList.add("hidden"));
-  const section = document.getElementById("ld-section-assign-reviewer");
-  if (section) section.classList.remove("hidden");
-
-  setText("ld-topbar-title", "Assign Reviewer");
-  document.getElementById("ld-sidebar")?.classList.remove("open");
-
   preSelectPaper(paperId);
-  showAssignmentManagement();
+  navigateToLdSection("assign-reviewer");
 }
 
 function formatRelative(iso) {

@@ -317,7 +317,7 @@ export async function getLabStats() {
 
 /** GET /labs/current/papers */
 export async function getLabPapers() {
-  return apiRequest("/labs/current/papers");
+  return apiRequest("/labs/current/papers", { cache: "no-store" });
 }
 
 /** GET /auth/papers/{paper_id} */

@@ -17,6 +17,8 @@ from app.api.v1.labs.schemas import (
     LabPaperOut,
     LabResponse,
     LabStatsResponse,
+    MemberDirectory,
+    MemberDirectoryEntry,
     MyLabsList,
 )
 from app.core.db import get_db_session
@@ -53,6 +55,36 @@ async def get_current_lab(
     db: AsyncSession = Depends(get_db_session),
 ):
     return await service.get_lab_overview(db, lab)
+
+
+@router.get("/current/directory", response_model=MemberDirectory)
+async def get_lab_directory(
+    lab: Lab = Depends(get_active_lab),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Return name + email for every lab member — accessible to all members.
+
+    Used by the co-author picker on the paper submission form.
+    """
+    from sqlalchemy import select
+    from app.models.lab import LabMember
+    from app.models.user import User as UserModel
+
+    rows = (
+        await db.execute(
+            select(UserModel.user_id, UserModel.full_name, UserModel.email)
+            .join(LabMember, LabMember.user_id == UserModel.user_id)
+            .where(LabMember.lab_id == lab.lab_id)
+            .order_by(UserModel.full_name)
+        )
+    ).all()
+    return MemberDirectory(
+        members=[
+            MemberDirectoryEntry(user_id=uid, full_name=full_name, email=email)
+            for uid, full_name, email in rows
+        ]
+    )
 
 
 # lab member

@@ -3,7 +3,6 @@
 // ---------------------------------------------------------------------------
 import { registerAuthor, registerCoordinator } from "../services/auth.js";
 import { showError, showSuccess, hideMessages } from "../components/banner.js";
-import { showCheckEmailScreen } from "./check-email.js";
 
 /**
  * @param {Function} onRegisterSuccess  callback after successful registration
@@ -44,9 +43,8 @@ export function initRegisterForm(onRegisterSuccess) {
       const department = document.getElementById("reg-coord-department")?.value.trim();
       const labName    = document.getElementById("reg-lab-name")?.value.trim();
       const area       = document.getElementById("reg-area")?.value.trim();
-      const team       = document.getElementById("reg-team")?.value;
 
-      if (!title || !uni || !department || !labName || !area || !team) {
+      if (!title || !uni || !department || !labName || !area) {
         showError("Please fill in all lab details");
         return;
       }
@@ -58,10 +56,10 @@ export function initRegisterForm(onRegisterSuccess) {
         await registerCoordinator({
           full_name, email, password,
           title, university: uni, department,
-          lab_name: labName, research_area: area, team_size: team,
+          lab_name: labName, research_area: area,
           website, notes,
         });
-        showCheckEmailScreen(email);
+        onRegisterSuccess();
       } catch (err) {
         showError(err.message);
       } finally {
@@ -74,7 +72,7 @@ export function initRegisterForm(onRegisterSuccess) {
     setLoading(btn, true);
     try {
       await registerAuthor({ full_name, email, password });
-      showCheckEmailScreen(email);
+      onRegisterSuccess();
     } catch (err) {
       showError(err.message);
     } finally {

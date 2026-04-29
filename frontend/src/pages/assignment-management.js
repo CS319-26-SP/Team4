@@ -126,7 +126,7 @@ export async function showAssignmentManagement() {
 }
 
 let cachedMembers = [];
-let cachedPaperUploaderIds = {};  // paper_id → uploader_id (author_ids[0] only)
+let cachedPaperAuthorIds = {};  // paper_id → Set<user_id string> of all authors
 let cachedAssigned = [];
 
 async function loadAll() {
@@ -137,9 +137,9 @@ async function loadAll() {
     ]);
     cachedMembers = (membersRes.members || []).filter((m) => !m.is_director);
 
-    // Only exclude the paper uploader (author_ids[0]), not all co-authors
-    cachedPaperUploaderIds = Object.fromEntries(
-      papers.map((p) => [String(p.paper_id), p.uploader_id ? String(p.uploader_id) : null])
+    // Cache all author_ids per paper so every author is excluded from reviewer list
+    cachedPaperAuthorIds = Object.fromEntries(
+      papers.map((p) => [String(p.paper_id), new Set((p.author_ids || []).map(String))])
     );
 
     const unassigned = papers.filter(
@@ -209,16 +209,23 @@ function renderUnassigned(papers) {
 }
 
 // ── Assigned papers ────────────────────────────────────────────────────────
+// Parse only the YYYY-MM-DD part of an ISO string and build a LOCAL date,
+// avoiding UTC→local timezone day-shift (e.g. 23:59:59 UTC = next day in UTC+3).
+function _dateFromIso(iso) {
+  const [y, m, d] = String(iso).split("T")[0].split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
 function _computeRequestedDate(deadline, extensionDays) {
   if (!deadline || !extensionDays) return null;
-  const d = new Date(deadline);
-  d.setDate(d.getDate() + extensionDays);
-  return d;
+  const base = _dateFromIso(deadline);
+  base.setDate(base.getDate() + extensionDays);
+  return base;
 }
 
 function _deadlineBadge(deadline) {
   if (!deadline) return "—";
-  const dl = new Date(deadline);
+  const dl = _dateFromIso(deadline);
   const remaining = dl - Date.now();
   const dateStr = dl.toLocaleDateString();
   if (remaining > 0 && remaining <= THREE_DAYS_MS) {
@@ -277,7 +284,8 @@ function renderAssigned(papers) {
   if (sortEl) sortEl.value = currentSort;
 
   const sorted = _sortPapers(papers);
-  const today = new Date().toISOString().split("T")[0];
+  const _now = new Date();
+  const today = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, "0")}-${String(_now.getDate()).padStart(2, "0")}`;
 
   // Header row
   const header = `
@@ -309,38 +317,47 @@ function renderAssigned(papers) {
       ? deadlines.reduce((a, b) => (new Date(a) < new Date(b) ? a : b))
       : null;
 
-    const extRows = activeReviewers
+    const _buildExtRow = (assignmentId, reviewerName, deadline, extensionDays, extensionReason) => {
+      const reqDate = _computeRequestedDate(deadline, extensionDays);
+      const reqDateISO = reqDate ? reqDate.toISOString().split("T")[0] : "";
+      const reqDateStr = reqDate ? reqDate.toLocaleDateString() : "—";
+      return `
+        <div class="am-ext-reviewer-row">
+          <div style="font-size:.82rem;color:var(--text-secondary);margin-bottom:8px;">
+            <strong>${esc(reviewerName || "Reviewer")}</strong> requested extension until
+            <strong>${reqDateStr}</strong>${extensionReason ? ` · "${esc(extensionReason)}"` : ""}
+          </div>
+          <div style="display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div style="font-size:.74rem;color:var(--text-secondary);margin-bottom:5px;">Accept with date:</div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <button class="btn btn-chip btn-chip-green am-ext-accept-requested" data-id="${assignmentId}" data-date="${reqDateISO}">
+                  Accept requested (${reqDateStr})
+                </button>
+                <span style="font-size:.78rem;color:var(--text-secondary);">or</span>
+                <input type="date" class="ld-input am-ext-custom-date" value="${reqDateISO}" min="${today}" style="padding:3px 8px;font-size:.78rem;height:30px;width:140px;" />
+                <button class="btn btn-chip am-ext-accept-custom" data-id="${assignmentId}">Accept custom date</button>
+              </div>
+            </div>
+            <div style="flex:1;min-width:180px;">
+              <div style="font-size:.74rem;color:var(--text-secondary);margin-bottom:5px;">Note (optional):</div>
+              <input type="text" class="ld-input am-ext-note" placeholder="Add a note to the reviewer..." style="width:100%;padding:3px 8px;font-size:.78rem;height:30px;" />
+            </div>
+            <button class="btn btn-chip btn-chip-red am-ext-reject" data-id="${assignmentId}" style="align-self:flex-end;">Reject</button>
+          </div>
+        </div>`;
+    };
+
+    let extRows = activeReviewers
       .filter((r) => r.status === "extension_requested")
-      .map((r) => {
-        const reqDate = _computeRequestedDate(r.deadline, r.extension_days);
-        const reqDateISO = reqDate ? reqDate.toISOString().split("T")[0] : "";
-        const reqDateStr = reqDate ? reqDate.toLocaleDateString() : "—";
-        return `
-          <div class="am-ext-reviewer-row">
-            <div style="font-size:.82rem;color:var(--text-secondary);margin-bottom:8px;">
-              <strong>${esc(r.reviewer_name || "Reviewer")}</strong> requested extension until
-              <strong>${reqDateStr}</strong>${r.extension_reason ? ` · "${esc(r.extension_reason)}"` : ""}
-            </div>
-            <div style="display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;">
-              <div>
-                <div style="font-size:.74rem;color:var(--text-secondary);margin-bottom:5px;">Accept with date:</div>
-                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                  <button class="btn btn-chip btn-chip-green am-ext-accept-requested" data-id="${r.assignment_id}" data-date="${reqDateISO}">
-                    Accept requested (${reqDateStr})
-                  </button>
-                  <span style="font-size:.78rem;color:var(--text-secondary);">or</span>
-                  <input type="date" class="ld-input am-ext-custom-date" value="${reqDateISO}" min="${today}" style="padding:3px 8px;font-size:.78rem;height:30px;width:140px;" />
-                  <button class="btn btn-chip am-ext-accept-custom" data-id="${r.assignment_id}">Accept custom date</button>
-                </div>
-              </div>
-              <div style="flex:1;min-width:180px;">
-                <div style="font-size:.74rem;color:var(--text-secondary);margin-bottom:5px;">Note (optional):</div>
-                <input type="text" class="ld-input am-ext-note" placeholder="Add a note to the reviewer..." style="width:100%;padding:3px 8px;font-size:.78rem;height:30px;" />
-              </div>
-              <button class="btn btn-chip btn-chip-red am-ext-reject" data-id="${r.assignment_id}" style="align-self:flex-end;">Reject</button>
-            </div>
-          </div>`;
-      }).join("");
+      .map((r) => _buildExtRow(r.assignment_id, r.reviewer_name, r.deadline, r.extension_days, r.extension_reason))
+      .join("");
+
+    // Fallback: if paper-level display_status is extension_requested but no reviewer-level
+    // status matched (can happen due to stale cache or status sync lag), use paper-level fields.
+    if (!extRows && hasExt && p.assignment_id) {
+      extRows = _buildExtRow(p.assignment_id, p.reviewer_name, earliestDeadline, p.extension_days, p.extension_reason);
+    }
 
     return `
       <div class="am-row ${hasExt ? "am-row-ext" : ""}">
@@ -433,6 +450,11 @@ function wireAssignModal() {
       selectedPaperId = btn.dataset.paperId;
       const paperName = document.getElementById("am-modal-paper-name");
       if (paperName) paperName.textContent = btn.dataset.paperTitle;
+      const deadlineInput = document.getElementById("am-deadline");
+      if (deadlineInput) {
+        deadlineInput.min = new Date().toISOString().split("T")[0];
+        deadlineInput.value = "";
+      }
       populateReviewerList();
       modal?.classList.remove("hidden");
     });
@@ -448,8 +470,19 @@ function wireAssignModal() {
       return;
     }
 
-    submitBtn.disabled = true;
     const deadlineVal = document.getElementById("am-deadline")?.value;
+    if (deadlineVal) {
+      const [dy, dm, dd] = deadlineVal.split("-").map(Number);
+      const chosen = new Date(dy, dm - 1, dd);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (chosen < today) {
+        showError(errorEl, "Deadline cannot be in the past.");
+        return;
+      }
+    }
+
+    submitBtn.disabled = true;
     const deadline = deadlineVal ? new Date(deadlineVal).toISOString() : null;
 
     try {
@@ -466,14 +499,14 @@ function wireAssignModal() {
   });
 }
 
-const _WL_MAX = 25;
+const _WL_MAX = 100;
 
 function _workloadBar(wl = 0) {
   const pct = Math.min(Math.round((wl / _WL_MAX) * 100), 100);
   const color =
     wl >= _WL_MAX ? "#ef4444" :
-    wl >= 17      ? "#f97316" :
-    wl >= 9       ? "#f59e0b" :
+    wl >= 68      ? "#f97316" :
+    wl >= 36      ? "#f59e0b" :
                     "#22c55e";
   return `
     <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:100px;">
@@ -487,11 +520,9 @@ function _workloadBar(wl = 0) {
 function populateReviewerList() {
   const container = document.getElementById("am-reviewer-list");
   if (!container) return;
-  const uploaderId = cachedPaperUploaderIds[String(selectedPaperId)];
-  // Exclude only the paper uploader (not all co-authors)
-  const eligible = cachedMembers.filter(
-    (m) => !uploaderId || String(m.user_id) !== uploaderId
-  );
+  const authorIds = cachedPaperAuthorIds[String(selectedPaperId)] || new Set();
+  // Exclude all authors of the paper — they cannot review their own paper
+  const eligible = cachedMembers.filter((m) => !authorIds.has(String(m.user_id)));
 
   if (!eligible.length) {
     container.innerHTML = '<div style="padding:10px;font-size:.84rem;color:#64748b;">No eligible reviewers.</div>';

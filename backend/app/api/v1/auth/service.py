@@ -1,10 +1,18 @@
+from datetime import UTC, datetime, timedelta
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.lab import Lab, LabDirector, LabMember
 from app.models.user import User
-from app.utils.email import generate_verification_token, send_verification_email
+from app.utils.email import (
+    generate_verification_token,
+    send_verification_email,
+    send_welcome_email,
+    send_forgot_password_email,
+    send_password_changed_email,
+)
 
 
 async def get_user_by_email(db: AsyncSession, email: str) -> User | None:
@@ -74,11 +82,8 @@ async def create_coordinator_with_lab(
     )
     lab = Lab(name=lab_name)
     db.add_all([user, lab])
-    # Flush so both rows have their primary keys before we reference them.
     await db.flush()
 
-    # Directors are also lab_members so that the X-Lab-Id membership check
-    # in get_active_lab keeps working. Workload/point stay at 0 for them.
     db.add_all(
         [
             LabMember(user_id=user.user_id, lab_id=lab.lab_id),
@@ -155,7 +160,48 @@ async def verify_email(db: AsyncSession, token: str) -> User | None:
     user.email_verification_token = None
     await db.commit()
     await db.refresh(user)
+
+    send_welcome_email(to_email=user.email, name=user.full_name)
+
     return user
+
+
+async def forgot_password(db: AsyncSession, email: str) -> bool:
+    """Generate a password-reset token and email it. Always returns True to prevent enumeration."""
+    user = await get_user_by_email(db, email)
+    if not user or not user.is_email_verified:
+        return True
+
+    token = generate_verification_token()
+    user.password_reset_token = token
+    user.password_reset_token_expires_at = datetime.now(UTC) + timedelta(hours=1)
+    await db.commit()
+
+    send_forgot_password_email(to_email=user.email, name=user.full_name, token=token)
+    return True
+
+
+async def reset_password(db: AsyncSession, token: str, new_password: str) -> bool:
+    """Validate reset token, update password, clear token. Returns False on invalid/expired."""
+    result = await db.execute(select(User).where(User.password_reset_token == token))
+    user = result.scalar_one_or_none()
+    if not user:
+        return False
+    if user.password_reset_token_expires_at is None:
+        return False
+    expires = user.password_reset_token_expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    if expires < datetime.now(UTC):
+        return False
+
+    user.password_hash = hash_password(new_password)
+    user.password_reset_token = None
+    user.password_reset_token_expires_at = None
+    await db.commit()
+
+    send_password_changed_email(to_email=user.email, name=user.full_name)
+    return True
 
 
 async def resend_verification_email(db: AsyncSession, email: str) -> bool:

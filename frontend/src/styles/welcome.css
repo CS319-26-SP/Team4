@@ -80,6 +80,11 @@
   letter-spacing: -0.02em;
 }
 
+.welcome-logo img {
+  width: 220px;
+  height: auto;
+}
+
 .welcome-nav-links {
   display: flex;
   align-items: center;

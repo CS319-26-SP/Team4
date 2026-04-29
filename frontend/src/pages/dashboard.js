@@ -35,11 +35,7 @@ async function _onPapersUpdated() {
   } catch {
     // keep existing render if refetch fails
   }
-  document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
-  document.getElementById("section-papers")?.classList.remove("hidden");
-  document.querySelectorAll(".sidebar-link[data-section]").forEach((l) => l.classList.remove("active"));
-  document.querySelector('.sidebar-link[data-section="papers"]')?.classList.add("active");
-  setText("topbar-title", "My Papers");
+  navigateToSection("papers");
 }
 
 // ── Public entry point ─────────────────────────────────────────────────────
@@ -63,6 +59,8 @@ export async function showDashboard(onLogout, onSwitchLab) {
   populateDashTopbarLab();
   showRoleSidebar(user);
   initSidebarNav();
+  initPopStateNav();
+  document.querySelector("#dashboard-page .sidebar-logo")?.addEventListener("click", () => navigateToSection("overview"));
   window.removeEventListener("papers-updated", _onPapersUpdated);
   window.addEventListener("papers-updated", _onPapersUpdated);
   initSidebarToggle();
@@ -114,15 +112,21 @@ function wireDashSwitchLab(onSwitchLab) {
 }
 
 // ── Profile dropdown ────────────────────────────────────────────────────────
+let _profileDropdownAbort = null;
+
 function initProfileDropdown(user, onSwitchLab) {
   const btn = document.getElementById("dash-profile-btn");
   const dropdown = document.getElementById("dash-profile-dropdown");
   if (!btn || !dropdown) return;
 
+  // Clone button to clear stale listeners from previous lab switches
+  const newBtn = btn.cloneNode(true);
+  btn.parentNode.replaceChild(newBtn, btn);
+
   const isDirector = localStorage.getItem("active_lab_is_director") === "1";
   const labName = localStorage.getItem("active_lab_name") || "—";
 
-  btn.addEventListener("click", (e) => {
+  newBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     const isOpen = !dropdown.classList.contains("hidden");
     if (isOpen) { dropdown.classList.add("hidden"); return; }
@@ -130,11 +134,14 @@ function initProfileDropdown(user, onSwitchLab) {
     dropdown.classList.remove("hidden");
   });
 
+  // Abort previous document listener before adding a new one
+  if (_profileDropdownAbort) _profileDropdownAbort.abort();
+  _profileDropdownAbort = new AbortController();
   document.addEventListener("click", (e) => {
-    if (!dropdown.contains(e.target) && e.target !== btn) {
+    if (!dropdown.contains(e.target) && e.target !== newBtn) {
       dropdown.classList.add("hidden");
     }
-  });
+  }, { signal: _profileDropdownAbort.signal });
 }
 
 function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab) {
@@ -315,44 +322,67 @@ function showRoleSidebar(user) {
 }
 
 // ── Sidebar navigation ─────────────────────────────────────────────────────
+function navigateToSection(section, { pushHash = true } = {}) {
+  document.querySelectorAll(".sidebar-link[data-section]").forEach((l) => l.classList.remove("active"));
+  document.querySelector(`.sidebar-link[data-section="${section}"]`)?.classList.add("active");
+
+  document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
+  const target = document.getElementById(`section-${section}`);
+  if (target) {
+    target.classList.remove("hidden");
+    target.style.animation = "none";
+    void target.offsetHeight;
+    target.style.animation = "";
+  }
+  setText("topbar-title", document.querySelector(`.sidebar-link[data-section="${section}"] span`)?.textContent || "Overview");
+
+  if (section === "submit-paper") showPaperSubmission();
+  else if (section === "venues") showAuthorVenues();
+  else if (section === "game") initGamesHub();
+
+  apiRequest("/dashboard").then((data) => {
+    cachedData = data;
+    if (section === "overview") {
+      renderOverview(data, cachedUser);
+      setTimeout(markAllActivitiesRead, 800);
+    }
+    renderPapersTable(data.papers);
+  }).catch(() => {});
+
+  document.getElementById("dash-sidebar")?.classList.remove("open");
+
+  if (pushHash) {
+    history.pushState({ section }, "", `#/${section}`);
+  } else {
+    history.replaceState({ section }, "", `#/${section}`);
+  }
+}
+
 function initSidebarNav() {
   const links = document.querySelectorAll(".sidebar-link[data-section]");
   links.forEach((link) => {
     const clone = link.cloneNode(true);
     link.parentNode.replaceChild(clone, link);
-    clone.addEventListener("click", () => {
-      const section = clone.dataset.section;
-      // Update active state
-      document.querySelectorAll(".sidebar-link[data-section]").forEach((l) => l.classList.remove("active"));
-      clone.classList.add("active");
-      // Show matching section, hide others
-      document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
-      const target = document.getElementById(`section-${section}`);
-      if (target) {
-        target.classList.remove("hidden");
-        target.style.animation = "none";
-        // eslint-disable-next-line no-void
-        void target.offsetHeight;
-        target.style.animation = "";
-      }
-      // Update topbar title
-      setText("topbar-title", clone.querySelector("span")?.textContent || "Overview");
-
-      if (section === "submit-paper") {
-        showPaperSubmission();
-      }
-      if (section === "venues") {
-        showAuthorVenues();
-      }
-
-      if (section === "game") {
-        initGamesHub();
-      }
-
-      // Close sidebar on mobile
-      document.getElementById("dash-sidebar")?.classList.remove("open");
-    });
+    clone.addEventListener("click", () => navigateToSection(clone.dataset.section));
   });
+
+  // Restore section from hash, or fall back to default
+  const hash = window.location.hash.replace(/^#\//, "");
+  const validSections = ["overview", "papers", "submit-paper", "venues", "game", "profile", "settings"];
+  const initial = validSections.includes(hash) ? hash : "papers";
+  navigateToSection(initial, { pushHash: false });
+}
+
+let _popStateAbort = null;
+function initPopStateNav() {
+  if (_popStateAbort) _popStateAbort.abort();
+  _popStateAbort = new AbortController();
+  const validSections = ["overview", "papers", "submit-paper", "venues", "game", "profile", "settings"];
+  window.addEventListener("popstate", () => {
+    if (document.getElementById("dashboard-page")?.classList.contains("hidden")) return;
+    const hash = window.location.hash.replace(/^#\//, "");
+    if (validSections.includes(hash)) navigateToSection(hash, { pushHash: false });
+  }, { signal: _popStateAbort.signal });
 }
 
 function initSidebarToggle() {
@@ -401,15 +431,22 @@ function wireLogout(onLogout) {
 // ── Overview rendering ─────────────────────────────────────────────────────
 function renderOverview(data, user) {
   const stats = data?.stats || {};
-  const badge = data?.badge || { name: "Newcomer", level: 1, icon: "🔰", color: "#94a3b8", progress: 0 };
 
-  // Badge
-  setText("badge-icon", badge.icon);
-  setText("badge-name", badge.name);
-  setText("badge-level", `Level ${badge.level}`);
-  const progressBar = document.getElementById("badge-progress");
-  if (progressBar) progressBar.style.width = `${badge.progress}%`;
-  setText("badge-next", badge.next_level_name ? `Next: ${badge.next_level_name}` : "Max level reached!");
+  // Competitive badges
+  const badgeRow = document.getElementById("comp-badges-row");
+  const badges = data?.badges || [];
+  if (badgeRow) {
+    if (!badges.length) {
+      badgeRow.classList.add("hidden");
+    } else {
+      badgeRow.classList.remove("hidden");
+      badgeRow.innerHTML = badges.map((b) => `
+        <div class="comp-badge-chip" data-tooltip="${escapeHtml(b.description || b.name)}">
+          <span class="comp-badge-icon">${b.icon || "🏅"}</span>
+          <span class="comp-badge-name">${escapeHtml(b.name)}</span>
+        </div>`).join("");
+    }
+  }
 
   // Stat cards
   const statGrid = document.getElementById("stat-grid");
@@ -417,7 +454,6 @@ function renderOverview(data, user) {
     const cards = [
       { label: "Papers Authored", value: stats.total_papers_authored ?? 0, icon: "📄" },
       { label: "Reviews Completed", value: stats.total_reviews_completed ?? 0, icon: "✅" },
-      { label: "Avg Review Score", value: stats.avg_review_score?.toFixed(1) ?? "0.0", icon: "⭐" },
       { label: "Reviewer Points", value: stats.reviewer_points?.toFixed(0) ?? "0", icon: "🏅" },
       { label: "Pending Reviews", value: stats.pending_assignments ?? 0, icon: "⏳" },
       { label: "Accepted Papers", value: stats.accepted_papers ?? 0, icon: "🎉" },
@@ -482,6 +518,31 @@ function renderOverview(data, user) {
 
   // Recent activities
   renderActivities(data?.recent_activities || []);
+  updateSidebarBadges(data?.papers || []);
+}
+
+const NEGATIVE_ACTIVITY_TYPES = new Set(["extension_declined"]);
+const POSITIVE_ACTIVITY_TYPES = new Set(["submission", "review", "extension_accepted", "status_change"]);
+
+function getActivityDotClass(type) {
+  if (NEGATIVE_ACTIVITY_TYPES.has(type)) return "activity-dot dot-negative";
+  if (POSITIVE_ACTIVITY_TYPES.has(type)) return "activity-dot dot-positive";
+  return `activity-dot ${type}`;
+}
+
+function getReadActivities() {
+  try { return new Set(JSON.parse(localStorage.getItem("read_activities") || "[]")); }
+  catch { return new Set(); }
+}
+
+function markActivityRead(key) {
+  const read = getReadActivities();
+  read.add(key);
+  localStorage.setItem("read_activities", JSON.stringify([...read]));
+}
+
+function activityKey(a) {
+  return `${a.type}:${a.title}:${a.timestamp}`;
 }
 
 function renderActivities(activities) {
@@ -493,19 +554,80 @@ function renderActivities(activities) {
     return;
   }
 
+  const read = getReadActivities();
+
   list.innerHTML = activities.map((a) => {
     const timeStr = a.timestamp ? formatRelativeTime(a.timestamp) : "";
+    const key = activityKey(a);
+    const isRead = read.has(key);
     return `
-      <div class="activity-item">
-        <div class="activity-dot ${a.type}"></div>
+      <div class="activity-item${isRead ? " activity-read" : " activity-unread"}" data-key="${escapeHtml(key)}">
+        <div class="${getActivityDotClass(a.type)}"></div>
         <div class="activity-text">
           <div class="activity-title">${escapeHtml(a.title)}</div>
           <div class="activity-details">${escapeHtml(a.details)}</div>
         </div>
-        <span class="activity-time">${timeStr}</span>
+        <div class="activity-right">
+          <span class="activity-time">${timeStr}</span>
+          ${isRead ? "" : `<span class="activity-unread-dot"></span>`}
+        </div>
       </div>
     `;
   }).join("");
+}
+
+function markAllActivitiesRead() {
+  const list = document.getElementById("activity-list");
+  if (!list) return;
+  list.querySelectorAll(".activity-item[data-key]").forEach((item) => {
+    markActivityRead(item.dataset.key);
+    item.classList.remove("activity-unread");
+    item.classList.add("activity-read");
+    item.querySelector(".activity-unread-dot")?.remove();
+  });
+  updateSidebarBadges(allPapers);
+}
+
+// ── Sidebar badges ─────────────────────────────────────────────────────────
+function countUnreadActivities() {
+  const read = getReadActivities();
+  const items = document.querySelectorAll(".activity-item[data-key]");
+  let count = 0;
+  items.forEach((item) => { if (!read.has(item.dataset.key)) count++; });
+  return count;
+}
+
+function updateSidebarBadges(papers) {
+  const list = papers || [];
+  // Reviewer: pending assignment requests
+  const pendingCount = list.filter(
+    (p) => p.role === "reviewer" && p.assignment_status === "pending"
+  ).length;
+  // Author: papers with pending extension requests from their reviewers
+  const extensionCount = list.filter(
+    (p) => p.role === "author" && p.extension_requested && p.extension_approved === null
+  ).length;
+
+  setBadge('[data-section="papers"]', pendingCount + extensionCount);
+
+  const unread = countUnreadActivities();
+  setBadge('[data-section="overview"]', unread);
+}
+
+function setBadge(selector, count) {
+  const btn = document.querySelector(selector);
+  if (!btn) return;
+  let badge = btn.querySelector(".sidebar-badge");
+  if (count > 0) {
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "sidebar-badge";
+      btn.appendChild(badge);
+    }
+    badge.textContent = count;
+  } else if (badge) {
+    badge.remove();
+  }
 }
 
 // ── Papers section ─────────────────────────────────────────────────────────
@@ -529,6 +651,7 @@ function isHistoryPaper(p) {
 
 function renderPapersTable(papers) {
   allPapers = papers || [];
+  updateSidebarBadges(allPapers);
   const container = document.getElementById("papers-content");
   if (!container) return;
 
@@ -638,6 +761,27 @@ function renderPapersTable(papers) {
   `;
   document.body.appendChild(extModal);
 
+  // Pending extension info popup (body-mounted)
+  let extInfoModal = document.getElementById("mp-ext-info-modal");
+  if (extInfoModal) extInfoModal.remove();
+  extInfoModal = document.createElement("div");
+  extInfoModal.id = "mp-ext-info-modal";
+  extInfoModal.className = "lm-modal hidden";
+  extInfoModal.innerHTML = `
+    <div class="lm-modal-backdrop"></div>
+    <div class="lm-modal-card" style="max-width:420px;text-align:left;">
+      <button type="button" class="lm-modal-close" id="mp-ext-info-close">&times;</button>
+      <h3 style="margin-bottom:12px;">Extension Already Requested</h3>
+      <div id="mp-ext-info-body" style="margin-bottom:18px;"></div>
+      <p style="color:var(--text-secondary);font-size:.85rem;margin:0 0 18px;">Would you like to modify this request?</p>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn btn-secondary" id="mp-ext-info-close2">Close</button>
+        <button type="button" class="btn btn-primary" id="mp-ext-info-edit">Edit Request</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(extInfoModal);
+
   // Evaluate reviewer modal (body-mounted, wide)
   let evalModal = document.getElementById("mp-eval-modal");
   if (evalModal) evalModal.remove();
@@ -700,7 +844,7 @@ function renderPaperCards(containerId, papers, showEvaluate) {
             <span class="mp-card-title" title="${escapeHtml(p.title)}">${escapeHtml(p.title)}</span>
             <div class="mp-card-meta">
               <span class="role-tag ${p.role}">${p.role}</span>
-              <span class="mp-author">Author: ${escapeHtml(cachedUser?.full_name || "—")}</span>
+              <span class="mp-author">Author: ${escapeHtml(p.author_name || "—")}</span>
               ${p.deadline ? deadlineBadge(p.deadline) : ""}
             </div>
           </div>
@@ -726,6 +870,9 @@ function deadlineBadge(deadline) {
   const ms = new Date(deadline) - Date.now();
   const days = Math.ceil(ms / 86400000);
   const label = new Date(deadline).toLocaleDateString();
+  if (days <= 0) {
+    return `<span class="mp-deadline mp-deadline-urgent">⚠ Due ${label}</span>`;
+  }
   if (days <= 3) {
     return `<span class="mp-deadline mp-deadline-urgent">⚠ Due ${label} (${days}d left)</span>`;
   }
@@ -740,19 +887,16 @@ function buildReviewerActions(p) {
       <button class="btn btn-chip btn-chip-red mp-decline-btn" data-aid="${p.assignment_id}">Decline</button>`;
   }
   if (p.assignment_status === "in_progress") {
-    let extPart;
-    if (p.extension_approved === true) {
-      const dl = p.deadline ? new Date(p.deadline).toLocaleDateString() : "—";
-      extPart = `<span class="mp-ext-banner mp-ext-accepted">Extension accepted · New deadline: ${dl}</span>`;
-    } else if (p.extension_approved === false) {
-      const dl = p.deadline ? new Date(p.deadline).toLocaleDateString() : "—";
+    const deadlinePassed = p.deadline && (new Date(p.deadline) - Date.now()) < 0;
+    let extPart = "";
+    if (!deadlinePassed) {
       extPart = `
-        <span class="mp-ext-banner mp-ext-declined">Extension declined · Deadline remains: ${dl}</span>
-        <button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
-    } else if (p.extension_requested) {
-      extPart = `<span class="mp-ext-banner mp-ext-pending">Extension request sent — awaiting decision</span>`;
-    } else {
-      extPart = `<button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
+        <button class="btn btn-chip btn-chip-orange mp-ext-btn"
+          data-aid="${p.assignment_id}"
+          data-deadline="${p.deadline || ""}"
+          data-pending="${p.extension_requested ? "1" : "0"}"
+          data-ext-reason="${escapeHtml(p.extension_reason || "")}"
+          data-ext-days="${p.extension_days || ""}">Request Extension</button>`;
     }
     return `
       ${extPart}
@@ -792,27 +936,71 @@ function wireReviewerButtons(container) {
 
   container.querySelectorAll(".mp-ext-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const modal = document.getElementById("mp-ext-modal");
-      if (!modal) return;
-      modal.dataset.aid = btn.dataset.aid;
-      modal.dataset.deadline = btn.dataset.deadline || "";
-      const dateInput = document.getElementById("mp-ext-date");
-      if (dateInput) {
-        dateInput.value = "";
-        if (btn.dataset.deadline) {
-          const currentDl = new Date(btn.dataset.deadline);
-          const minDate = new Date(currentDl);
-          minDate.setDate(minDate.getDate() + 1);
-          dateInput.min = minDate.toISOString().split("T")[0];
-        } else {
-          const tomorrow = new Date();
-          tomorrow.setDate(tomorrow.getDate() + 1);
-          dateInput.min = tomorrow.toISOString().split("T")[0];
+      if (btn.dataset.pending === "1") {
+        const infoModal = document.getElementById("mp-ext-info-modal");
+        if (!infoModal) return;
+        infoModal.dataset.aid = btn.dataset.aid;
+        infoModal.dataset.deadline = btn.dataset.deadline || "";
+        infoModal.dataset.reason = btn.dataset.extReason || "";
+        infoModal.dataset.days = btn.dataset.extDays || "";
+
+        const body = document.getElementById("mp-ext-info-body");
+        if (body) {
+          const dl = btn.dataset.deadline ? new Date(btn.dataset.deadline).toLocaleDateString() : "—";
+          const days = btn.dataset.extDays ? `${btn.dataset.extDays} days` : "—";
+          const reason = btn.dataset.extReason || "—";
+          body.innerHTML = `
+            <div class="ext-info-row"><span class="ext-info-label">Current deadline</span><span class="ext-info-val">${dl}</span></div>
+            <div class="ext-info-row"><span class="ext-info-label">Requested extra</span><span class="ext-info-val">${days}</span></div>
+            <div class="ext-info-row"><span class="ext-info-label">Reason</span><span class="ext-info-val" style="white-space:pre-wrap;">${escapeHtml(reason)}</span></div>
+          `;
         }
+        infoModal.classList.remove("hidden");
+
+        document.getElementById("mp-ext-info-close")?.addEventListener("click", () => infoModal.classList.add("hidden"), { once: true });
+        document.getElementById("mp-ext-info-close2")?.addEventListener("click", () => infoModal.classList.add("hidden"), { once: true });
+        infoModal.querySelector(".lm-modal-backdrop")?.addEventListener("click", () => infoModal.classList.add("hidden"), { once: true });
+
+        document.getElementById("mp-ext-info-edit")?.addEventListener("click", () => {
+          infoModal.classList.add("hidden");
+          openExtModal(btn);
+        }, { once: true });
+        return;
       }
-      modal.classList.remove("hidden");
+      openExtModal(btn);
     });
   });
+}
+
+function openExtModal(btn) {
+  const modal = document.getElementById("mp-ext-modal");
+  if (!modal) return;
+  modal.dataset.aid = btn.dataset.aid;
+  modal.dataset.deadline = btn.dataset.deadline || "";
+  const dateInput = document.getElementById("mp-ext-date");
+  const reasonTA = document.getElementById("mp-ext-reason");
+  if (reasonTA) reasonTA.value = btn.dataset.extReason || "";
+  if (dateInput) {
+    if (btn.dataset.deadline) {
+      const currentDl = new Date(btn.dataset.deadline);
+      const minDate = new Date(currentDl);
+      minDate.setDate(minDate.getDate() + 1);
+      dateInput.min = minDate.toISOString().split("T")[0];
+    } else {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      dateInput.min = tomorrow.toISOString().split("T")[0];
+    }
+    // Pre-fill date if days known
+    if (btn.dataset.extDays && btn.dataset.deadline) {
+      const base = new Date(btn.dataset.deadline);
+      base.setDate(base.getDate() + parseInt(btn.dataset.extDays));
+      dateInput.value = base.toISOString().split("T")[0];
+    } else {
+      dateInput.value = "";
+    }
+  }
+  modal.classList.remove("hidden");
 }
 
 function wireDeclineModal() {
@@ -932,18 +1120,16 @@ async function openEvalModal(paperId, paperTitle) {
       return;
     }
 
-    // Pick first unevaluated reviewer; if all done show message
     const pending = reviewers.filter((r) => !r.already_evaluated);
     if (!pending.length) {
       qContainer.innerHTML = '<div class="activity-empty">All reviewers have been evaluated.</div>';
       return;
     }
-    const reviewer = pending[0];
-    modal.dataset.paperId = paperId;
-    modal.dataset.reviewerId = reviewer.reviewer_id;
-    document.getElementById("mp-eval-title").textContent = `Evaluate ${reviewer.masked_name}`;
 
-    qContainer.innerHTML = `
+    modal.dataset.paperId = paperId;
+    modal.dataset.reviewerId = pending[0].reviewer_id;
+
+    const questionsHtml = `
       <div class="mp-eval-grid">${evalQuestions.map((q, i) => `
         <div class="mp-eval-q-card">
           <p class="mp-eval-q-text">${i + 1}. ${escapeHtml(q.question_text)}</p>
@@ -958,6 +1144,24 @@ async function openEvalModal(paperId, paperTitle) {
         <label class="am-label">Comments (optional)</label>
         <textarea id="mp-eval-comment" class="ld-input" rows="4" placeholder="Any additional feedback about this reviewer..."></textarea>
       </div>`;
+
+    const reviewerPickerHtml = pending.length > 1
+      ? `<div style="margin-bottom:16px;">
+           <label class="am-label" style="display:block;margin-bottom:6px;">Select Reviewer to Evaluate</label>
+           <select id="mp-eval-reviewer-select" class="ld-input" style="width:100%;">
+             ${pending.map((r) => `<option value="${r.reviewer_id}">${escapeHtml(r.reviewer_name)}</option>`).join("")}
+           </select>
+         </div>`
+      : `<div style="margin-bottom:16px;padding:10px 14px;background:var(--surface-secondary,#f8fafc);border-radius:8px;font-size:.9rem;color:var(--text-secondary);">
+           Evaluating: <strong style="color:var(--text-primary);">${escapeHtml(pending[0].reviewer_name)}</strong>
+         </div>`;
+
+    qContainer.innerHTML = reviewerPickerHtml + questionsHtml;
+
+    const selectEl = document.getElementById("mp-eval-reviewer-select");
+    if (selectEl) {
+      selectEl.addEventListener("change", () => { modal.dataset.reviewerId = selectEl.value; });
+    }
 
     qContainer.querySelectorAll(".mp-eval-stars").forEach((stars) => {
       stars.querySelectorAll(".er-star").forEach((btn) => {
