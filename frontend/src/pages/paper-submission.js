@@ -167,7 +167,7 @@ function readFormPayload() {
     subject_area:      document.getElementById("sp-subject").value.trim() || null,
     keywords:          keywordsRaw ? keywordsRaw.split(",").map((k) => k.trim()).filter(Boolean) : null,
     venue_id:          venueId,
-    use_ai:            document.getElementById("sp-use-ai").checked,
+    use_ai:            false,
     co_authors:        collectCoAuthors(),
   };
 }
