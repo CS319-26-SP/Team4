@@ -5,15 +5,12 @@ from pydantic import BaseModel
 
 
 # ---------------------------------------------------------------------------
-# Badge schema
+# Competitive badge (live-computed, no DB write)
 # ---------------------------------------------------------------------------
-class BadgeInfo(BaseModel):
+class CompetitiveBadge(BaseModel):
     name: str
-    level: int
-    icon: str
-    color: str
-    next_level_name: str | None
-    progress: float  # 0-100
+    icon: str | None
+    description: str | None
 
 
 # ---------------------------------------------------------------------------
@@ -93,7 +90,7 @@ class LabStats(BaseModel):
 # ---------------------------------------------------------------------------
 class DashboardResponse(BaseModel):
     stats: DashboardStats
-    badge: BadgeInfo
+    badges: list[CompetitiveBadge]
     recent_activities: list[ActivityItem]
     papers: list[PaperRow]
     admin_stats: AdminStats | None = None

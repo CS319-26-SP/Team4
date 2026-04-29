@@ -431,15 +431,22 @@ function wireLogout(onLogout) {
 // ── Overview rendering ─────────────────────────────────────────────────────
 function renderOverview(data, user) {
   const stats = data?.stats || {};
-  const badge = data?.badge || { name: "Newcomer", level: 1, icon: "🔰", color: "#94a3b8", progress: 0 };
 
-  // Badge
-  setText("badge-icon", badge.icon);
-  setText("badge-name", badge.name);
-  setText("badge-level", `Level ${badge.level}`);
-  const progressBar = document.getElementById("badge-progress");
-  if (progressBar) progressBar.style.width = `${badge.progress}%`;
-  setText("badge-next", badge.next_level_name ? `Next: ${badge.next_level_name}` : "Max level reached!");
+  // Competitive badges
+  const badgeRow = document.getElementById("comp-badges-row");
+  const badges = data?.badges || [];
+  if (badgeRow) {
+    if (!badges.length) {
+      badgeRow.classList.add("hidden");
+    } else {
+      badgeRow.classList.remove("hidden");
+      badgeRow.innerHTML = badges.map((b) => `
+        <div class="comp-badge-chip" data-tooltip="${escapeHtml(b.description || b.name)}">
+          <span class="comp-badge-icon">${b.icon || "🏅"}</span>
+          <span class="comp-badge-name">${escapeHtml(b.name)}</span>
+        </div>`).join("");
+    }
+  }
 
   // Stat cards
   const statGrid = document.getElementById("stat-grid");
