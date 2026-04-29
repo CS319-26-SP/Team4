@@ -118,3 +118,30 @@ body {
 .auth-logo .r2r-logo-light { display: none; }
 .welcome-logo .r2r-logo-dark,
 .auth-logo .r2r-logo-dark  { display: block; }
+
+/* ── Loading screen ── */
+#loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #0d0d14;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: loadingFadeOut 0.6s ease forwards;
+  animation-delay: 3.2s;
+}
+#loading-screen.done { display: none; }
+.loading-logo {
+  width: 180px;
+  height: auto;
+  animation: loadingPulse 1.8s ease-in-out infinite;
+}
+@keyframes loadingPulse {
+  0%, 100% { opacity: 0.85; transform: scale(1); }
+  50%       { opacity: 1;    transform: scale(1.04); }
+}
+@keyframes loadingFadeOut {
+  from { opacity: 1; pointer-events: all; }
+  to   { opacity: 0; pointer-events: none; }
+}

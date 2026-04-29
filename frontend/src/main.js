@@ -58,6 +58,12 @@ if (window.location.pathname === "/verify-email") {
   // Stop here — don't render the normal app shell
 } else {
 
+// Remove loading screen after animation completes
+const _loadingScreen = document.getElementById("loading-screen");
+if (_loadingScreen) {
+  _loadingScreen.addEventListener("animationend", () => _loadingScreen.classList.add("done"), { once: true });
+}
+
 initPasswordToggles();
 initTabs();
 initLabSelector();

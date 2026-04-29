@@ -42,7 +42,7 @@
   color: var(--brand-600);
   cursor: pointer;
 }
-.sidebar-logo img { height: 44px !important; width: auto; }
+.sidebar-logo img { height: 64px !important; width: auto; }
 
 .sidebar-nav {
   flex: 1;
