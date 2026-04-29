@@ -153,7 +153,7 @@ function readFormPayload() {
 
   const overleaf_link = document.getElementById("sp-overleaf").value.trim();
   if (!overleaf_link) throw new Error("Overleaf link is required");
-  if (!overleaf_link.startsWith("https://www.overleaf.com/")) {
+  if (!/^https?:\/\/([a-z0-9-]+\.)*overleaf\.com\//i.test(overleaf_link)) {
     throw new Error("Please enter a valid Overleaf URL (https://www.overleaf.com/...)");
   }
 
@@ -167,7 +167,7 @@ function readFormPayload() {
     subject_area:      document.getElementById("sp-subject").value.trim() || null,
     keywords:          keywordsRaw ? keywordsRaw.split(",").map((k) => k.trim()).filter(Boolean) : null,
     venue_id:          venueId,
-    use_ai:            document.getElementById("sp-use-ai").checked,
+    use_ai:            false,
     co_authors:        collectCoAuthors(),
   };
 }
