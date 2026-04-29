@@ -124,76 +124,30 @@ async def get_lab_overview(db: AsyncSession, lab: Lab) -> LabResponse:
 async def compute_user_workloads(
     db: AsyncSession, user_ids: set[uuid.UUID], lab_id: uuid.UUID
 ) -> dict[uuid.UUID, int]:
-    """Compute workload scores for a set of users, scoped to a specific lab.
+    """Count papers each user is actively reviewing in a given lab.
 
-    Rules:
-    - Reviewer with active assignment (accepted, review not yet submitted):
-        • 2 pts base
-        • 3 pts if deadline is within 7 days (or already past)
-        • Back to 2 pts if the coordinator approved an extension
-    - Author whose paper has at least one active assignment: 1 pt per paper
+    Active = accepted assignment with no review submitted yet.
+    Papers where the user is only an author are not counted.
     """
     if not user_ids:
         return {}
 
-    now = datetime.now(timezone.utc)
-    week = timedelta(days=7)
-
-    # Query 1: reviewer workload — scoped to this lab
-    reviewer_rows = (
+    rows = (
         await db.execute(
-            select(Assignment)
-            .join(Paper, Paper.paper_id == Assignment.paper_id)
+            select(Assignment.reviewer_id, func.count(Assignment.assignment_id).label("cnt"))
             .outerjoin(Review, Review.assignment_id == Assignment.assignment_id)
+            .join(Paper, Paper.paper_id == Assignment.paper_id)
             .where(
                 Assignment.reviewer_id.in_(user_ids),
                 Paper.lab_id == lab_id,
-                Assignment.accepted == True,   # noqa: E712
+                Assignment.accepted == True,  # noqa: E712
                 Review.submitted_at.is_(None),
             )
-        )
-    ).scalars().all()
-
-    workloads: dict[uuid.UUID, int] = defaultdict(int)
-
-    for assignment in reviewer_rows:
-        if assignment.extension_approved is True:
-            pts = 2
-        else:
-            dl = assignment.deadline
-            if dl is not None:
-                if hasattr(dl, "tzinfo") and dl.tzinfo is None:
-                    dl = dl.replace(tzinfo=timezone.utc)
-                pts = 3 if (dl - now) <= week else 2
-            else:
-                pts = 2
-        workloads[assignment.reviewer_id] += pts
-
-    # Query 2: author workload — scoped to this lab
-    active_paper_rows = (
-        await db.execute(
-            select(Paper.paper_id, Paper.author_ids)
-            .join(Assignment, Assignment.paper_id == Paper.paper_id)
-            .outerjoin(Review, Review.assignment_id == Assignment.assignment_id)
-            .where(
-                Paper.lab_id == lab_id,
-                Assignment.accepted == True,   # noqa: E712
-                Review.submitted_at.is_(None),
-            )
-            .distinct()
+            .group_by(Assignment.reviewer_id)
         )
     ).all()
 
-    author_active_papers: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
-    for paper_id, author_ids in active_paper_rows:
-        for author_id in (author_ids or []):
-            if author_id in user_ids:
-                author_active_papers[author_id].add(paper_id)
-
-    for author_id, paper_set in author_active_papers.items():
-        workloads[author_id] += len(paper_set)
-
-    return dict(workloads)
+    return {row.reviewer_id: row.cnt for row in rows}
 
 
 async def list_lab_members(db: AsyncSession, lab_id: uuid.UUID) -> list[LabMemberResponse]:

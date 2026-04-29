@@ -84,23 +84,9 @@ function renderStats(stats) {
 
 // ── Members table ─────────────────────────────────────────────────────────
 
-const _WORKLOAD_MAX = 100;
-
-function _workloadMeter(workload) {
+function _workloadLabel(workload) {
   const wl = workload ?? 0;
-  const pct = Math.min(Math.round((wl / _WORKLOAD_MAX) * 100), 100);
-  const color =
-    wl >= _WORKLOAD_MAX ? "#ef4444" :
-    wl >= 68            ? "#f97316" :
-    wl >= 36            ? "#f59e0b" :
-                          "#22c55e";
-  return `
-    <div style="display:flex;align-items:center;gap:8px;min-width:130px;">
-      <div style="flex:1;height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;" title="${wl}/${_WORKLOAD_MAX} workload points">
-        <div style="width:${pct}%;height:100%;background:${color};border-radius:4px;transition:width 0.3s;"></div>
-      </div>
-      <span style="font-size:0.75rem;color:#64748b;white-space:nowrap;min-width:36px;">${wl}&nbsp;/&nbsp;${_WORKLOAD_MAX}</span>
-    </div>`;
+  return `<span style="font-size:0.82rem;color:#64748b;white-space:nowrap;">currently working on ${wl} paper${wl !== 1 ? "s" : ""}</span>`;
 }
 
 function renderMembers(members) {
@@ -123,7 +109,7 @@ function renderMembers(members) {
         <td>${escapeHtml(m.email)}</td>
         <td>${m.is_director ? "Director" : "Member"}</td>
         <td>${formatDate(m.joined_at)}</td>
-        <td>${_workloadMeter(m.current_workload)}</td>
+        <td>${_workloadLabel(m.current_workload)}</td>
         <td style="text-align:right;">
           ${
             m.is_director

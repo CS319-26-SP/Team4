@@ -1742,6 +1742,14 @@ button.pdd-lab-item.active .pdd-lab-item-role {
   padding-left: 8px; border-radius: 0 4px 4px 0; opacity: .92;
 }
 [data-theme="dark"] .am-reviewer-sub-declined { background: rgba(239,68,68,.08); }
+.am-update-badge {
+  display: inline-flex; align-items: center; white-space: nowrap; flex-shrink: 0;
+  font-size: .68rem; font-weight: 700; padding: 2px 8px; border-radius: 9999px;
+}
+.am-update-badge-ext { background: #fef3c7; color: #92400e; }
+.am-update-badge-declined { background: #fee2e2; color: #991b1b; }
+[data-theme="dark"] .am-update-badge-ext { background: rgba(251,191,36,.18); color: #fde68a; }
+[data-theme="dark"] .am-update-badge-declined { background: rgba(239,68,68,.18); color: #fca5a5; }
 .am-decline-info {
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
   font-size: .78rem; color: var(--text-secondary); margin-top: 5px; padding-left: 2px;

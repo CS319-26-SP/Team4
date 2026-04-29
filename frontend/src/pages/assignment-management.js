@@ -336,6 +336,14 @@ function renderAssigned(papers) {
 
     const uid = String(p.paper_id).replace(/-/g, "").slice(0, 10);
 
+    const extCount = allReviewers.filter((r) => r.status === "extension_requested").length;
+    const declineCount = allReviewers.filter((r) => r.status === "declined").length;
+    const hasDecline = declineCount > 0;
+    const updateBadges = [
+      extCount > 0 ? `<span class="am-update-badge am-update-badge-ext">⚠ Extension Request${extCount > 1 ? "s (" + extCount + ")" : ""}</span>` : "",
+      declineCount > 0 ? `<span class="am-update-badge am-update-badge-declined">⚠ Declined${declineCount > 1 ? " (" + declineCount + ")" : ""}</span>` : "",
+    ].join("");
+
     // Build per-reviewer sub-rows
     const reviewerRows = allReviewers.map((r) => {
       const isDeclined = r.status === "declined";
@@ -378,10 +386,11 @@ function renderAssigned(papers) {
     }
 
     return `
-      <div class="am-paper-item ${hasExt ? "am-paper-item-ext" : ""}" id="am-paper-${uid}">
+      <div class="am-paper-item ${hasExt ? "am-paper-item-ext" : ""} ${hasDecline ? "am-paper-item-declined" : ""}" id="am-paper-${uid}">
         <div class="am-paper-header">
           <span class="am-paper-toggle" data-uid="${uid}">▶</span>
           <span class="am-row-cell title" style="flex:1;min-width:0;" title="${escAttr(p.title)}">${esc(p.title)}</span>
+          ${updateBadges}
           <span class="am-row-cell muted" style="flex:0 0 auto;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escAttr(p.author_name || '')}">${p.author_name ? esc(p.author_name) : "—"}</span>
           <span style="font-size:.76rem;color:var(--text-secondary);white-space:nowrap;flex-shrink:0;">${activeCount} reviewer${activeCount !== 1 ? "s" : ""}</span>
           <span style="font-size:.78rem;flex-shrink:0;">${_deadlineBadge(earliestDeadline)}</span>
@@ -422,8 +431,8 @@ function renderAssigned(papers) {
     });
   });
 
-  // Auto-expand papers with extension requests
-  list.querySelectorAll(".am-paper-item-ext").forEach((item) => {
+  // Auto-expand papers with extension requests or declined reviewers
+  list.querySelectorAll(".am-paper-item-ext, .am-paper-item-declined").forEach((item) => {
     const uid = item.id.replace("am-paper-", "");
     const detail = document.getElementById(`am-detail-${uid}`);
     if (detail) {
@@ -566,22 +575,8 @@ function wireAssignModal() {
   });
 }
 
-const _WL_MAX = 100;
-
-function _workloadBar(wl = 0) {
-  const pct = Math.min(Math.round((wl / _WL_MAX) * 100), 100);
-  const color =
-    wl >= _WL_MAX ? "#ef4444" :
-    wl >= 68      ? "#f97316" :
-    wl >= 36      ? "#f59e0b" :
-                    "#22c55e";
-  return `
-    <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:100px;">
-      <div style="flex:1;height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;">
-        <div style="width:${pct}%;height:100%;background:${color};border-radius:3px;"></div>
-      </div>
-      <span style="font-size:0.7rem;color:#64748b;white-space:nowrap;">${wl}/${_WL_MAX}</span>
-    </div>`;
+function _workloadLabel(wl = 0) {
+  return `<span style="font-size:0.75rem;color:#64748b;white-space:nowrap;">working on ${wl} paper${wl !== 1 ? "s" : ""}</span>`;
 }
 
 function populateReviewerList() {
@@ -596,11 +591,13 @@ function populateReviewerList() {
     return;
   }
 
-  container.innerHTML = eligible.map((m) => `
+  const sorted = [...eligible].sort((a, b) => (a.current_workload ?? 0) - (b.current_workload ?? 0));
+
+  container.innerHTML = sorted.map((m) => `
     <label class="am-reviewer-option">
       <input type="checkbox" class="am-reviewer-check" value="${m.user_id}" />
       <span class="am-reviewer-name">${esc(m.full_name || m.email)}</span>
-      ${_workloadBar(m.current_workload ?? 0)}
+      ${_workloadLabel(m.current_workload ?? 0)}
     </label>
   `).join("");
 }
