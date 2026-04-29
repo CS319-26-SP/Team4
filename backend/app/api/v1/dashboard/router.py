@@ -7,9 +7,10 @@ from app.core.dependencies import get_current_user
 from app.models.lab import Lab, LabDirector
 from app.models.user import User
 from app.api.v1.labs.dependencies import get_active_lab
+from app.api.v1.badges import service as badges_service
 
 from . import service
-from .schemas import DashboardResponse
+from .schemas import CompetitiveBadge, DashboardResponse
 
 router = APIRouter()
 
@@ -23,11 +24,13 @@ async def get_dashboard(
     """Return all dashboard data for the authenticated user, scoped to the active lab."""
     lab_id = active_lab.lab_id
     stats = await service.get_personal_stats(db, current_user.user_id, lab_id)
-    badge = service.compute_badge(
-        "reviewer",
-        stats.reviewer_points,
-        stats.total_papers_authored,
-    )
+
+    earned = await badges_service.get_user_competitive_badges_live(db, current_user.user_id, lab_id)
+    badges = [
+        CompetitiveBadge(name=b.name, icon=b.icon, description=b.description)
+        for b in earned
+    ]
+
     activities = await service.get_recent_activities(db, current_user.user_id, lab_id)
     papers = await service.get_user_papers(db, current_user.user_id, lab_id)
 
@@ -50,7 +53,7 @@ async def get_dashboard(
 
     return DashboardResponse(
         stats=stats,
-        badge=badge,
+        badges=badges,
         recent_activities=activities,
         papers=papers,
         admin_stats=admin_stats,

@@ -13,61 +13,10 @@ from app.models.user import User
 from .schemas import (
     ActivityItem,
     AdminStats,
-    BadgeInfo,
     DashboardStats,
     LabStats,
     PaperRow,
 )
-
-
-# ---------------------------------------------------------------------------
-# Badge calculation
-# ---------------------------------------------------------------------------
-REVIEWER_BADGES = [
-    (0,   "Newcomer",     1, "🔰", "#94a3b8"),
-    (10,  "Contributor",  2, "🥉", "#cd7f32"),
-    (25,  "Expert",       3, "🥈", "#a8a9ad"),
-    (50,  "Master",       4, "🥇", "#ffd700"),
-    (100, "Legend",        5, "💎", "#b9f2ff"),
-]
-
-AUTHOR_BADGES = [
-    (0,  "Newcomer",              1, "🔰", "#94a3b8"),
-    (3,  "Active Writer",         2, "✍️",  "#cd7f32"),
-    (6,  "Prolific Author",       3, "📝", "#a8a9ad"),
-    (11, "Distinguished Scholar", 4, "🎓", "#ffd700"),
-    (20, "Academic Leader",       5, "🏆", "#b9f2ff"),
-]
-
-
-def compute_badge(role: str, points: float, paper_count: int) -> BadgeInfo:
-    badges = REVIEWER_BADGES if role == "reviewer" else AUTHOR_BADGES
-    metric = points if role == "reviewer" else paper_count
-
-    current = badges[0]
-    next_badge = badges[1] if len(badges) > 1 else None
-
-    for i, b in enumerate(badges):
-        if metric >= b[0]:
-            current = b
-            next_badge = badges[i + 1] if i + 1 < len(badges) else None
-
-    # progress toward next level
-    if next_badge:
-        range_size = next_badge[0] - current[0]
-        filled = metric - current[0]
-        progress = min((filled / range_size) * 100, 100) if range_size > 0 else 100
-    else:
-        progress = 100.0
-
-    return BadgeInfo(
-        name=current[1],
-        level=current[2],
-        icon=current[3],
-        color=current[4],
-        next_level_name=next_badge[1] if next_badge else None,
-        progress=round(progress, 1),
-    )
 
 
 # ---------------------------------------------------------------------------

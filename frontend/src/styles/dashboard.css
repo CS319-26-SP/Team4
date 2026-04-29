@@ -612,71 +612,105 @@ button.pdd-lab-item.active .pdd-lab-item-role {
   color: var(--text-secondary);
 }
 
-/* ---------- Badge card ---------- */
-.badge-card {
+/* ---------- Competitive badge chips ---------- */
+.comp-badges-row {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  max-width: 320px;
+}
+
+.comp-badge-chip {
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 14px;
-  padding: 16px 22px;
-  background: #ffffff;
-  border: 1px solid var(--gray-200);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-card);
-  min-width: 280px;
-  transition: background .35s var(--ease), border-color .35s var(--ease);
-}
-[data-theme="dark"] .badge-card {
-  background: #1a1d2e;
-  border-color: #2a2e3f;
-}
-
-.badge-icon {
-  font-size: 2rem;
-  line-height: 1;
-}
-
-.badge-info {
-  display: flex;
-  flex-direction: column;
-}
-
-.badge-name {
+  gap: 5px;
+  padding: 5px 12px 5px 8px;
+  border-radius: 99px;
+  font-size: .7rem;
   font-weight: 700;
+  letter-spacing: .01em;
+  cursor: default;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1.5px solid #f59e0b;
+  color: #92400e;
+  box-shadow: 0 1px 4px rgba(245,158,11,.18), 0 0 0 0 rgba(245,158,11,0);
+  transition: transform .15s ease, box-shadow .15s ease;
+  user-select: none;
+}
+.comp-badge-chip:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(245,158,11,.28);
+}
+[data-theme="dark"] .comp-badge-chip {
+  background: linear-gradient(135deg, #451a03 0%, #78350f 100%);
+  border-color: #d97706;
+  color: #fde68a;
+  box-shadow: 0 1px 4px rgba(217,119,6,.25);
+}
+[data-theme="dark"] .comp-badge-chip:hover {
+  box-shadow: 0 4px 12px rgba(217,119,6,.4);
+}
+
+.comp-badge-icon {
   font-size: .95rem;
-  color: var(--text-primary);
+  line-height: 1;
+  flex-shrink: 0;
 }
 
-.badge-level {
-  font-size: .75rem;
-  color: var(--text-secondary);
+.comp-badge-name {
+  white-space: nowrap;
 }
 
-.badge-progress-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 80px;
+/* Tooltip — appears below the chip */
+.comp-badge-chip::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 180px;
+  max-width: 240px;
+  padding: 7px 10px;
+  background: #1e293b;
+  color: #f1f5f9;
+  font-size: .7rem;
+  font-weight: 500;
+  line-height: 1.45;
+  border-radius: 7px;
+  white-space: normal;
+  text-align: left;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s ease, transform .15s ease;
+  transform: translateY(-4px);
+  z-index: 200;
+  box-shadow: 0 4px 14px rgba(0,0,0,.22);
 }
-
-.badge-progress-bar {
-  width: 80px;
-  height: 6px;
-  background: var(--gray-200);
-  border-radius: var(--radius-full);
-  overflow: hidden;
+.comp-badge-chip::before {
+  content: '';
+  position: absolute;
+  top: calc(100% + 3px);
+  right: 14px;
+  border: 5px solid transparent;
+  border-bottom-color: #1e293b;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s ease;
+  z-index: 201;
 }
-[data-theme="dark"] .badge-progress-bar { background: #2a2e3f; }
-
-.badge-progress-fill {
-  height: 100%;
-  background: var(--brand-500);
-  border-radius: var(--radius-full);
-  transition: width .6s var(--ease);
+.comp-badge-chip:hover::after,
+.comp-badge-chip:hover::before {
+  opacity: 1;
+  transform: translateY(0);
 }
-
-.badge-next {
-  font-size: .65rem;
-  color: var(--text-secondary);
+[data-theme="dark"] .comp-badge-chip::after {
+  background: #0f172a;
+  color: #e2e8f0;
+  box-shadow: 0 4px 14px rgba(0,0,0,.45);
+}
+[data-theme="dark"] .comp-badge-chip::before {
+  border-bottom-color: #0f172a;
 }
 
 /* ---------- Stat grid ---------- */
@@ -1489,7 +1523,7 @@ button.pdd-lab-item.active .pdd-lab-item-role {
   .dash-content { padding: 16px; }
   .stat-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
   .papers-table { font-size: .78rem; }
-  .badge-card { min-width: 100%; }
+  .comp-badges-row { justify-content: flex-start; max-width: 100%; }
 }
 
 /* ── Submit Paper form ───────────────────────────────────────────── */
