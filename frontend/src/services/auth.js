@@ -80,3 +80,19 @@ export async function resendVerification(email) {
 export async function fetchMe() {
   return apiRequest("/auth/me");
 }
+
+/** POST /auth/forgot-password — send reset link to email. */
+export async function forgotPassword(email) {
+  return apiRequest("/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+/** POST /auth/reset-password — set new password using reset token. */
+export async function resetPassword(token, new_password) {
+  return apiRequest("/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token, new_password }),
+  });
+}

@@ -18,12 +18,13 @@ import { initLabSelector }     from "./components/lab-selector.js";
 import { initWelcomePage }     from "./components/welcome.js";
 
 // Pages
-import { initLoginForm }           from "./pages/login.js";
-import { initRegisterForm }        from "./pages/register.js";
-import { showDashboard }           from "./pages/dashboard.js";
-import { showLabDirectorDashboard } from "./pages/lab-director-dashboard.js";
-import { showSelectLabPage }       from "./pages/select-lab.js";
-import { initVerifyEmailPage }     from "./pages/verify-email.js";
+import { initLoginForm }              from "./pages/login.js";
+import { initRegisterForm }           from "./pages/register.js";
+import { showDashboard }              from "./pages/dashboard.js";
+import { showLabDirectorDashboard }   from "./pages/lab-director-dashboard.js";
+import { showSelectLabPage }          from "./pages/select-lab.js";
+import { initVerifyEmailPage }        from "./pages/verify-email.js";
+import { initForgotPasswordPage, initResetPasswordPage } from "./pages/forgot-password.js";
 
 // Services
 import { isAuthenticated, clearToken } from "./services/auth.js";
@@ -49,8 +50,10 @@ if (urlJoinToken) {
 // ── Bootstrap ──────────────────────────────────────────────────────────────
 initTheme();
 
-const authPage    = document.getElementById("auth-page");
-const welcomePage = document.getElementById("welcome-page");
+const authPage       = document.getElementById("auth-page");
+const welcomePage    = document.getElementById("welcome-page");
+const forgotPwPage   = document.getElementById("forgot-pw-page");
+const resetPwPage    = document.getElementById("reset-pw-page");
 
 // ── Email verification landing page ─────────────────────────────────────
 if (window.location.pathname === "/verify-email") {
@@ -143,7 +146,9 @@ if (isAuthenticated()) {
   };
 
   const showWelcomePage = () => {
-    if (authPage) authPage.classList.add("hidden");
+    authPage?.classList.add("hidden");
+    forgotPwPage?.classList.add("hidden");
+    resetPwPage?.classList.add("hidden");
     if (welcomePage) {
       history.replaceState(null, "", "#/welcome");
       welcomePage.classList.remove("hidden");
@@ -152,35 +157,86 @@ if (isAuthenticated()) {
     }
   };
 
-  if (initHash === "login" || initHash === "register") {
-    // Direct navigation to auth page via URL
+  // ── Page show helpers ─────────────────────────────────────────────────────
+
+  const _hideAll = () => {
+    welcomePage?.classList.add("hidden");
+    authPage?.classList.add("hidden");
+    forgotPwPage?.classList.add("hidden");
+    resetPwPage?.classList.add("hidden");
+  };
+
+  const showForgotPasswordPage = () => {
+    _hideAll();
+    forgotPwPage?.classList.remove("hidden");
+    history.replaceState(null, "", "#/forgot-password");
+    if (window.gsap) {
+      gsap.from("#forgot-pw-page .auth-card", { y: 30, opacity: 0, duration: 0.5, ease: "power3.out" });
+    }
+    initForgotPasswordPage({ onBack: () => { _hideAll(); authPage?.classList.remove("hidden"); switchTab("login"); } });
+  };
+
+  const showResetPasswordPage = (token) => {
+    _hideAll();
+    resetPwPage?.classList.remove("hidden");
+    history.replaceState(null, "", `#/reset-password?token=${token}`);
+    if (window.gsap) {
+      gsap.from("#reset-pw-page .auth-card", { y: 30, opacity: 0, duration: 0.5, ease: "power3.out" });
+    }
+    initResetPasswordPage({
+      token,
+      onSuccess: () => { _hideAll(); authPage?.classList.remove("hidden"); switchTab("login"); },
+    });
+  };
+
+  // ── Initial route ─────────────────────────────────────────────────────────
+
+  // Check for reset-password token in hash: #/reset-password?token=xxx
+  const resetMatch = window.location.hash.match(/reset-password\?token=([^&]+)/);
+
+  if (resetMatch) {
+    initWelcomePage(showAuthPage);
+    showResetPasswordPage(decodeURIComponent(resetMatch[1]));
+  } else if (initHash === "login" || initHash === "register") {
     if (welcomePage) welcomePage.classList.add("hidden");
     if (authPage) authPage.classList.remove("hidden");
     applyAuthMode("reviewer");
     switchTab(initHash);
-    initWelcomePage(showAuthPage); // wire welcome buttons so back→CTA works
+    initWelcomePage(showAuthPage);
+  } else if (initHash === "forgot-password") {
+    initWelcomePage(showAuthPage);
+    showForgotPasswordPage();
   } else {
-    // Show welcome page
     history.replaceState(null, "", "#/welcome");
     if (authPage) authPage.classList.add("hidden");
     initWelcomePage(showAuthPage);
   }
 
-  // Use event delegation so the listener survives any inner DOM replacements
+  // ── "Forgot Password?" link click ─────────────────────────────────────────
   authPage?.addEventListener("click", (e) => {
-    if (e.target.closest("#auth-back-btn")) showWelcomePage();
+    if (e.target.closest("#auth-back-btn")) {
+      showWelcomePage();
+    } else if (e.target.closest(".forgot-link")) {
+      e.preventDefault();
+      showForgotPasswordPage();
+    }
   });
 
-  // Handle browser back/forward between #/welcome, #/login, #/register
+  // ── Browser back/forward ───────────────────────────────────────────────────
   window.addEventListener("hashchange", () => {
     if (isAuthenticated()) return;
     const h = window.location.hash.replace(/^#\//, "");
-    if (h === "welcome" || h === "") {
+    const rm = window.location.hash.match(/reset-password\?token=([^&]+)/);
+    if (rm) {
+      showResetPasswordPage(decodeURIComponent(rm[1]));
+    } else if (h === "welcome" || h === "") {
       showWelcomePage();
     } else if (h === "login" || h === "register") {
-      if (welcomePage) welcomePage.classList.add("hidden");
-      if (authPage) authPage.classList.remove("hidden");
+      _hideAll();
+      authPage?.classList.remove("hidden");
       switchTab(h);
+    } else if (h === "forgot-password") {
+      showForgotPasswordPage();
     }
   });
 }
