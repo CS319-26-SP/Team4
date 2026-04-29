@@ -17,15 +17,9 @@ def _comment_text_for_finding(finding: ReviewFinding) -> str:
     tag = finding.comment_type.upper()
     body = (finding.comment_body or "").strip()
     suggestion = (finding.suggestion or "").strip()
-<<<<<<< Updated upstream
-    if not suggestion:
-        suggestion = f"Revise this part to resolve: {finding.issue}"
-    return f"[{finding.severity.upper()}] {finding.issue}\n\nSuggestion: {suggestion}"
-=======
     if suggestion:
-        return f"[{tag}] {body}\n\nSuggestion: {suggestion}"
+        return f"[{tag}] {body}\n\n[SUGGESTION] {suggestion}"
     return f"[{tag}] {body}"
->>>>>>> Stashed changes
 
 
 async def _get_active_file_name(page: Page) -> str | None:
@@ -177,113 +171,6 @@ async def _verify_editor_contains(page: Page, expected_text: str | None) -> bool
 
 async def select_text_in_editor(page: Page, anchor_text: str, line_hint: int | None) -> bool:
     anchor_text = (anchor_text or "").strip()
-<<<<<<< Updated upstream
-
-    # Strategy 0: Use the editor search UI to force CM6 to render offscreen text.
-    if anchor_text:
-        try:
-            await page.keyboard.press(_shortcut("f"))
-            await page.wait_for_timeout(400)
-            await page.keyboard.type(anchor_text[:40])
-            await page.wait_for_timeout(700)
-            await page.keyboard.press("Escape")
-            await page.wait_for_timeout(300)
-        except Exception:
-            pass
-
-    # Strategy 1: Native DOM text selection across CM6 text nodes.
-    if anchor_text:
-        selected = await page.evaluate(
-            """
-            (anchorText) => {
-                const editor = document.querySelector('.cm-content');
-                if (!editor) return false;
-
-                const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-                const nodes = [];
-                let n;
-                while (n = walker.nextNode()) nodes.push(n);
-
-                let fullText = '';
-                const offsets = [];
-                for (const node of nodes) {
-                    offsets.push(fullText.length);
-                    fullText += node.textContent;
-                }
-
-                const idx = fullText.indexOf(anchorText);
-                if (idx === -1) return false;
-
-                let startNode = null, startOff = 0;
-                let endNode = null, endOff = 0;
-
-                for (let i = 0; i < nodes.length; i++) {
-                    const nodeStart = offsets[i];
-                    const nodeEnd = nodeStart + nodes[i].textContent.length;
-
-                    if (!startNode && nodeStart <= idx && idx < nodeEnd) {
-                        startNode = nodes[i];
-                        startOff = idx - nodeStart;
-                    }
-                    if (!endNode && nodeStart < idx + anchorText.length && idx + anchorText.length <= nodeEnd) {
-                        endNode = nodes[i];
-                        endOff = (idx + anchorText.length) - nodeStart;
-                        break;
-                    }
-                }
-
-                if (!startNode || !endNode) return false;
-
-                const range = document.createRange();
-                range.setStart(startNode, startOff);
-                range.setEnd(endNode, endOff);
-
-                const sel = window.getSelection();
-                sel.removeAllRanges();
-                sel.addRange(range);
-
-                const rect = range.getBoundingClientRect();
-                if (rect.top < 100 || rect.bottom > window.innerHeight - 100) {
-                    const lineEl = startNode.parentElement?.closest('.cm-line');
-                    if (lineEl) lineEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                }
-
-                editor.focus();
-                return true;
-            }
-            """,
-            anchor_text,
-        )
-        if selected:
-            await page.wait_for_timeout(400)
-            return True
-
-        print(f"[editor] select_text: anchor not found in DOM after search scroll: {anchor_text[:40]!r}")
-
-    # Strategy 2: line_hint fallback — select the nth rendered CM6 line.
-    if line_hint and line_hint > 0:
-        clicked = await page.evaluate("""
-            (lineHint) => {
-                const lines = document.querySelectorAll('.cm-line');
-                if (!lines.length) return false;
-                const line = lines[Math.min(lineHint - 1, lines.length - 1)];
-                if (!line) return false;
-                const range = document.createRange();
-                range.selectNodeContents(line);
-                const sel = window.getSelection();
-                sel.removeAllRanges();
-                sel.addRange(range);
-                line.scrollIntoView({ block: 'center' });
-                document.querySelector('.cm-content')?.focus();
-                return true;
-            }
-        """, line_hint)
-        if clicked:
-            await page.wait_for_timeout(300)
-            return True
-
-    return False
-=======
     if not anchor_text:
         return False
 
@@ -346,7 +233,6 @@ async def select_text_in_editor(page: Page, anchor_text: str, line_hint: int | N
     if selected:
         await page.wait_for_timeout(500)
     return bool(selected)
->>>>>>> Stashed changes
 
 
 async def post_comment_with_verification(page: Page, finding: ReviewFinding, max_retries: int = 3) -> bool:
@@ -406,8 +292,6 @@ async def post_comment(page: Page, finding: ReviewFinding, file_map: dict[str, s
     return result
 
 
-<<<<<<< Updated upstream
-=======
 def _search_shortcut() -> str:
     import platform
 
@@ -838,7 +722,6 @@ async def _select_any_source_text(page: Page, preferred_text: str) -> bool:
     )
 
 
->>>>>>> Stashed changes
 async def _click_first_visible(page: Page, selectors: list[str], timeout_ms: int = 1200) -> bool:
     for selector in selectors:
         locator = page.locator(selector)
@@ -1062,8 +945,6 @@ async def _open_and_submit_overleaf_comment(page: Page, comment_text: str) -> bo
     return False
 
 
-<<<<<<< Updated upstream
-=======
 def _issue_terms(finding: ReviewFinding) -> list[str]:
     tokens = [
         token
@@ -1129,7 +1010,6 @@ async def _insert_finding_comment(page: Page, latex_text: str, finding: ReviewFi
     print("   Tried targeted and broad fallbacks, but submission failed.")
 
 
->>>>>>> Stashed changes
 def _has_structured_findings(review: ReviewResult) -> bool:
     return bool(review.findings)
 

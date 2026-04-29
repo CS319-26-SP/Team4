@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
-from models.schemas import Finding, ReferenceCheck, ReviewResult
+from models.schemas import Finding, PipelineResult, ReferenceCheck
 from services import overleaf
 from services.llm import (
     PaperMemory,
@@ -90,7 +90,7 @@ async def _post_finding(
         _log(f"  comment FAILED: [{finding.tag}] {finding.message[:60]}")
 
 
-async def run(overleaf_url: str, *, add_comments: bool = True) -> ReviewResult:
+async def run(overleaf_url: str, *, add_comments: bool = True) -> PipelineResult:
     """Linear, top-to-bottom run. Browser is closed in finally regardless of outcome."""
     t0 = time.monotonic()
     _log(f"starting — url={overleaf_url} add_comments={add_comments}")
@@ -237,7 +237,7 @@ async def run(overleaf_url: str, *, add_comments: bool = True) -> ReviewResult:
         elapsed = time.monotonic() - t0
         _log(f"pipeline finished in {elapsed:.1f}s")
 
-        return ReviewResult(
+        return PipelineResult(
             files_processed=len(tex_contents),
             sections_processed=len(state.section_tasks),
             sections_failed=sections_failed,

@@ -54,6 +54,14 @@ def extract_document_metadata(latex_text: str) -> DocumentMetadata:
 
     return DocumentMetadata(title=title, authors=authors, abstract=abstract)
 
+
+def extract_keywords(latex_text: str) -> list[str]:
+    kw_match = re.search(r"\\keywords\{([^}]*)\}", latex_text, re.DOTALL | re.IGNORECASE)
+    if not kw_match:
+        return []
+    return [p.strip() for p in re.split(r"[,;]", kw_match.group(1)) if p.strip()]
+
+
 def _iter_section_spans(lines: Sequence[str]) -> list[tuple[str, int, int]]:
     spans: list[tuple[str, int, int]] = []
     current_name = "Document"

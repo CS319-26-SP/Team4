@@ -571,7 +571,7 @@ async def post_comment(page: Page, *, tag: str, message: str, suggestion: str, q
     """Select the anchor (with fuzzy fallback to section heading), then post the comment."""
     body = f"[{tag}] {message}".strip()
     if suggestion:
-        body += f"\n\nSuggestion: {suggestion}"
+        body += f"\n\n[SUGGESTION] {suggestion}"
 
     selected = await _select_with_fuzzy(page, quote, section_title)
     if not selected:

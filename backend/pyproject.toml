@@ -14,6 +14,7 @@ dependencies = [
   "pydantic-settings>=2.6.0",
   "python-jose[cryptography]>=3.3.0",
   "python-multipart>=0.0.9",
+  "httpx>=0.28.0",
   "resend>=2.0.0",
   "sqlalchemy>=2.0.36",
   "uvicorn[standard]>=0.32.0",
@@ -21,7 +22,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-  "httpx>=0.28.0",
   "pytest>=8.3.0",
   "pytest-asyncio>=0.24.0",
   "ruff>=0.7.0",

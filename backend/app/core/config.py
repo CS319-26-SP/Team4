@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     # Frontend base URL (used to build invitation links)
     frontend_base_url: str = "http://localhost:5173"
 
+    # Overleaf agent service URL
+    overleaf_agent_url: str = "http://overleaf-agent:8001"
+
     # Resend email service
     resend_api_key: str = ""
     email_from: str = "BILSEN <noreply@bilsen.app>"

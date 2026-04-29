@@ -82,13 +82,17 @@ function renderPaper(paper) {
     overleafCard.style.display = "block";
     overleafLink.href = paper.overleaf_link;
 
-    // Reset status from any previous view
+    // Reset status bar and stop any previous poll
+    stopPolling();
     const statusEl = document.getElementById("pd-ai-review-status");
     if (statusEl) statusEl.style.display = "none";
 
     const freshBtn = aiReviewBtn.cloneNode(true);
     aiReviewBtn.parentNode.replaceChild(freshBtn, aiReviewBtn);
-    freshBtn.addEventListener("click", () => runAiReview(paper.overleaf_link, freshBtn));
+    freshBtn.addEventListener("click", () => runAiReview(paper.paper_id, paper.overleaf_link, freshBtn));
+
+    // Resume polling if a job was running before the page refresh
+    resumeJobIfActive(paper.paper_id, freshBtn);
   } else {
     overleafCard.style.display = "none";
   }
@@ -150,9 +154,82 @@ function setReviewStatus(text, color) {
   el.style.color = styles.text;
 }
 
-async function runAiReview(overleafUrl, btn) {
+function jobStorageKey(paperId) {
+  return `ai_review_job_${paperId}`;
+}
+
+function saveJob(paperId, jobId) {
+  localStorage.setItem(jobStorageKey(paperId), jobId);
+}
+
+function clearJob(paperId) {
+  localStorage.removeItem(jobStorageKey(paperId));
+}
+
+function loadJob(paperId) {
+  return localStorage.getItem(jobStorageKey(paperId));
+}
+
+let _pollTimer = null;
+
+function stopPolling() {
+  if (_pollTimer) {
+    clearInterval(_pollTimer);
+    _pollTimer = null;
+  }
+}
+
+async function pollJobStatus(paperId, jobId, btn) {
+  try {
+    const res = await fetch(`${AGENT_BASE}/api/v1/jobs/${jobId}`);
+    if (!res.ok) {
+      stopPolling();
+      clearJob(paperId);
+      setReviewStatus("AI Review: Failed — job not found", "red");
+      btn.disabled = false;
+      return;
+    }
+    const data = await res.json();
+    const progress = data.progress || {};
+    const status = data.status;
+
+    if (status === "queued") {
+      setReviewStatus("AI Review: Queued…", "blue");
+    } else if (status === "running") {
+      const findings = progress.total_findings || 0;
+      const posted = progress.comments_posted || 0;
+      const msg = findings > 0
+        ? `AI Review: Reviewing… (${findings} findings, ${posted} comments posted)`
+        : "AI Review: Reviewing…";
+      setReviewStatus(msg, "blue");
+    } else if (status === "completed") {
+      stopPolling();
+      clearJob(paperId);
+      const posted = progress.comments_posted || 0;
+      setReviewStatus(`AI Review: Done — ${posted} comment${posted !== 1 ? "s" : ""} posted to Overleaf`, "green");
+      btn.disabled = false;
+    } else if (status === "failed") {
+      stopPolling();
+      clearJob(paperId);
+      setReviewStatus(`AI Review: Failed — ${data.error || "unknown error"}`, "red");
+      btn.disabled = false;
+    }
+  } catch (err) {
+    // network hiccup — keep polling
+  }
+}
+
+function startPolling(paperId, jobId, btn) {
+  stopPolling();
+  pollJobStatus(paperId, jobId, btn);
+  _pollTimer = setInterval(() => pollJobStatus(paperId, jobId, btn), 4000);
+}
+
+async function runAiReview(paperId, overleafUrl, btn) {
+  stopPolling();
+  clearJob(paperId);
   btn.disabled = true;
-  setReviewStatus("AI Review: In Progress…", "blue");
+  setReviewStatus("AI Review: Starting…", "blue");
 
   try {
     const res = await fetch(`${AGENT_BASE}/api/v1/submissions`, {
@@ -161,15 +238,21 @@ async function runAiReview(overleafUrl, btn) {
       body: JSON.stringify({ overleaf_url: overleafUrl, add_comments: true }),
     });
     const data = await res.json();
-    if (!res.ok || data.status === "failed") {
-      throw new Error(data.error || `Agent error ${res.status}`);
-    }
-    setReviewStatus("AI Review: Done — comments posted to Overleaf", "green");
+    if (!res.ok) throw new Error(data.error || `Agent error ${res.status}`);
+    const jobId = data.job_id;
+    if (!jobId) throw new Error("No job_id returned from agent");
+    saveJob(paperId, jobId);
+    startPolling(paperId, jobId, btn);
   } catch (err) {
     setReviewStatus(`AI Review: Failed — ${err.message || "Could not reach agent"}`, "red");
     btn.disabled = false;
-    return;
   }
+}
 
-  btn.disabled = false;
+function resumeJobIfActive(paperId, btn) {
+  const jobId = loadJob(paperId);
+  if (!jobId) return;
+  btn.disabled = true;
+  setReviewStatus("AI Review: Resuming…", "blue");
+  startPolling(paperId, jobId, btn);
 }

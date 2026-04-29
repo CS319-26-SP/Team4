@@ -1,7 +1,7 @@
 import uuid
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, func
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -33,6 +33,7 @@ class Paper(Base):
     file_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     version: Mapped[str] = mapped_column(String(20), default="v1.0")
     use_ai: Mapped[bool] = mapped_column(Boolean, default=False)
+    reference_findings: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     submitted_at: Mapped[str | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[str] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
