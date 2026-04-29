@@ -58,11 +58,57 @@ if (window.location.pathname === "/verify-email") {
   // Stop here — don't render the normal app shell
 } else {
 
-// Remove loading screen after animation completes
-const _loadingScreen = document.getElementById("loading-screen");
-if (_loadingScreen) {
-  _loadingScreen.addEventListener("animationend", () => _loadingScreen.classList.add("done"), { once: true });
-}
+// ── Award-worthy loading screen ──────────────────────────────────────────
+(function initLoadingScreen() {
+  const screen  = document.getElementById("loading-screen");
+  if (!screen || !window.gsap) { screen?.classList.add("done"); return; }
+
+  const content  = screen.querySelector(".ls-content");
+  const logo     = screen.querySelector(".loading-logo");
+  const tagline  = screen.querySelector(".ls-tagline");
+  const progress = screen.querySelector(".ls-progress-bar");
+  const curtainT = screen.querySelector(".ls-curtain-top");
+  const curtainB = screen.querySelector(".ls-curtain-bottom");
+
+  const tl = gsap.timeline();
+
+  // 1. Content fade-in
+  tl.to(content, { opacity: 1, duration: 0.01 })
+
+  // 2. Logo: enter from slight below + blur + scale
+    .from(logo, {
+      y: 24, scale: 0.88, opacity: 0, duration: 1,
+      ease: "expo.out",
+      filter: "blur(12px)",
+    })
+
+  // 3. Tagline letter-by-letter feel via clip + fade
+    .from(tagline, {
+      opacity: 0, y: 10, duration: 0.55, ease: "power3.out",
+    }, "-=0.5")
+
+  // 4. Progress bar fills over ~2 seconds
+    .to(progress, {
+      width: "100%", duration: 2.2, ease: "power1.inOut",
+    }, "-=0.3")
+
+  // 5. Brief pause at 100%
+    .to({}, { duration: 0.25 })
+
+  // 6. Logo lift-off as curtains close in
+    .to(logo, {
+      y: -16, scale: 1.04, opacity: 0, duration: 0.55, ease: "power2.in",
+    })
+    .to(tagline, { opacity: 0, duration: 0.3 }, "<")
+    .to(progress, { opacity: 0, duration: 0.3 }, "<")
+
+  // 7. Curtains sweep in from top and bottom
+    .to(curtainT, { translateY: "0%", duration: 0.55, ease: "power3.inOut" }, "-=0.2")
+    .to(curtainB, { translateY: "0%", duration: 0.55, ease: "power3.inOut" }, "<")
+
+  // 8. Done — hide
+    .call(() => screen.classList.add("done"));
+})();
 
 initPasswordToggles();
 initTabs();

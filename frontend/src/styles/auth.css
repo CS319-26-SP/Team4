@@ -127,7 +127,7 @@
   margin-bottom: 20px;
   color: var(--brand-600);
 }
-.auth-logo img { height: 80px !important; width: auto; }
+.auth-logo img { height: 110px !important; width: auto; }
 
 .auth-logo-text {
   font-size: 1.5rem;
