@@ -153,7 +153,7 @@ function readFormPayload() {
 
   const overleaf_link = document.getElementById("sp-overleaf").value.trim();
   if (!overleaf_link) throw new Error("Overleaf link is required");
-  if (!overleaf_link.startsWith("https://www.overleaf.com/")) {
+  if (!/^https?:\/\/([a-z0-9-]+\.)*overleaf\.com\//i.test(overleaf_link)) {
     throw new Error("Please enter a valid Overleaf URL (https://www.overleaf.com/...)");
   }
 

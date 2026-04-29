@@ -145,6 +145,19 @@ async def create_paper(
             detail="You must join a lab before submitting a paper",
         )
 
+    if payload.overleaf_link:
+        existing = await db.execute(
+            select(Paper.paper_id).where(
+                Paper.lab_id == lab_id,
+                Paper.overleaf_link == payload.overleaf_link,
+            )
+        )
+        if existing.scalar_one_or_none():
+            raise HTTPException(
+                status_code=409,
+                detail="A paper with this Overleaf link already exists in this lab.",
+            )
+
     paper = Paper(
         title=payload.title,
         short_description=payload.short_description,
@@ -192,6 +205,22 @@ async def update_paper(
         raise HTTPException(status_code=403, detail="Not authorized to edit this paper")
 
     update_data = payload.dict(exclude_unset=True)
+
+    new_link = update_data.get("overleaf_link")
+    if new_link and new_link != paper.overleaf_link:
+        dup = await db.execute(
+            select(Paper.paper_id).where(
+                Paper.lab_id == active_lab.lab_id,
+                Paper.overleaf_link == new_link,
+                Paper.paper_id != paper.paper_id,
+            )
+        )
+        if dup.scalar_one_or_none():
+            raise HTTPException(
+                status_code=409,
+                detail="A paper with this Overleaf link already exists in this lab.",
+            )
+
     for key, value in update_data.items():
         setattr(paper, key, value)
 
