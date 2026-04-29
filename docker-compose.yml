@@ -76,16 +76,25 @@ services:
     env_file:
       - .env
     environment:
+<<<<<<< Updated upstream
       # Fixed values
       - PYTHONUNBUFFERED=1
       - AGENT_DATA_DIR=/app/data
       # Pass-through from host system env if set; otherwise .env file values are used.
       # Bare-name syntax avoids overriding .env with an empty string when not set on host.
+=======
+      - AGENT_DATA_DIR=/app/data
+>>>>>>> Stashed changes
       - AI_PROVIDER
       - GEMINI_API_KEY
       - GEMINI_MODEL
       - OLLAMA_BASE_URL
       - OLLAMA_MODEL
+<<<<<<< Updated upstream
+=======
+      - OPENAI_API_KEY
+      - OPENAI_MODEL
+>>>>>>> Stashed changes
       - NVIDIA_NIM_API_KEY
       - NVIDIA_NIM_BASE_URL
       - NVIDIA_NIM_MODEL

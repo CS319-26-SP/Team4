@@ -14,10 +14,18 @@ def _shortcut(key: str) -> str:
 
 
 def _comment_text_for_finding(finding: ReviewFinding) -> str:
+    tag = finding.comment_type.upper()
+    body = (finding.comment_body or "").strip()
     suggestion = (finding.suggestion or "").strip()
+<<<<<<< Updated upstream
     if not suggestion:
         suggestion = f"Revise this part to resolve: {finding.issue}"
     return f"[{finding.severity.upper()}] {finding.issue}\n\nSuggestion: {suggestion}"
+=======
+    if suggestion:
+        return f"[{tag}] {body}\n\nSuggestion: {suggestion}"
+    return f"[{tag}] {body}"
+>>>>>>> Stashed changes
 
 
 async def _get_active_file_name(page: Page) -> str | None:
@@ -169,6 +177,7 @@ async def _verify_editor_contains(page: Page, expected_text: str | None) -> bool
 
 async def select_text_in_editor(page: Page, anchor_text: str, line_hint: int | None) -> bool:
     anchor_text = (anchor_text or "").strip()
+<<<<<<< Updated upstream
 
     # Strategy 0: Use the editor search UI to force CM6 to render offscreen text.
     if anchor_text:
@@ -274,13 +283,77 @@ async def select_text_in_editor(page: Page, anchor_text: str, line_hint: int | N
             return True
 
     return False
+=======
+    if not anchor_text:
+        return False
+
+    selected = await page.evaluate(
+        """
+        (anchorText) => {
+            function getEditorHandle() {
+                const roots = Array.from(document.querySelectorAll('.cm-editor, .cm-content, .CodeMirror'));
+                for (const root of roots) {
+                    let node = root;
+                    while (node) {
+                        if (node.cmView && node.cmView.rootView && node.cmView.rootView.view) {
+                            return { type: 'cm6', view: node.cmView.rootView.view };
+                        }
+                        if (node.CodeMirror) {
+                            return { type: 'cm5', view: node.CodeMirror };
+                        }
+                        node = node.parentElement;
+                    }
+                }
+                return null;
+            }
+
+            const editor = getEditorHandle();
+            if (!editor) return false;
+
+            if (editor.type === 'cm6') {
+                const docText = editor.view.state.doc.toString();
+                const idx = docText.indexOf(anchorText);
+                if (idx === -1) return false;
+                editor.view.dispatch({
+                    selection: { anchor: idx, head: idx + anchorText.length },
+                    scrollIntoView: true,
+                });
+                editor.view.focus();
+                return true;
+            }
+
+            // CM5
+            const doc = editor.view.getDoc();
+            const text = doc.getValue();
+            const idx = text.indexOf(anchorText);
+            if (idx === -1) return false;
+            const before = text.substring(0, idx);
+            const beforeLines = before.split('\\n');
+            const startLine = beforeLines.length - 1;
+            const startCh = beforeLines[beforeLines.length - 1].length;
+            const afterEnd = text.substring(0, idx + anchorText.length);
+            const afterLines = afterEnd.split('\\n');
+            const endLine = afterLines.length - 1;
+            const endCh = afterLines[afterLines.length - 1].length;
+            doc.setSelection({ line: startLine, ch: startCh }, { line: endLine, ch: endCh });
+            editor.view.focus();
+            editor.view.scrollIntoView({ line: startLine, ch: startCh }, 120);
+            return true;
+        }
+        """,
+        anchor_text,
+    )
+    if selected:
+        await page.wait_for_timeout(500)
+    return bool(selected)
+>>>>>>> Stashed changes
 
 
 async def post_comment_with_verification(page: Page, finding: ReviewFinding, max_retries: int = 3) -> bool:
     comment_text = _comment_text_for_finding(finding)
 
     for attempt in range(max_retries):
-        selected = await select_text_in_editor(page, finding.anchor_text, finding.line_hint)
+        selected = await select_text_in_editor(page, finding.target_text, None)
         print(f"[editor]   attempt {attempt+1}: select_text={selected}")
         if not selected:
             await page.wait_for_timeout(250)
@@ -328,31 +401,444 @@ async def post_comment_with_verification(page: Page, finding: ReviewFinding, max
 
 
 async def post_comment(page: Page, finding: ReviewFinding, file_map: dict[str, str] | None = None) -> bool:
-    active_file = await _get_active_file_name(page)
-    target_file = (finding.target_file or "").strip() or active_file
-    print(f"[editor] active={active_file!r} target={target_file!r}")
-
-    if target_file and active_file and target_file != active_file:
-        moved = await _navigate_to_file(page, target_file)
-        print(f"[editor] navigate to {target_file!r}: moved={moved}")
-        if not moved:
-            return False
-
-    expected_text = None
-    if file_map and target_file:
-        expected_text = file_map.get(target_file)
-
-    if expected_text is not None:
-        verified = await _verify_editor_contains(page, expected_text)
-        print(f"[editor] verify editor contains expected text: {verified}")
-        if not verified:
-            return False
-
     result = await post_comment_with_verification(page, finding)
     print(f"[editor] post_comment result: {result}")
     return result
 
 
+<<<<<<< Updated upstream
+=======
+def _search_shortcut() -> str:
+    import platform
+
+    return "Meta+f" if platform.system() == "Darwin" else "Control+f"
+
+
+def _normalize_text(text: str) -> str:
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^{}]*\})?", " ", text)
+    return text.strip().lower()
+
+
+def _fold_spaces(text: str) -> str:
+    return " ".join((text or "").split()).strip().lower()
+
+
+def _literal_contains(haystack: str, needle: str) -> bool:
+    if not haystack or not needle:
+        return False
+
+    if needle in haystack:
+        return True
+
+    return _fold_spaces(needle) in _fold_spaces(haystack)
+
+
+def _is_generated_review_line(line: str) -> bool:
+    stripped = line.strip()
+    return stripped.startswith("% FINDING") or stripped.startswith("% Suggestion:")
+
+
+def _split_latex_into_chunks(latex_text: str) -> list[tuple[str, list[str]]]:
+    section_pattern = re.compile(r"(?=\\(?:section|subsection|subsubsection)\*?\{)")
+    parts = section_pattern.split(latex_text)
+    parts = [part for part in parts if part.strip()]
+
+    if not parts:
+        return [("Document", [line for line in latex_text.splitlines() if line.strip() and not _is_generated_review_line(line)])]
+
+    chunks: list[tuple[str, list[str]]] = []
+    current_label = "Document"
+    current_lines: list[str] = []
+    current_text = ""
+
+    for part in parts:
+        stripped = part.strip()
+        heading_match = re.match(r"\\(?:section|subsection|subsubsection)\*?\{([^}]*)\}", stripped)
+        if heading_match:
+            current_label = heading_match.group(1).strip() or "Document"
+
+        part_lines = [line for line in part.splitlines() if line.strip() and not _is_generated_review_line(line)]
+        if current_text and len(current_text) + len(part) > 4500:
+            chunks.append((current_label, current_lines))
+            current_lines = []
+            current_text = ""
+
+        current_lines.extend(part_lines)
+        current_text += part
+
+        if len(current_text) >= 4500:
+            chunks.append((current_label, current_lines))
+            current_lines = []
+            current_text = ""
+
+    if current_lines:
+        chunks.append((current_label, current_lines))
+
+    return chunks or [("Document", [line for line in latex_text.splitlines() if line.strip() and not _is_generated_review_line(line)])]
+
+
+def _extract_line_candidates(latex_text: str) -> list[str]:
+    return [line for line in latex_text.splitlines() if line.strip() and not _is_generated_review_line(line)]
+
+
+def _score_line_for_finding(line: str, finding: ReviewFinding, line_number: int | None = None) -> int:
+    score = 0
+    line_folded = _fold_spaces(line)
+
+    if finding.target_text and _literal_contains(line, finding.target_text):
+        score += 16
+
+    body_tokens = [
+        token.lower()
+        for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", finding.comment_body)
+        if len(token) > 3
+    ]
+    for token in body_tokens[:6]:
+        if token in line_folded:
+            score += 1
+
+    return score
+
+
+def _resolve_best_source_line(latex_text: str, finding: ReviewFinding) -> str | None:
+    chunks = _split_latex_into_chunks(latex_text)
+    if not chunks:
+        return None
+
+    best_line = None
+    best_score = -1
+
+    for chunk_label, lines in chunks:
+        chunk_text = "\n".join(lines)
+        chunk_text_folded = _fold_spaces(chunk_text)
+        chunk_score = 0
+
+        if finding.target_text:
+            if _literal_contains(chunk_text, finding.target_text):
+                chunk_score += 12
+
+        body_tokens = [
+            token.lower()
+            for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", finding.comment_body)
+            if len(token) > 3
+        ]
+        for token in body_tokens[:4]:
+            if token in chunk_text_folded:
+                chunk_score += 1
+
+        for line_number, line in enumerate(lines, start=1):
+            score = chunk_score * 2 + _score_line_for_finding(line, finding, line_number)
+            if score > best_score:
+                best_score = score
+                best_line = line
+
+    if best_score <= 0:
+        return None
+
+    return best_line
+
+
+def _build_search_candidates(line_text: str, finding: ReviewFinding) -> list[str]:
+    candidates: list[str] = []
+
+    def add_candidate(value: str | None) -> None:
+        if not value:
+            return
+        cleaned = " ".join(value.split()).strip()
+        if cleaned and cleaned not in candidates:
+            candidates.append(cleaned)
+
+    add_candidate(finding.target_text)
+    add_candidate(line_text)
+
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", line_text) if len(w) > 3]
+    if words:
+        add_candidate(" ".join(words[:8]))
+        add_candidate(" ".join(words[:5]))
+
+    return candidates
+
+
+def _score_editor_line(line_text: str, search_terms: list[str]) -> int:
+    if _is_generated_review_line(line_text):
+        return 0
+
+    line_folded = _fold_spaces(line_text)
+    if not line_folded:
+        return 0
+
+    score = 0
+    for term in search_terms:
+        raw_term = (term or "").strip()
+        if raw_term and raw_term in line_text:
+            score += 40
+
+        folded_term = _fold_spaces(term)
+        if not folded_term:
+            continue
+
+        if folded_term in line_folded:
+            score += 20
+            continue
+
+        if line_folded in folded_term and len(line_folded) > 12:
+            score += 10
+
+    return score
+
+
+async def _insert_source_comment_at_line(page: Page, search_terms: list[str], comment_text: str) -> bool:
+    if not search_terms:
+        return False
+
+    comment_anchor = search_terms[0] if search_terms else ""
+    result = await page.evaluate(
+        """
+                ({ searchTerms, commentAnchor }) => {
+          function getEditorHandle() {
+            const roots = Array.from(document.querySelectorAll(".cm-editor, .cm-content, .CodeMirror"));
+            for (const root of roots) {
+              let node = root;
+              while (node) {
+                if (node.cmView && node.cmView.rootView && node.cmView.rootView.view) {
+                  return { type: "cm6", view: node.cmView.rootView.view };
+                }
+                if (node.CodeMirror) {
+                  return { type: "cm5", view: node.CodeMirror };
+                }
+                node = node.parentElement;
+              }
+            }
+            return null;
+          }
+
+          function isGeneratedReviewLine(line) {
+            const stripped = line.trim();
+            return stripped.startsWith("% FINDING") || stripped.startsWith("% Suggestion:");
+          }
+
+          function normalizeText(text) {
+                        return (text || "")
+                            .trim()
+                            .split(/\\s+/)
+                            .join(" ")
+                            .toLowerCase();
+          }
+
+          function scoreLine(lineText, terms) {
+            if (isGeneratedReviewLine(lineText)) {
+              return 0;
+            }
+
+            const normalizedLine = normalizeText(lineText);
+            if (!normalizedLine) {
+                            let rawOnlyScore = 0;
+                            for (const term of terms) {
+                                const raw = (term || "").trim();
+                                if (raw && lineText.includes(raw)) {
+                                    rawOnlyScore += 40;
+                                }
+                            }
+                            if (rawOnlyScore <= 0) {
+                                return 0;
+                            }
+                            return rawOnlyScore;
+            }
+
+            let score = 0;
+            for (const term of terms) {
+                            const rawTerm = (term || "").trim();
+                            if (rawTerm && lineText.includes(rawTerm)) {
+                                score += 40;
+                            }
+
+                            const foldedTerm = normalizeText(term || "");
+                            if (!foldedTerm) {
+                continue;
+              }
+
+                            if (normalizedLine.includes(foldedTerm)) {
+                score += 20;
+                continue;
+              }
+
+                            if (foldedTerm.includes(normalizedLine) && normalizedLine.length > 12) {
+                score += 10;
+              }
+            }
+
+            return score;
+          }
+
+          const editor = getEditorHandle();
+          if (!editor) {
+            return { ok: false, reason: "editor-not-found" };
+          }
+
+          const lines =
+            editor.type === "cm6"
+              ? editor.view.state.doc.toString().split("\\n")
+              : editor.view.getValue().split("\\n");
+
+          let bestIndex = -1;
+          let bestScore = 0;
+          for (let index = 0; index < lines.length; index += 1) {
+            const score = scoreLine(lines[index], searchTerms);
+            if (score > bestScore) {
+              bestScore = score;
+              bestIndex = index;
+            }
+          }
+
+          if (bestIndex < 0 || bestScore <= 0) {
+            return { ok: false, reason: "no-matching-line" };
+          }
+
+          if (editor.type === "cm6") {
+            const line = editor.view.state.doc.line(bestIndex + 1);
+            const lineText = lines[bestIndex] || "";
+            let from = line.from;
+            let to = line.to;
+
+            const anchor = (commentAnchor || "").trim();
+            if (anchor && lineText.includes(anchor)) {
+              const start = lineText.indexOf(anchor);
+              const end = start + anchor.length;
+              from = line.from + start;
+              to = line.from + end;
+            } else if (lineText.trim()) {
+              const trimmedStart = lineText.length - lineText.trimStart().length;
+              const trimmedEnd = lineText.trimEnd().length;
+              from = line.from + trimmedStart;
+              to = line.from + Math.max(trimmedEnd, trimmedStart + 1);
+            }
+
+            editor.view.dispatch({
+              selection: { anchor: from, head: to },
+              scrollIntoView: true,
+            });
+            editor.view.focus();
+          } else {
+            const doc = editor.view.getDoc();
+            const lineText = doc.getLine(bestIndex);
+            let fromCh = 0;
+            let toCh = Math.max(lineText.length, 1);
+
+            const anchor = (commentAnchor || "").trim();
+            if (anchor && lineText.includes(anchor)) {
+              const start = lineText.indexOf(anchor);
+              const end = start + anchor.length;
+              fromCh = start;
+              toCh = Math.max(end, start + 1);
+            } else if (lineText.trim()) {
+              const trimmedStart = lineText.length - lineText.trimStart().length;
+              const trimmedEnd = lineText.trimEnd().length;
+              fromCh = trimmedStart;
+              toCh = Math.max(trimmedEnd, trimmedStart + 1);
+            }
+
+            doc.setSelection({ line: bestIndex, ch: fromCh }, { line: bestIndex, ch: toCh });
+            editor.view.focus();
+            editor.view.scrollIntoView({ line: bestIndex, ch: 0 }, 120);
+          }
+
+          return { ok: true, line: lines[bestIndex], score: bestScore, index: bestIndex + 1 };
+        }
+        """,
+        {"searchTerms": search_terms, "commentAnchor": comment_anchor},
+    )
+
+    if result and result.get("ok"):
+        return await _open_and_submit_overleaf_comment(page, comment_text)
+
+    return False
+
+
+async def post_comment_by_target_text(page: Page, target_text: str, comment_body: str) -> bool:
+    normalized_target = " ".join((target_text or "").split()).strip()
+    normalized_body = (comment_body or "").strip()
+
+    if not normalized_target or not normalized_body:
+        return False
+
+    targeted = await _insert_source_comment_at_line(page, [normalized_target], normalized_body)
+    if targeted:
+        return True
+
+    selected = await _select_any_source_text(page, normalized_target)
+    if not selected:
+        return False
+
+    return await _open_and_submit_overleaf_comment(page, normalized_body)
+
+
+async def _select_any_source_text(page: Page, preferred_text: str) -> bool:
+    return await page.evaluate(
+        """
+        (anchorText) => {
+                    function findTextNode(root, target) {
+                        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+                        let firstNonEmpty = null;
+
+                        while (walker.nextNode()) {
+                            const node = walker.currentNode;
+                            const text = (node.textContent || "").trim();
+                            if (!text) {
+                                continue;
+                            }
+
+                            if (!firstNonEmpty) {
+                                firstNonEmpty = node;
+                            }
+
+                            if (target && (node.textContent || "").includes(target)) {
+                                return { node, targetFound: true };
+                            }
+                        }
+
+                        if (firstNonEmpty) {
+                            return { node: firstNonEmpty, targetFound: false };
+                        }
+
+                        return null;
+                    }
+
+                    const editor = document.querySelector(".cm-content") || document.querySelector(".CodeMirror-code");
+                    if (!editor) {
+                        return false;
+                    }
+
+                    const target = (anchorText || "").trim();
+
+                    const found = findTextNode(editor, target);
+                    if (!found || !found.node) {
+                        return false;
+                    }
+
+                    const text = found.node.textContent || "";
+                    const start = 0;
+                    const end = Math.max(1, Math.min(text.length, 80));
+
+                    const selection = window.getSelection();
+                    if (!selection) {
+                        return false;
+                    }
+
+                    const range = document.createRange();
+                    range.setStart(found.node, start);
+                    range.setEnd(found.node, end);
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+
+                    return true;
+                }
+                """,
+        preferred_text,
+    )
+
+
+>>>>>>> Stashed changes
 async def _click_first_visible(page: Page, selectors: list[str], timeout_ms: int = 1200) -> bool:
     for selector in selectors:
         locator = page.locator(selector)
@@ -576,6 +1062,74 @@ async def _open_and_submit_overleaf_comment(page: Page, comment_text: str) -> bo
     return False
 
 
+<<<<<<< Updated upstream
+=======
+def _issue_terms(finding: ReviewFinding) -> list[str]:
+    tokens = [
+        token
+        for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", finding.comment_body)
+        if len(token) > 4
+    ]
+    if not tokens:
+        return []
+    return [" ".join(tokens[:6]), " ".join(tokens[:3])]
+
+
+async def _insert_finding_comment(page: Page, latex_text: str, finding: ReviewFinding) -> None:
+    editor_selector = ".cm-content, .CodeMirror"
+    await page.wait_for_selector(editor_selector, timeout=30000)
+
+    editor = page.locator(".cm-content").first
+    if await editor.count() == 0:
+        editor = page.locator(".CodeMirror").first
+    await editor.click()
+
+    comment_text = _comment_text_for_finding(finding)
+    resolved_line = _resolve_best_source_line(latex_text, finding)
+    search_terms = _build_search_candidates(resolved_line or "", finding)
+
+    print(f"   Type: {finding.comment_type}")
+    print(f"   Target: {finding.target_text or '[none]'}")
+    print(f"   Search terms: {search_terms[:3]}")
+    if resolved_line:
+        print(f"   Resolved line: {resolved_line[:140]}")
+
+    attempts: list[list[str]] = []
+    if search_terms:
+        attempts.append(search_terms)
+
+    fallback_terms = _issue_terms(finding)
+    if fallback_terms:
+        attempts.append(fallback_terms)
+
+    for terms in attempts:
+        inserted = await _insert_source_comment_at_line(page, terms, comment_text)
+        if inserted:
+            print("   Overleaf native comment added")
+            return
+        await page.wait_for_timeout(200)
+
+    fallback_anchor = finding.target_text or resolved_line or finding.comment_body[:60]
+    fallback_selected = await _select_any_source_text(page, fallback_anchor)
+    if fallback_selected:
+        fallback_posted = await _open_and_submit_overleaf_comment(page, comment_text)
+        if fallback_posted:
+            print("   Overleaf native comment added (fallback anchor)")
+            return
+
+    broad_fallback_selected = await _select_any_source_text(page, "")
+    if broad_fallback_selected:
+        broad_fallback_posted = await _open_and_submit_overleaf_comment(page, comment_text)
+        if broad_fallback_posted:
+            print("   Overleaf native comment added (broad fallback)")
+            return
+
+    print(f"⚠️ Could not place source comment for: {finding.comment_body[:80]}")
+    print(f"   Target: {finding.target_text or '[none]'}")
+    print("   Tried targeted and broad fallbacks, but submission failed.")
+
+
+>>>>>>> Stashed changes
 def _has_structured_findings(review: ReviewResult) -> bool:
     return bool(review.findings)
 
@@ -608,7 +1162,7 @@ async def add_inline_comments_advanced(page: Page, latex_text: str, review: Revi
 
 
 async def delete_ai_generated_comments(page: Page) -> int:
-    prefixes = ["[CRITICAL]", "[MAJOR]", "[MINOR]", "[SUGGESTION]"]
+    prefixes = ["[REFERENCE]", "[LOGIC]", "[GRAMMAR]", "[STRUCTURE]", "[CRITICAL]", "[MAJOR]", "[MINOR]", "[SUGGESTION]"]
     removed = 0
 
     await page.wait_for_timeout(400)
