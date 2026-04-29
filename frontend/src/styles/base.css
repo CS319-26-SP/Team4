@@ -172,17 +172,20 @@ body {
   to   { transform: translate(-50%, -50%) scale(1.3); }
 }
 
-/* Perspective grid */
+/* Radial aurora sweep — replaces the grid */
 .ls-grid {
   position: absolute;
   inset: 0;
-  background-image:
-    linear-gradient(rgba(167, 139, 250, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(167, 139, 250, 0.06) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse 80% 60% at 50% 50%, black 30%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 50%, black 30%, transparent 100%);
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 50%, rgba(139, 92, 246, 0.08) 0%, transparent 70%),
+    radial-gradient(ellipse 40% 60% at 20% 80%, rgba(109, 40, 217, 0.06) 0%, transparent 60%),
+    radial-gradient(ellipse 50% 40% at 80% 20%, rgba(196, 181, 253, 0.05) 0%, transparent 60%);
   pointer-events: none;
+  animation: lsAurora 8s ease-in-out infinite alternate;
+}
+@keyframes lsAurora {
+  from { opacity: 0.7; }
+  to   { opacity: 1; }
 }
 
 /* Film grain noise */
@@ -213,7 +216,7 @@ body {
 }
 .ls-logo-ring {
   position: absolute;
-  width: 260px; height: 260px;
+  width: 440px; height: 440px;
   border-radius: 50%;
   border: 1px solid rgba(167, 139, 250, 0.18);
   box-shadow: 0 0 60px rgba(139, 92, 246, 0.15), inset 0 0 60px rgba(139, 92, 246, 0.06);
@@ -224,10 +227,10 @@ body {
   50%       { transform: scale(1.05); opacity: 1; }
 }
 .loading-logo {
-  width: 200px;
+  width: 360px;
   height: auto;
   position: relative;
-  filter: drop-shadow(0 0 32px rgba(139, 92, 246, 0.5));
+  filter: drop-shadow(0 0 48px rgba(139, 92, 246, 0.6));
 }
 
 /* Tagline */

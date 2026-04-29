@@ -32,7 +32,7 @@ def _verification_html(name: str | None, url: str) -> str:
         <!-- header -->
         <tr>
           <td style="background:linear-gradient(135deg,#6366f1,#8b5cf6);padding:32px 40px;">
-            <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:700;letter-spacing:-0.3px;">BILSEN</h1>
+            <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:700;letter-spacing:-0.3px;">R2R</h1>
             <p style="margin:6px 0 0;color:rgba(255,255,255,0.85);font-size:13px;">Review Automation Platform</p>
           </td>
         </tr>
@@ -97,7 +97,7 @@ def send_verification_email(to_email: str, name: str | None, token: str) -> None
             {
                 "from": settings.email_from,
                 "to": [to_email],
-                "subject": "Verify your email — BILSEN",
+                "subject": "Verify your email — R2R",
                 "html": _verification_html(name, url),
             }
         )

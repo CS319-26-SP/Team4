@@ -81,8 +81,8 @@
 }
 
 .welcome-logo img {
-  transform: scale(4);
-  transform-origin: left center;
+  width: 220px;
+  height: auto;
 }
 
 .welcome-nav-links {
