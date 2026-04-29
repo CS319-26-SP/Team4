@@ -10,6 +10,11 @@ from app.models.lab import Lab
 from app.models.user import User
 from app.models.paper import Paper, CoAuthor
 from app.api.v1.labs.dependencies import get_active_lab
+from app.utils.email import (
+    send_submission_received_email,
+    send_revision_requested_email,
+    send_paper_decision_email,
+)
 
 router = APIRouter()
 
@@ -225,12 +230,29 @@ async def update_paper_status(
     if payload.status not in valid_statuses:
         raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid_statuses}")
 
+    old_status = paper.status
     paper.status = payload.status
+
     # First time the paper leaves draft → stamp submitted_at.
-    if payload.status != "draft" and paper.submitted_at is None:
+    first_submission = payload.status != "draft" and paper.submitted_at is None
+    if first_submission:
         paper.submitted_at = func.now()
 
     await db.commit()
+
+    # Email notifications
+    author_result = await db.execute(
+        select(User).where(User.user_id == paper.author_ids[0])
+    )
+    author = author_result.scalar_one_or_none()
+    if author and old_status == "draft" and first_submission:
+        send_submission_received_email(author.email, author.full_name, paper.title)
+    elif author and payload.status in ("accepted", "rejected"):
+        send_paper_decision_email(author.email, author.full_name, paper.title, payload.status)
+    elif author and payload.status == "pending_final_decision":
+        # All reviews in — tell author a decision is pending (reuse revision email concept)
+        pass
+
     return {"detail": "Status updated", "paper_id": str(paper_id), "status": payload.status}
 
 

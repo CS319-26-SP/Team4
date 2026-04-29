@@ -4,10 +4,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.auth import service
 from app.api.v1.auth.schemas import (
     CoordinatorRegisterRequest,
+    ForgotPasswordRequest,
     LoginRequest,
     MessageResponse,
     RegisterRequest,
     ResendVerificationRequest,
+    ResetPasswordRequest,
     TokenResponse,
     UserResponse,
     VerifyEmailRequest,
@@ -137,6 +139,25 @@ async def verify_email(body: VerifyEmailRequest, db: AsyncSession = Depends(get_
             detail="Invalid or expired verification token",
         )
     return MessageResponse(detail="Email verified successfully. You can now log in.")
+
+
+@router.post("/forgot-password", response_model=MessageResponse)
+async def forgot_password(body: ForgotPasswordRequest, db: AsyncSession = Depends(get_db_session)):
+    """Send a password-reset link. Always returns 200 to prevent email enumeration."""
+    await service.forgot_password(db, body.email)
+    return MessageResponse(detail="If an account with that email exists, a reset link has been sent.")
+
+
+@router.post("/reset-password", response_model=MessageResponse)
+async def reset_password(body: ResetPasswordRequest, db: AsyncSession = Depends(get_db_session)):
+    """Reset password using a valid token from the reset email."""
+    success = await service.reset_password(db, body.token, body.new_password)
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token",
+        )
+    return MessageResponse(detail="Password updated successfully. You can now log in.")
 
 
 @router.post("/resend-verification", response_model=MessageResponse)

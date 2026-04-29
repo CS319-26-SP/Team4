@@ -22,6 +22,7 @@ from app.models.lab import Lab, LabDirector, LabInvitation, LabMember
 from app.models.paper import Paper
 from app.models.review import Review
 from app.models.user import User
+from app.utils.email import send_role_assigned_email
 
 
 # Ambiguous characters (I, O, 0, 1) intentionally excluded for user-friendly codes.
@@ -579,6 +580,13 @@ async def accept_invitation(
     await db.refresh(member)
 
     lab = await get_lab(db, invitation.lab_id)
+
+    # Notify user they joined a lab
+    user_result = await db.execute(select(User).where(User.user_id == user_id))
+    user = user_result.scalar_one_or_none()
+    if user and lab:
+        send_role_assigned_email(user.email, user.full_name, lab.name)
+
     return lab, member.joined_at
 
 
