@@ -276,8 +276,6 @@ function updateResubmitChrome() {
   if (v) v.textContent = resubmitNextVersion;
   const submitBtn = document.getElementById("sp-submit");
   if (submitBtn) submitBtn.textContent = resubmitMode ? "Resubmit Paper" : "Submit for Review";
-  const draftBtn = document.getElementById("sp-save-draft");
-  if (draftBtn) draftBtn.classList.toggle("hidden", resubmitMode);
 }
 
 // ── Form wiring ─────────────────────────────────────────────────────────────
@@ -299,11 +297,7 @@ function wireForm() {
   const form = document.getElementById("submit-paper-form");
   form?.addEventListener("submit", (e) => {
     e.preventDefault();
-    handleSave({ submit: true });
-  });
-
-  document.getElementById("sp-save-draft")?.addEventListener("click", () => {
-    handleSave({ submit: false });
+    handleSave();
   });
 
   ensureResubmitChrome();
@@ -349,11 +343,9 @@ function readFormPayload() {
   };
 }
 
-async function handleSave({ submit }) {
+async function handleSave() {
   clearMessages();
-  const btn = submit
-    ? document.getElementById("sp-submit")
-    : document.getElementById("sp-save-draft");
+  const btn = document.getElementById("sp-submit");
 
   let payload;
   try {
@@ -392,12 +384,8 @@ async function handleSave({ submit }) {
       updateResubmitChrome();
     } else {
       const paper = await createPaper(payload);
-      if (submit) {
-        await updatePaperStatus(paper.paper_id, "pending_coordinator_approval");
-        showSuccess("Paper submitted for coordinator approval.");
-      } else {
-        showSuccess("Draft saved.");
-      }
+      await updatePaperStatus(paper.paper_id, "pending_coordinator_approval");
+      showSuccess("Paper submitted for coordinator approval.");
     }
     window.dispatchEvent(new CustomEvent("papers-updated"));
     resetForm();
