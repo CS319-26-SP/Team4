@@ -9,6 +9,8 @@ import {
   approveLabRequest,
   clearAdminToken,
   declineLabRequest,
+  deleteLab,
+  fetchAllLabs,
   fetchLabRequests,
   isAdminAuthenticated,
 } from "../services/admin-api.js";
@@ -31,6 +33,7 @@ export function showAdminPage() {
 
   bindLogin();
   bindLogout();
+  bindTabs();
 }
 
 function showLogin() {
@@ -42,7 +45,39 @@ function showLogin() {
 function showDashboard() {
   document.getElementById("admin-login-card")?.classList.add("hidden");
   document.getElementById("admin-dashboard-card")?.classList.remove("hidden");
-  loadRequests();
+  switchTab("requests");
+}
+
+function bindTabs() {
+  const card = document.getElementById("admin-dashboard-card");
+  if (!card || card.dataset.tabsBound === "1") return;
+  card.dataset.tabsBound = "1";
+  card.querySelectorAll("[data-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+}
+
+function switchTab(tab) {
+  const tabs = {
+    requests: {
+      btn: "admin-tab-requests",
+      panel: "admin-panel-requests",
+      load: loadRequests,
+    },
+    labs: {
+      btn: "admin-tab-labs",
+      panel: "admin-panel-labs",
+      load: loadLabs,
+    },
+  };
+  Object.entries(tabs).forEach(([name, t]) => {
+    const isActive = name === tab;
+    document.getElementById(t.btn)?.classList.toggle("active", isActive);
+    document.getElementById(t.panel)?.classList.toggle("hidden", !isActive);
+  });
+  hideMessage("admin-dashboard-error");
+  hideMessage("admin-dashboard-success");
+  tabs[tab]?.load();
 }
 
 function bindLogin() {
@@ -186,6 +221,103 @@ function buildRequestCard(req) {
       await loadRequests();
     } catch (err) {
       showMessage("admin-dashboard-error", err.message || "Decline failed");
+    } finally {
+      setLoading(btn, false);
+    }
+  });
+
+  return card;
+}
+
+async function loadLabs() {
+  const listEl = document.getElementById("admin-labs-list");
+  const emptyEl = document.getElementById("admin-labs-empty");
+  if (!listEl) return;
+
+  hideMessage("admin-dashboard-error");
+  if (emptyEl) emptyEl.textContent = "Loading…";
+
+  try {
+    const labs = await fetchAllLabs();
+    renderLabs(labs);
+  } catch (err) {
+    if (err.message?.toLowerCase().includes("admin")) {
+      clearAdminToken();
+      showLogin();
+      return;
+    }
+    showMessage("admin-dashboard-error", err.message || "Failed to load labs");
+  }
+}
+
+function renderLabs(labs) {
+  const listEl = document.getElementById("admin-labs-list");
+  if (!listEl) return;
+  listEl.innerHTML = "";
+
+  if (!labs.length) {
+    const p = document.createElement("p");
+    p.id = "admin-labs-empty";
+    p.className = "auth-subheading";
+    p.textContent = "No labs in the system.";
+    listEl.appendChild(p);
+    return;
+  }
+
+  for (const lab of labs) {
+    listEl.appendChild(buildLabCard(lab));
+  }
+}
+
+function buildLabCard(lab) {
+  const card = document.createElement("div");
+  card.className = "auth-card";
+  card.style.cssText =
+    "padding:16px; text-align:left; max-width:none; width:auto; box-shadow:none; border:1px solid var(--border, #ddd);";
+
+  const created = new Date(lab.created_at).toLocaleString();
+
+  card.innerHTML = `
+    <div style="display:flex; justify-content:space-between; gap:16px; align-items:flex-start;">
+      <div style="flex:1; min-width:0;">
+        <h3 style="margin:0 0 4px 0; font-size:18px;">${escapeHtml(lab.name)}</h3>
+        <p style="margin:0; opacity:0.75; font-size:13px;">Created ${escapeHtml(created)}</p>
+      </div>
+    </div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px 16px; margin-top:12px; font-size:14px;">
+      ${row("Coordinator", lab.director_name || "(none)")}
+      ${row("Coordinator email", lab.director_email)}
+      ${row("Members", String(lab.member_count))}
+      ${row("Papers", String(lab.paper_count))}
+    </div>
+    <div style="display:flex; gap:8px; margin-top:16px;">
+      <button class="auth-btn sso-btn" data-action="delete" style="flex:1;">
+        <span class="btn-text">Delete lab</span>
+        <span class="btn-spinner hidden"></span>
+      </button>
+    </div>
+  `;
+
+  card.querySelector('[data-action="delete"]').addEventListener("click", async (e) => {
+    const typed = prompt(
+      `This will permanently delete "${lab.name}" and ALL its data ` +
+        `(${lab.paper_count} paper(s), ${lab.member_count} member(s), ` +
+        `plus venues, invitations, assignments, reviews).\n\n` +
+        `Type the lab name exactly to confirm:`
+    );
+    if (typed === null) return;
+    if (typed.trim() !== lab.name) {
+      showMessage("admin-dashboard-error", "Lab name did not match — deletion cancelled.");
+      return;
+    }
+    const btn = e.currentTarget;
+    setLoading(btn, true);
+    try {
+      await deleteLab(lab.lab_id);
+      showMessage("admin-dashboard-success", `Deleted "${lab.name}".`);
+      await loadLabs();
+    } catch (err) {
+      showMessage("admin-dashboard-error", err.message || "Delete failed");
     } finally {
       setLoading(btn, false);
     }

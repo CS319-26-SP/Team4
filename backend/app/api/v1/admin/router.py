@@ -12,6 +12,7 @@ from app.api.v1.admin.schemas import (
     AdminTokenResponse,
     DeclineRequest,
     LabRequestResponse,
+    LabSummaryResponse,
     MessageResponse,
 )
 from app.core.config import settings
@@ -120,3 +121,31 @@ async def decline_lab_request(
         )
     await service.decline_lab_request(db, req, body.reason)
     return MessageResponse(detail="Lab request declined.")
+
+
+@router.get("/labs", response_model=list[LabSummaryResponse])
+async def list_labs(
+    _admin: dict = Depends(get_admin_session),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """List every lab in the system with its director and member/paper counts."""
+    return await service.list_labs_with_stats(db)
+
+
+@router.delete("/labs/{lab_id}", response_model=MessageResponse)
+async def delete_lab(
+    lab_id: uuid.UUID,
+    _admin: dict = Depends(get_admin_session),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Hard-delete a lab and cascade everything inside (papers, assignments,
+    reviews, members, directors, invitations, venues, etc.).
+
+    Intended for situations where the lab coordinator has lost access to
+    their account and the lab needs to be removed wholesale.
+    """
+    lab = await service.get_lab(db, lab_id)
+    if lab is None:
+        raise HTTPException(status_code=404, detail="Lab not found")
+    await service.delete_lab_cascade(db, lab)
+    return MessageResponse(detail=f'Lab "{lab.name}" and all its data deleted.')

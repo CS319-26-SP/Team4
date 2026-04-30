@@ -40,3 +40,13 @@ class DeclineRequest(BaseModel):
 
 class MessageResponse(BaseModel):
     detail: str
+
+
+class LabSummaryResponse(BaseModel):
+    lab_id: uuid.UUID
+    name: str
+    created_at: datetime
+    director_name: str | None = None
+    director_email: str | None = None
+    member_count: int
+    paper_count: int

@@ -69,3 +69,11 @@ export async function declineLabRequest(requestId, reason) {
     body: JSON.stringify({ reason: reason || null }),
   });
 }
+
+export async function fetchAllLabs() {
+  return adminRequest("/admin/labs");
+}
+
+export async function deleteLab(labId) {
+  return adminRequest(`/admin/labs/${labId}`, { method: "DELETE" });
+}

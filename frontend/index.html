@@ -659,19 +659,39 @@
     </div>
 
     <!-- Dashboard card -->
-    <div id="admin-dashboard-card" class="auth-card hidden" style="max-width: 900px; width: 100%;">
+    <div id="admin-dashboard-card" class="auth-card hidden" style="max-width: 960px; width: 100%;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-        <h2 class="auth-heading" style="margin:0;">Lab Requests</h2>
+        <h2 class="auth-heading" style="margin:0;">Administrator</h2>
         <button id="admin-logout-btn" class="auth-btn sso-btn" type="button" style="width:auto; padding:8px 16px;">
           Sign out
+        </button>
+      </div>
+
+      <!-- Tabs -->
+      <div class="auth-tabs" style="margin-bottom:16px;">
+        <button id="admin-tab-requests" class="auth-tab active" type="button" data-tab="requests">
+          Lab Requests
+        </button>
+        <button id="admin-tab-labs" class="auth-tab" type="button" data-tab="labs">
+          All Labs
         </button>
       </div>
 
       <div id="admin-dashboard-error" class="auth-error hidden" style="margin-bottom:12px;"></div>
       <div id="admin-dashboard-success" class="auth-success hidden" style="margin-bottom:12px;"></div>
 
-      <div id="admin-requests-list" style="display:flex; flex-direction:column; gap:12px;">
-        <p id="admin-requests-empty" class="auth-subheading">Loading…</p>
+      <!-- Requests panel -->
+      <div id="admin-panel-requests" style="display:flex; flex-direction:column; gap:12px;">
+        <div id="admin-requests-list" style="display:flex; flex-direction:column; gap:12px;">
+          <p id="admin-requests-empty" class="auth-subheading">Loading…</p>
+        </div>
+      </div>
+
+      <!-- Labs panel -->
+      <div id="admin-panel-labs" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+        <div id="admin-labs-list" style="display:flex; flex-direction:column; gap:12px;">
+          <p id="admin-labs-empty" class="auth-subheading">Loading…</p>
+        </div>
       </div>
     </div>
   </div>
