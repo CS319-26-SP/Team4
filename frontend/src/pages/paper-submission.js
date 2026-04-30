@@ -103,7 +103,7 @@ async function loadVenues({ excludeVenueId = null } = {}) {
       if (excludeVenueId && String(v.venue_id) === String(excludeVenueId)) continue;
       const opt = document.createElement("option");
       opt.value = v.venue_id;
-      opt.textContent = v.name + (v.deadline ? ` (due ${v.deadline})` : "");
+      opt.textContent = v.name;
       select.appendChild(opt);
     }
   } catch {

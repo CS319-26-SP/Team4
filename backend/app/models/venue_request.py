@@ -21,7 +21,6 @@ class VenueRequest(Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     type: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    deadline: Mapped[str | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_ai_recommended: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
     created_at: Mapped[str] = mapped_column(
