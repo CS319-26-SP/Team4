@@ -62,6 +62,10 @@ const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 // Grid column definition shared between header and rows
 const COL_STYLE =
   "grid-template-columns:minmax(0,2fr) minmax(0,1.3fr) minmax(0,1.5fr) 90px 180px 220px";
+// Complete rows have an extra "Mark as Published / Mark as Rejected" pair, so
+// they need a wider buttons column to avoid overlapping the status tag.
+const COL_STYLE_COMPLETE =
+  "grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.2fr) 70px 110px minmax(380px,auto)";
 
 export async function showAssignmentManagement() {
   const section = document.getElementById("ld-section-assign-reviewer");
@@ -263,7 +267,7 @@ function renderComplete(papers) {
         .join(", ");
       return `
     <div class="am-row">
-      <div class="am-row-inner" style="${COL_STYLE}">
+      <div class="am-row-inner" style="${COL_STYLE_COMPLETE}">
         <span class="am-row-cell title" title="${escAttr(p.title)}">${esc(p.title)}</span>
         <span class="am-row-cell muted" title="${escAttr(p.author_name || "")}">${p.author_name ? esc(p.author_name) : "—"}</span>
         <span class="am-row-cell muted">${reviewerNames || "—"}</span>

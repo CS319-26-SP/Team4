@@ -12,6 +12,15 @@ export async function showPaperDetails(paperId) {
     previousSection = "ld-section-" + activeLink.dataset.ldSection;
   }
 
+  // section-paper-details lives inside #dashboard-page. If the director page
+  // is currently visible, swap containers so the section is actually shown.
+  const ldPage = document.getElementById("lab-director-page");
+  const dashPage = document.getElementById("dashboard-page");
+  if (ldPage && !ldPage.classList.contains("hidden")) {
+    ldPage.classList.add("hidden");
+    dashPage?.classList.remove("hidden");
+  }
+
   // Hide all sections, show paper details
   document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
   const target = document.getElementById("section-paper-details");
@@ -97,14 +106,23 @@ function renderPaper(paper) {
 function goBack() {
   // Hide all sections
   document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
-  
+
   // Try to find the section matching `previousSection`
   let target = document.getElementById(`section-${previousSection}`) || document.getElementById(previousSection);
-  
+
   // Fallback to overview if we couldn't find it
   if (!target) {
     const isDirectorHere = localStorage.getItem("active_lab_is_director") === "1";
     target = document.getElementById(isDirectorHere ? "ld-section-overview" : "section-overview");
+  }
+
+  // Swap page containers back if we're returning to a director section
+  const goingToDirector = target && target.id.startsWith("ld-section-");
+  const ldPage = document.getElementById("lab-director-page");
+  const dashPage = document.getElementById("dashboard-page");
+  if (goingToDirector && ldPage) {
+    dashPage?.classList.add("hidden");
+    ldPage.classList.remove("hidden");
   }
 
   if (target) {
