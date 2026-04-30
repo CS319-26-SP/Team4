@@ -15,7 +15,10 @@ async function refresh() {
     const venues = await getVenues();
     renderVenues(venues);
   } catch (err) {
+    // Most common cause: user has no active lab and the backend rejects
+    // the request. Render empty so a previous user's venues don't linger.
     console.error("[author-venue] refresh failed:", err);
+    renderVenues([]);
   }
 }
 

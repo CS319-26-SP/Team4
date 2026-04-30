@@ -305,21 +305,81 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUI
         )
         completed_review_count = review_count_q.scalar() or 0
 
+        # Only count unevaluated reviews from the current submission round —
+        # reviewers whose round was superseded by a resubmit don't need to be
+        # evaluated again. Evaluations from previous rounds (submitted_at <
+        # paper.submitted_at) must NOT mark a reviewer as already-evaluated,
+        # otherwise resubmits skip the evaluate step and surface
+        # Published/Rejected prematurely.
+        evaluated_filters = [
+            ReviewerEvaluation.paper_id == p.paper_id,
+            ReviewerEvaluation.author_id == user_id,
+        ]
+        if p.submitted_at is not None:
+            evaluated_filters.append(ReviewerEvaluation.submitted_at >= p.submitted_at)
+        unevaluated_filters = [
+            Assignment.paper_id == p.paper_id,
+            ~Assignment.reviewer_id.in_(
+                select(ReviewerEvaluation.reviewer_id).where(*evaluated_filters)
+            ),
+        ]
+        if p.submitted_at is not None:
+            unevaluated_filters.append(Assignment.created_at >= p.submitted_at)
+
         unevaluated_q = await db.execute(
             select(func.count())
             .select_from(Review)
             .join(Assignment, Assignment.assignment_id == Review.assignment_id)
-            .where(Assignment.paper_id == p.paper_id)
-            .where(
-                ~Assignment.reviewer_id.in_(
-                    select(ReviewerEvaluation.reviewer_id).where(
-                        ReviewerEvaluation.paper_id == p.paper_id,
-                        ReviewerEvaluation.author_id == user_id,
-                    )
-                )
-            )
+            .where(*unevaluated_filters)
         )
         unevaluated_review_count = unevaluated_q.scalar() or 0
+
+        # Determine whether every non-declined reviewer has submitted their
+        # review. Only count assignments from the *current* submission round
+        # — anything created before paper.submitted_at belongs to a previous
+        # round (e.g. before a resubmit) and must be ignored. Pending
+        # (accepted IS NULL) assignments still block "complete" because the
+        # reviewer might yet accept and submit.
+        accepted_filters = [
+            Assignment.paper_id == p.paper_id,
+            Assignment.accepted == True,  # noqa: E712
+        ]
+        non_declined_filters = [
+            Assignment.paper_id == p.paper_id,
+            Assignment.accepted.isnot(False),  # IS NULL or IS TRUE
+        ]
+        review_filters = [Assignment.paper_id == p.paper_id]
+        if p.submitted_at is not None:
+            accepted_filters.append(Assignment.created_at >= p.submitted_at)
+            non_declined_filters.append(Assignment.created_at >= p.submitted_at)
+            review_filters.append(Assignment.created_at >= p.submitted_at)
+
+        accepted_count = (
+            await db.execute(select(func.count()).select_from(Assignment).where(*accepted_filters))
+        ).scalar() or 0
+        non_declined_count = (
+            await db.execute(
+                select(func.count()).select_from(Assignment).where(*non_declined_filters)
+            )
+        ).scalar() or 0
+
+        # Recompute completed_review_count restricted to current round.
+        current_round_review_count = (
+            await db.execute(
+                select(func.count())
+                .select_from(Review)
+                .join(Assignment, Assignment.assignment_id == Review.assignment_id)
+                .where(*review_filters)
+            )
+        ).scalar() or 0
+
+        # Require: at least one accepted reviewer, no pending reviewers, and
+        # every non-declined reviewer has a submitted review.
+        all_reviews_done = (
+            accepted_count > 0
+            and accepted_count == non_declined_count
+            and current_round_review_count >= non_declined_count
+        )
 
         primary_author_id = p.author_ids[0] if p.author_ids else None
         rows.append(
@@ -336,6 +396,9 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUI
                 completed_review_count=completed_review_count,
                 unevaluated_review_count=unevaluated_review_count,
                 author_name=author_name_map.get(primary_author_id) if primary_author_id else None,
+                venue_id=p.venue_id,
+                feedback_file_name=p.feedback_file_name,
+                all_reviews_done=all_reviews_done,
             )
         )
 

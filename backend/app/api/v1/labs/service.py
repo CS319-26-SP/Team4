@@ -18,10 +18,12 @@ from app.api.v1.labs.schemas import (
 )
 from app.core.config import settings
 from app.models.assignment import Assignment
+from app.models.evaluation import ReviewerEvaluation
 from app.models.lab import Lab, LabDirector, LabInvitation, LabMember
 from app.models.paper import Paper
 from app.models.review import Review
 from app.models.user import User
+from app.models.venue import Venue
 from app.utils.email import send_role_assigned_email
 
 
@@ -279,17 +281,22 @@ def _compute_paper_display_status(
     6. All assignments declined → declined (most recent decliner info)
     7. No assignments → awaiting_assignment
     """
-    if paper.status in ("accepted", "rejected"):
+    if paper.status in ("accepted", "rejected", "published"):
         return paper.status, None, None, None, None, None, None
 
     if not assignments_with_names:
         return "awaiting_assignment", None, None, None, None, None, None
 
     active = [(a, n) for a, n in assignments_with_names if a.accepted is True]
+    pending = [(a, n) for a, n in assignments_with_names if a.accepted is None]
     if active:
-        # All active reviewers have submitted → review is done
-        if reviewed_assignment_ids is not None and all(
-            a.assignment_id in reviewed_assignment_ids for a, _ in active
+        # Don't mark review_done while another reviewer is still pending —
+        # the paper is "complete" only after every non-declined reviewer
+        # has actually submitted their review.
+        if (
+            not pending
+            and reviewed_assignment_ids is not None
+            and all(a.assignment_id in reviewed_assignment_ids for a, _ in active)
         ):
             a, name = active[0]
             return "review_done", None, None, None, name, a.reviewer_id, a.assignment_id
@@ -299,10 +306,18 @@ def _compute_paper_display_status(
             if a.extension_requested and a.extension_approved is None:
                 return "extension_requested", None, a.extension_days, a.extension_reason, name, a.reviewer_id, a.assignment_id
 
+        # If some reviewers haven't accepted yet, surface that — it tells the
+        # coordinator that the paper isn't fully under review.
+        if pending:
+            for a, name in pending:
+                if a.extension_requested and a.extension_approved is None:
+                    return "extension_requested", None, a.extension_days, a.extension_reason, name, a.reviewer_id, a.assignment_id
+            a, name = pending[0]
+            return "pending_acceptance", None, None, None, name, a.reviewer_id, a.assignment_id
+
         a, name = active[0]
         return "in_review", None, None, None, name, a.reviewer_id, a.assignment_id
 
-    pending = [(a, n) for a, n in assignments_with_names if a.accepted is None]
     if pending:
         for a, name in pending:
             if a.extension_requested and a.extension_approved is None:
@@ -342,47 +357,154 @@ async def get_lab_papers_detailed(
         for uid, full_name, email in author_rows.all():
             author_names[uid] = full_name or email
 
-    # Fetch all assignments for these papers with reviewer display names
+    # Fetch all assignments for these papers with reviewer display names.
+    # Old-round assignments are kept here so the UI can show full version
+    # history; current-round-only filtering is applied later for the
+    # display_status computation.
     assignments_q = await db.execute(
         select(Assignment, User.full_name, User.email)
         .outerjoin(User, User.user_id == Assignment.reviewer_id)
         .where(Assignment.paper_id.in_(paper_ids))
         .order_by(Assignment.created_at.desc())
     )
-    by_paper: dict[uuid.UUID, list] = defaultdict(list)
-    for a, full_name, email in assignments_q.all():
-        by_paper[a.paper_id].append((a, full_name or email))
+    paper_submitted_at: dict[uuid.UUID, "datetime | None"] = {p.paper_id: p.submitted_at for p in papers}
 
-    # Fetch assignment_ids that have a submitted review
-    all_assignment_ids = [a.assignment_id for asmts in by_paper.values() for a, _ in asmts]
-    reviewed_assignment_ids: set[uuid.UUID] = set()
+    all_assignments_by_paper: dict[uuid.UUID, list] = defaultdict(list)
+    current_round_by_paper: dict[uuid.UUID, list] = defaultdict(list)
+    for a, full_name, email in assignments_q.all():
+        display_name = full_name or email
+        all_assignments_by_paper[a.paper_id].append((a, display_name))
+        cutoff = paper_submitted_at.get(a.paper_id)
+        if cutoff is not None and a.created_at is not None and a.created_at < cutoff:
+            continue
+        current_round_by_paper[a.paper_id].append((a, display_name))
+
+    # Fetch reviews keyed by assignment_id so we can attach the submit time.
+    all_assignment_ids = [a.assignment_id for asmts in all_assignments_by_paper.values() for a, _ in asmts]
+    reviews_by_assignment: dict[uuid.UUID, Review] = {}
     if all_assignment_ids:
         reviews_q = await db.execute(
-            select(Review.assignment_id).where(Review.assignment_id.in_(all_assignment_ids))
+            select(Review).where(Review.assignment_id.in_(all_assignment_ids))
         )
-        reviewed_assignment_ids = {row[0] for row in reviews_q.all()}
+        for r in reviews_q.scalars().all():
+            reviews_by_assignment[r.assignment_id] = r
+    reviewed_assignment_ids: set[uuid.UUID] = set(reviews_by_assignment.keys())
+
+    # Fetch ReviewerEvaluation rows so we can show the author's rating of
+    # each reviewer. Across resubmits the same (paper, reviewer) pair can
+    # have multiple evaluations (one per round). To attach each eval to the
+    # right round, we first compute each round's start time from the
+    # assignment.paper_version stamp, then bucket evaluations by which
+    # round-window their submitted_at falls into.
+    eval_score_by_assignment: dict[uuid.UUID, float] = {}
+    if paper_ids:
+        evals_q = await db.execute(
+            select(ReviewerEvaluation).where(ReviewerEvaluation.paper_id.in_(paper_ids))
+        )
+        evals_by_paper: dict[uuid.UUID, list] = defaultdict(list)
+        for ev in evals_q.scalars().all():
+            evals_by_paper[ev.paper_id].append(ev)
+
+        epoch = datetime.min.replace(tzinfo=timezone.utc)
+
+        for paper_id, asmts in all_assignments_by_paper.items():
+            paper_evals = evals_by_paper.get(paper_id, [])
+            if not paper_evals:
+                continue
+
+            # Round window = [first assignment.created_at of that version, next version's start).
+            # Pre-migration rows with paper_version=NULL collapse into "earlier" with start=epoch.
+            version_starts: dict[str, datetime] = {}
+            for a, _ in asmts:
+                v = a.paper_version or "earlier"
+                start = a.created_at or epoch
+                if v == "earlier":
+                    start = epoch
+                if v not in version_starts or start < version_starts[v]:
+                    version_starts[v] = start
+            ordered = sorted(version_starts.items(), key=lambda kv: kv[1])
+
+            def _version_for(ts):
+                if ts is None:
+                    return ordered[0][0] if ordered else None
+                chosen = ordered[0][0]
+                for v, start in ordered:
+                    if start <= ts:
+                        chosen = v
+                    else:
+                        break
+                return chosen
+
+            # For each evaluation, find its round, then attach to that
+            # reviewer's assignment in that round.
+            asmts_by_pair_version: dict[tuple[uuid.UUID, str], list] = defaultdict(list)
+            for a, _ in asmts:
+                key = (a.reviewer_id, a.paper_version or "earlier")
+                asmts_by_pair_version[key].append(a)
+
+            for ev in paper_evals:
+                version = _version_for(ev.submitted_at)
+                if version is None:
+                    continue
+                candidates = asmts_by_pair_version.get((ev.reviewer_id, version), [])
+                if not candidates:
+                    continue
+                # Prefer an assignment that doesn't already have an eval (in
+                # the rare case of multiple assignments to the same reviewer
+                # in one round, e.g. force-reassign).
+                target = next(
+                    (a for a in candidates if a.assignment_id not in eval_score_by_assignment),
+                    candidates[0],
+                )
+                eval_score_by_assignment[target.assignment_id] = ev.average_score
+
+    # Resolve venue names so the UI can display the rejecting/target venue.
+    venue_ids = {p.venue_id for p in papers if p.venue_id is not None}
+    venue_name_map: dict[uuid.UUID, str] = {}
+    if venue_ids:
+        venues_q = await db.execute(
+            select(Venue.venue_id, Venue.name).where(Venue.venue_id.in_(list(venue_ids)))
+        )
+        venue_name_map = {vid: name for vid, name in venues_q.all()}
 
     rows: list[LabPaperOut] = []
     for p in papers:
-        paper_assignments = by_paper.get(p.paper_id, [])
+        current_round = current_round_by_paper.get(p.paper_id, [])
+        all_assignments = all_assignments_by_paper.get(p.paper_id, [])
         display_status, decline_info, extension_days, extension_reason, reviewer_name, reviewer_id, assignment_id = (
-            _compute_paper_display_status(p, paper_assignments, reviewed_assignment_ids)
+            _compute_paper_display_status(p, current_round, reviewed_assignment_ids)
         )
-        reviewers = [
-            ReviewerBrief(
-                reviewer_id=a.reviewer_id,
-                reviewer_name=name,
-                status=_derive_reviewer_status(a, has_review=a.assignment_id in reviewed_assignment_ids),
-                deadline=a.deadline,
-                assignment_id=a.assignment_id,
-                extension_days=a.extension_days,
-                extension_reason=a.extension_reason,
-                is_force_assigned=a.is_force_assigned or False,
-                decline_reason=a.decline_reason,
-                decline_comments=a.decline_comments,
+        reviewers = []
+        for a, name in all_assignments:
+            review = reviews_by_assignment.get(a.assignment_id)
+            # Stamp old (pre-migration) rows with a best-effort version label:
+            # if the assignment predates the latest submitted_at we know it
+            # belongs to an earlier round, otherwise it's the current version.
+            version_label = a.paper_version
+            if version_label is None:
+                cutoff = paper_submitted_at.get(p.paper_id)
+                if cutoff is not None and a.created_at is not None and a.created_at < cutoff:
+                    version_label = "earlier"
+                else:
+                    version_label = p.version
+            reviewers.append(
+                ReviewerBrief(
+                    reviewer_id=a.reviewer_id,
+                    reviewer_name=name,
+                    status=_derive_reviewer_status(a, has_review=a.assignment_id in reviewed_assignment_ids),
+                    deadline=a.deadline,
+                    assignment_id=a.assignment_id,
+                    extension_days=a.extension_days,
+                    extension_reason=a.extension_reason,
+                    is_force_assigned=a.is_force_assigned or False,
+                    decline_reason=a.decline_reason,
+                    decline_comments=a.decline_comments,
+                    paper_version=version_label,
+                    review_submitted_at=review.submitted_at if review else None,
+                    assigned_at=a.created_at,
+                    evaluation_score=eval_score_by_assignment.get(a.assignment_id),
+                )
             )
-            for a, name in paper_assignments
-        ]
         primary_author_name = None
         if p.author_ids:
             primary_author_name = author_names.get(p.author_ids[0])
@@ -407,6 +529,9 @@ async def get_lab_papers_detailed(
                 author_name=primary_author_name,
                 uploader_id=p.author_ids[0] if p.author_ids else None,
                 author_ids=p.author_ids or [],
+                venue_id=p.venue_id,
+                venue_name=venue_name_map.get(p.venue_id) if p.venue_id else None,
+                feedback_file_name=p.feedback_file_name,
             )
         )
     return rows

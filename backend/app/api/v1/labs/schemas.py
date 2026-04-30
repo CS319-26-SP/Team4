@@ -17,6 +17,12 @@ class ReviewerBrief(BaseModel):
     is_force_assigned: bool = False
     decline_reason: str | None = None
     decline_comments: str | None = None
+    paper_version: str | None = None  # which submission round this assignment belongs to
+    review_submitted_at: datetime | None = None
+    assigned_at: datetime | None = None  # Assignment.created_at — when reviewer was invited
+    # Average evaluation score (1–5) the author gave the reviewer via the
+    # Evaluate Reviewer flow. None until the author has evaluated.
+    evaluation_score: float | None = None
 
 
 class LabPaperOut(BaseModel):
@@ -40,6 +46,9 @@ class LabPaperOut(BaseModel):
     author_name: str | None = None
     uploader_id: uuid.UUID | None = None  # author_ids[0] — kept for compat
     author_ids: list[uuid.UUID] = []     # all system-user authors — excluded from reviewer list
+    venue_id: uuid.UUID | None = None
+    venue_name: str | None = None
+    feedback_file_name: str | None = None
 
     model_config = {"from_attributes": True}
 

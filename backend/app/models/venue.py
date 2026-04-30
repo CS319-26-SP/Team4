@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -18,3 +18,8 @@ class Venue(Base):
     type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_ai_recommended: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Each venue belongs to a single lab; users only see venues attached to
+    # the lab they have selected as active. Legacy rows may be NULL.
+    lab_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("labs.lab_id", ondelete="CASCADE"), nullable=True
+    )

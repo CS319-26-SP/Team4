@@ -197,14 +197,17 @@ async def create_assignment(
             detail="An author of the paper cannot be assigned as its reviewer",
         )
 
-    # 6. Prevent duplicate assignment (same reviewer + same paper)
-    dup_result = await db.execute(
-        select(Assignment).where(
-            Assignment.paper_id == payload.paper_id,
-            Assignment.reviewer_id == payload.reviewer_id,
-        )
-    )
-    if dup_result.scalar_one_or_none() is not None:
+    # 6. Prevent duplicate assignment in the *current* submission round.
+    # After a resubmit, paper.submitted_at is bumped — older assignments belong
+    # to a previous round and must not block a fresh re-assignment.
+    dup_filters = [
+        Assignment.paper_id == payload.paper_id,
+        Assignment.reviewer_id == payload.reviewer_id,
+    ]
+    if paper.submitted_at is not None:
+        dup_filters.append(Assignment.created_at >= paper.submitted_at)
+    dup_result = await db.execute(select(Assignment).where(*dup_filters))
+    if dup_result.scalars().first() is not None:
         raise HTTPException(
             status_code=409,
             detail="This reviewer is already assigned to this paper",
@@ -219,6 +222,7 @@ async def create_assignment(
         reviewer_id=payload.reviewer_id,
         assigned_by=current_user.user_id,
         deadline=deadline,
+        paper_version=paper.version or "v1.0",
     )
     db.add(assignment)
     await db.commit()

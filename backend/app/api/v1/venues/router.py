@@ -5,12 +5,13 @@ from pydantic import BaseModel
 from uuid import UUID
 from typing import Optional
 from datetime import datetime
+from app.api.v1.labs.dependencies import get_active_lab
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
+from app.models.lab import Lab, LabDirector, LabMember
 from app.models.user import User
 from app.models.venue import Venue
 from app.models.venue_request import VenueRequest
-from app.models.lab import LabMember, LabDirector
 
 router = APIRouter()
 
@@ -51,10 +52,13 @@ class VenueRequestOut(BaseModel):
 @router.get("", response_model=list[VenueOut])
 async def list_venues(
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """List all available venues for paper submission."""
-    result = await db.execute(select(Venue).order_by(Venue.name))
+    """List venues for the active lab. Users without a lab get nothing."""
+    result = await db.execute(
+        select(Venue).where(Venue.lab_id == active_lab.lab_id).order_by(Venue.name)
+    )
     return result.scalars().all()
 
 # venue addition (coordinator only)
@@ -62,14 +66,16 @@ async def list_venues(
 async def create_venue(
     venue_data: VenueCreate,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Add a new venue to the database (lab coordinator direct creation)."""
+    """Add a new venue to the active lab (coordinator direct creation)."""
     new_venue = Venue(
         name=venue_data.name,
         type=venue_data.type,
         deadline=venue_data.deadline,
-        is_ai_recommended=venue_data.is_ai_recommended
+        is_ai_recommended=venue_data.is_ai_recommended,
+        lab_id=active_lab.lab_id,
     )
     db.add(new_venue)
     await db.commit()
@@ -190,6 +196,7 @@ async def approve_venue_request(
         type=req.type,
         deadline=req.deadline,
         is_ai_recommended=req.is_ai_recommended,
+        lab_id=req.lab_id,
     )
     db.add(venue)
     req.status = "approved"

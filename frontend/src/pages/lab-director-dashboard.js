@@ -470,6 +470,8 @@ async function refreshLabPapers() {
       extension_days: p.extension_days || null,
       version: p.version || "v1",
       submittedAt: p.submitted_at,
+      venueName: p.venue_name || null,
+      authorName: p.author_name || null,
     }));
     renderLabPapers(papers);
   } catch (err) {
@@ -699,6 +701,43 @@ function renderLabPapers(papers) {
     return map[s] || "pending";
   };
 
+  // Sort version labels descending so the latest round appears first.
+  // "earlier" (legacy assignments with no stamped version) sinks to the bottom.
+  const _versionSortKey = (label) => {
+    if (!label || label === "earlier") return -1;
+    const m = String(label).match(/(\d+)/);
+    return m ? parseInt(m[1], 10) : 0;
+  };
+
+  const _renderReviewerRow = (r) => {
+    const assigned = r.assigned_at ? new Date(r.assigned_at).toLocaleDateString() : "—";
+    const dl = r.deadline ? new Date(r.deadline).toLocaleDateString() : "—";
+    const submitted = r.review_submitted_at
+      ? new Date(r.review_submitted_at).toLocaleDateString()
+      : "—";
+    const rCls = _reviewerStatusCls(r.status);
+    const rLabel = _reviewerStatusLabel(r.status);
+    const forceBadge = r.is_force_assigned
+      ? `<span class="lp-force-badge">Force Assigned</span>`
+      : "";
+    const score =
+      r.evaluation_score != null
+        ? `<span class="lp-score-badge" title="Author's evaluation of the reviewer">★ ${escapeHtml(Number(r.evaluation_score).toFixed(1))}</span>`
+        : `<span class="lp-score-badge muted" title="Author hasn't evaluated this reviewer yet">—</span>`;
+    return `
+      <div class="lp-reviewer-row">
+        <span class="lp-reviewer-name">${escapeHtml(r.reviewer_name || "Unknown")}</span>
+        <span class="lp-reviewer-cell">${escapeHtml(assigned)}</span>
+        <span class="lp-reviewer-cell">${escapeHtml(dl)}</span>
+        <span class="lp-reviewer-cell">${escapeHtml(submitted)}</span>
+        <span class="lp-reviewer-cell">${score}</span>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+          <span class="ld-status-badge ${escapeHtml(rCls)}" style="font-size:.7rem;">${escapeHtml(rLabel)}</span>
+          ${forceBadge}
+        </div>
+      </div>`;
+  };
+
   list.innerHTML = papers
     .map((p) => {
       const statusKey = p.status || "awaiting_assignment";
@@ -706,28 +745,54 @@ function renderLabPapers(papers) {
       const uid = String(p.paper_id || "").replace(/-/g, "").slice(0, 12);
       const reviewers = p.reviewers || [];
 
-      const reviewerRows = reviewers.map((r) => {
-        const dl = r.deadline ? new Date(r.deadline).toLocaleDateString() : "—";
-        const rCls = _reviewerStatusCls(r.status);
-        const rLabel = _reviewerStatusLabel(r.status);
-        const forceBadge = r.is_force_assigned
-          ? `<span class="lp-force-badge">Force Assigned</span>`
-          : "";
-        return `
-          <div class="lp-reviewer-row">
-            <span class="lp-reviewer-name">${escapeHtml(r.reviewer_name || "Unknown")}</span>
-            <span class="lp-reviewer-deadline">${escapeHtml(dl)}</span>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span class="ld-status-badge ${escapeHtml(rCls)}" style="font-size:.7rem;">${escapeHtml(rLabel)}</span>
-              ${forceBadge}
-            </div>
-          </div>`;
-      }).join("");
+      // Group reviewers by paper_version (the submission round they belong to).
+      const groups = new Map();
+      for (const r of reviewers) {
+        const key = r.paper_version || "earlier";
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(r);
+      }
+      const orderedVersions = [...groups.keys()].sort(
+        (a, b) => _versionSortKey(b) - _versionSortKey(a)
+      );
+
+      const versionSections = orderedVersions
+        .map((vk) => {
+          const isCurrent = vk === p.version;
+          const isLegacy = vk === "earlier";
+          const versionLabel = isLegacy ? "Earlier round" : vk;
+          const tagCls = isCurrent ? "current" : isLegacy ? "legacy" : "history";
+          const rows = groups.get(vk).map(_renderReviewerRow).join("");
+          return `
+            <div class="lp-version-block lp-version-${tagCls}">
+              <div class="lp-version-head">
+                <span class="lp-version-tag ${tagCls}">${escapeHtml(versionLabel)}</span>
+                ${isCurrent ? `<span class="lp-version-pill">Current</span>` : ""}
+              </div>
+              <div class="lp-reviewer-list">
+                <div class="lp-reviewer-header">
+                  <span>Reviewer</span>
+                  <span>Assigned</span>
+                  <span>Deadline</span>
+                  <span>Submitted</span>
+                  <span title="Author's evaluation">Eval</span>
+                  <span style="text-align:right;">Status</span>
+                </div>
+                ${rows}
+              </div>
+            </div>`;
+        })
+        .join("");
 
       const hasReviewers = reviewers.length > 0;
-      const activeCount = reviewers.filter((r) => r.status !== "declined").length;
+      const activeCount = reviewers.filter(
+        (r) => r.status !== "declined" && (r.paper_version || "earlier") === p.version
+      ).length;
       const reviewerCountNote = hasReviewers
         ? `<span class="lp-reviewer-count">${activeCount} reviewer${activeCount !== 1 ? "s" : ""}</span>`
+        : "";
+      const venuePill = p.venueName
+        ? `<span class="lp-venue-pill" title="Venue">📍 ${escapeHtml(p.venueName)}</span>`
         : "";
 
       return `
@@ -736,21 +801,17 @@ function renderLabPapers(papers) {
             <span class="lp-toggle" data-uid="${uid}">▶</span>
             <div class="lp-paper-info">
               <span class="lp-paper-title" title="${escapeAttr(p.title)}">${escapeHtml(p.title)}</span>
-              <span class="lp-paper-meta">${escapeHtml(p.version || "v1")} · ${p.submittedAt ? new Date(p.submittedAt).toLocaleDateString() : "—"}</span>
+              <span class="lp-paper-meta">${escapeHtml(p.version || "v1")} · ${p.submittedAt ? new Date(p.submittedAt).toLocaleDateString() : "—"}${p.authorName ? ` · ${escapeHtml(p.authorName)}` : ""}</span>
             </div>
             <div class="lp-paper-right">
+              ${venuePill}
               ${reviewerCountNote}
               <span class="ld-status-badge ${escapeHtml(statusKey)}">${escapeHtml(statusLabel)}</span>
               <button class="ld-btn secondary btn-view-ld-paper" data-id="${escapeAttr(String(p.paper_id))}">View</button>
             </div>
           </div>
           <div class="lp-paper-detail hidden" id="lp-detail-${uid}">
-            ${hasReviewers
-              ? `<div class="lp-reviewer-list">
-                  <div class="lp-reviewer-header"><span>Reviewer</span><span>Deadline</span><span>Status</span></div>
-                  ${reviewerRows}
-                </div>`
-              : `<div class="lp-no-reviewers">No reviewers assigned yet.</div>`}
+            ${hasReviewers ? versionSections : `<div class="lp-no-reviewers">No reviewers assigned yet.</div>`}
           </div>
         </div>`;
     })
