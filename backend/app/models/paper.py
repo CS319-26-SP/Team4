@@ -31,6 +31,8 @@ class Paper(Base):
     overleaf_link: Mapped[str | None] = mapped_column(String(500), nullable=True)
     file_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
     file_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    feedback_file_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    feedback_file_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     version: Mapped[str] = mapped_column(String(20), default="v1.0")
     use_ai: Mapped[bool] = mapped_column(Boolean, default=False)
     submitted_at: Mapped[str | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -24,7 +24,7 @@ function loadStore() {
   try {
     const raw = localStorage.getItem(LAB_MOCK_KEY);
     if (raw) return JSON.parse(raw);
-  } catch (_) { }
+  } catch (_) {}
   return seedStore();
 }
 
@@ -54,8 +54,18 @@ function seedStore() {
       },
     },
     users: {
-      [directorA]: { user_id: directorA, full_name: "Prof. Aslı Yılmaz", email: "asli@bilkent.edu.tr", role: "lab_director" },
-      [directorB]: { user_id: directorB, full_name: "Prof. Mehmet Kaya", email: "mehmet@bilkent.edu.tr", role: "lab_director" },
+      [directorA]: {
+        user_id: directorA,
+        full_name: "Prof. Aslı Yılmaz",
+        email: "asli@bilkent.edu.tr",
+        role: "lab_director",
+      },
+      [directorB]: {
+        user_id: directorB,
+        full_name: "Prof. Mehmet Kaya",
+        email: "mehmet@bilkent.edu.tr",
+        role: "lab_director",
+      },
     },
     members: [
       { user_id: directorA, lab_id: labA, is_director: true, joined_at: isoNow() },
@@ -136,9 +146,7 @@ function syncMockStoreFromRealUser(user) {
     } else {
       store.labs[lab.lab_id].name = lab.name;
     }
-    const exists = store.members.some(
-      (m) => m.user_id === user.user_id && m.lab_id === lab.lab_id,
-    );
+    const exists = store.members.some((m) => m.user_id === user.user_id && m.lab_id === lab.lab_id);
     if (!exists) {
       store.members.push({
         user_id: user.user_id,
@@ -325,13 +333,53 @@ export async function getPaperDetails(paperId) {
   return apiRequest(`/auth/papers/${paperId}`);
 }
 
+/** POST /auth/papers/{paperId}/resubmit */
+export async function resubmitPaper(paperId, payload) {
+  return apiRequest(`/auth/papers/${paperId}/resubmit`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** POST /auth/papers/{paperId}/upload-feedback — multipart upload */
+export async function uploadFeedbackFile(paperId, file) {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const token = localStorage.getItem("access_token");
+  const activeLabId = localStorage.getItem("active_lab_id");
+  const API_BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:8000/api/v1";
+
+  const headers = {
+    ...(token && { Authorization: `Bearer ${token}` }),
+    ...(activeLabId && { "X-Lab-Id": activeLabId }),
+  };
+
+  const response = await fetch(`${API_BASE}/auth/papers/${paperId}/upload-feedback`, {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => null);
+    throw new Error(errorData?.detail || `Error ${response.status} during feedback upload`);
+  }
+  return await response.json();
+}
+
 /** GET /venues */
 export async function getVenues() {
   return apiRequest("/venues");
 }
 
 /** POST /venues */
-export async function createVenue({ name, type = null, deadline = null, is_ai_recommended = false }) {
+export async function createVenue({
+  name,
+  type = null,
+  deadline = null,
+  is_ai_recommended = false,
+}) {
   return apiRequest("/venues", {
     method: "POST",
     body: JSON.stringify({ name, type, deadline, is_ai_recommended }),
@@ -339,7 +387,12 @@ export async function createVenue({ name, type = null, deadline = null, is_ai_re
 }
 
 /** POST /venues/requests — author submits a venue addition request */
-export async function createVenueRequest({ name, type = null, deadline = null, is_ai_recommended = false }) {
+export async function createVenueRequest({
+  name,
+  type = null,
+  deadline = null,
+  is_ai_recommended = false,
+}) {
   return apiRequest("/venues/requests", {
     method: "POST",
     body: JSON.stringify({ name, type, deadline, is_ai_recommended }),
@@ -372,7 +425,11 @@ export async function getInvitations() {
 }
 
 /** POST /labs/current/invitations */
-export async function createInvitation({ max_uses = null, expires_in_days = null, member_type = "member" } = {}) {
+export async function createInvitation({
+  max_uses = null,
+  expires_in_days = null,
+  member_type = "member",
+} = {}) {
   return apiRequest("/labs/current/invitations", {
     method: "POST",
     body: JSON.stringify({ max_uses, expires_in_days, member_type }),
@@ -475,7 +532,10 @@ export async function rejectExtension(id) {
 }
 
 /** POST /auth/assignments/{id}/review */
-export async function submitReview(assignmentId, { score, comments = null, confidential_remarks = null, recommendation }) {
+export async function submitReview(
+  assignmentId,
+  { score, comments = null, confidential_remarks = null, recommendation }
+) {
   return apiRequest(`/auth/assignments/${assignmentId}/review`, {
     method: "POST",
     body: JSON.stringify({ score, comments, confidential_remarks, recommendation }),

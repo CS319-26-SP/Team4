@@ -69,11 +69,24 @@ class PaperOut(BaseModel):
     overleaf_link: Optional[str] = None
     file_name: Optional[str] = None
     file_path: Optional[str] = None
+    feedback_file_name: Optional[str] = None
+    feedback_file_path: Optional[str] = None
+    venue_id: Optional[UUID] = None
     created_at: Optional[datetime] = None
     submitted_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
+
+
+class PaperResubmit(BaseModel):
+    title: Optional[str] = None
+    short_description: Optional[str] = None
+    subject_area: Optional[str] = None
+    keywords: Optional[list[str]] = None
+    overleaf_link: Optional[str] = None
+    venue_id: Optional[UUID] = None
+    co_authors: Optional[list[CoAuthorSchema]] = None
 
 
 class PaperStatusUpdate(BaseModel):
@@ -161,7 +174,7 @@ async def create_paper(
                 Paper.overleaf_link == payload.overleaf_link,
             )
         )
-        if existing.scalar_one_or_none():
+        if existing.scalars().first():
             raise HTTPException(
                 status_code=409,
                 detail="A paper with this Overleaf link already exists in this lab.",
@@ -236,7 +249,7 @@ async def update_paper(
                 Paper.paper_id != paper.paper_id,
             )
         )
-        if dup.scalar_one_or_none():
+        if dup.scalars().first():
             raise HTTPException(
                 status_code=409,
                 detail="A paper with this Overleaf link already exists in this lab.",
@@ -276,9 +289,30 @@ async def update_paper_status(
         "pending_final_decision",
         "accepted",
         "rejected",
+        "published",
     ]
     if payload.status not in valid_statuses:
         raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid_statuses}")
+
+    # Mark-as-published / mark-as-rejected: allowed for authors of the paper
+    # OR for the director of the lab. Otherwise the existing flow (any non-guest
+    # member) governs the rest.
+    if payload.status in ("published", "rejected"):
+        from app.models.lab import LabDirector
+        is_author = current_user.user_id in (paper.author_ids or [])
+        is_director = (
+            await db.execute(
+                select(LabDirector.user_id).where(
+                    LabDirector.lab_id == active_lab.lab_id,
+                    LabDirector.user_id == current_user.user_id,
+                )
+            )
+        ).scalar_one_or_none() is not None
+        if not (is_author or is_director):
+            raise HTTPException(
+                status_code=403,
+                detail="Only an author or the lab coordinator can mark a paper as published or rejected.",
+            )
 
     old_status = paper.status
     paper.status = payload.status
@@ -391,3 +425,109 @@ async def add_member_co_author(
     paper.author_ids = list(paper.author_ids or []) + [payload.user_id]
     await db.commit()
     return {"detail": "Co-author added", "paper_id": str(paper_id), "user_id": str(payload.user_id)}
+
+
+# ---------------------------------------------------------------------------
+# Resubmit a rejected paper
+# ---------------------------------------------------------------------------
+
+@router.post("/{paper_id}/resubmit", response_model=PaperOut)
+async def resubmit_paper(
+    paper_id: UUID,
+    payload: PaperResubmit,
+    current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_non_guest_member),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Resubmit a rejected paper. Bumps version (vN.0 → v(N+1).0), resets to
+    draft, and applies any updated metadata. The new venue cannot be the same
+    as the venue that rejected the paper. Old assignments/reviews are kept for
+    history. Caller must be a non-guest author of the paper."""
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
+    paper = result.scalar_one_or_none()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+
+    if current_user.user_id not in (paper.author_ids or []):
+        raise HTTPException(status_code=403, detail="Only an author can resubmit this paper")
+
+    if paper.status != "rejected":
+        raise HTTPException(status_code=400, detail="Only rejected papers can be resubmitted")
+
+    new_venue_id = payload.venue_id
+    if new_venue_id is not None and paper.venue_id is not None and new_venue_id == paper.venue_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Resubmissions must select a different venue from the one that rejected the paper.",
+        )
+
+    # Bump version: "v1.0" → "v2.0", "v2.0" → "v3.0", etc.
+    try:
+        major = int(str(paper.version or "v1.0").lstrip("vV").split(".")[0])
+    except ValueError:
+        major = 1
+    paper.version = f"v{major + 1}.0"
+
+    # The paper has already been coordinator-approved once, so a resubmit goes
+    # straight back into the reviewer-assignment queue rather than draft.
+    paper.status = "awaiting_assignment"
+    paper.submitted_at = func.now()
+
+    update_data = payload.dict(exclude_unset=True)
+    # Apply scalar updates (skip co_authors — handled below)
+    for key in ("title", "short_description", "subject_area", "keywords", "overleaf_link", "venue_id"):
+        if key in update_data:
+            setattr(paper, key, update_data[key])
+
+    # Replace co-authors if provided
+    if payload.co_authors is not None:
+        await db.execute(
+            CoAuthor.__table__.delete().where(CoAuthor.paper_id == paper.paper_id)
+        )
+        existing_author_ids = {paper.author_ids[0]} if paper.author_ids else set()
+        # Keep current_user as primary author; rebuild author_ids from co_authors
+        new_author_ids = [current_user.user_id]
+        for ca in payload.co_authors:
+            db.add(CoAuthor(paper_id=paper.paper_id, name=ca.name, email=ca.email))
+            if ca.user_id and ca.user_id not in new_author_ids:
+                new_author_ids.append(ca.user_id)
+        paper.author_ids = new_author_ids
+
+    await db.commit()
+    await db.refresh(paper)
+    return paper
+
+
+@router.post("/{paper_id}/upload-feedback")
+async def upload_feedback_file(
+    paper_id: UUID,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Attach a reviewer-feedback PDF to a paper (used during resubmit so the
+    new reviewers can see the previous round's feedback)."""
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
+    paper = result.scalar_one_or_none()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+
+    if current_user.user_id not in (paper.author_ids or []):
+        raise HTTPException(status_code=403, detail="Not authorized to upload for this paper")
+
+    upload_dir = "uploads/feedback"
+    os.makedirs(upload_dir, exist_ok=True)
+    file_path = os.path.join(upload_dir, f"{paper_id}_{file.filename}")
+    with open(file_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+
+    paper.feedback_file_path = file_path
+    paper.feedback_file_name = file.filename
+    await db.commit()
+
+    return {"detail": "Feedback file uploaded", "filename": file.filename, "file_path": file_path}

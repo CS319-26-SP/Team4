@@ -132,14 +132,19 @@ async def get_reviewers_to_evaluate(
     Only reviewers who have submitted a completed review are included.
     Reviewer identities are masked (blind review).
     """
-    await _require_paper_author(paper_id, current_user.user_id, db)
+    paper = await _require_paper_author(paper_id, current_user.user_id, db)
 
-    # Assignments that have a submitted review, joined with reviewer name
+    # Restrict to assignments from the current submission round (after a
+    # resubmit, paper.submitted_at is bumped — older rounds are independent).
+    asgn_filters = [Assignment.paper_id == paper_id]
+    if paper.submitted_at is not None:
+        asgn_filters.append(Assignment.created_at >= paper.submitted_at)
+
     stmt = (
         select(Assignment.assignment_id, Assignment.reviewer_id, User.full_name, User.email)
         .join(Review, Review.assignment_id == Assignment.assignment_id)
         .outerjoin(User, User.user_id == Assignment.reviewer_id)
-        .where(Assignment.paper_id == paper_id)
+        .where(*asgn_filters)
         .order_by(Assignment.created_at)
     )
     rows = (await db.execute(stmt)).all()
@@ -147,12 +152,16 @@ async def get_reviewers_to_evaluate(
     if not rows:
         return []
 
-    # Which reviewer_ids has this author already evaluated for this paper?
+    # Which reviewer_ids has this author already evaluated *in the current
+    # round*? Evaluations from previous rounds don't count.
+    eval_filters = [
+        ReviewerEvaluation.paper_id == paper_id,
+        ReviewerEvaluation.author_id == current_user.user_id,
+    ]
+    if paper.submitted_at is not None:
+        eval_filters.append(ReviewerEvaluation.submitted_at >= paper.submitted_at)
     evaluated_result = await db.execute(
-        select(ReviewerEvaluation.reviewer_id).where(
-            ReviewerEvaluation.paper_id == paper_id,
-            ReviewerEvaluation.author_id == current_user.user_id,
-        )
+        select(ReviewerEvaluation.reviewer_id).where(*eval_filters)
     )
     already_evaluated = {r[0] for r in evaluated_result.all()}
 
@@ -185,14 +194,19 @@ async def submit_evaluation(
     """
     paper = await _require_paper_author(paper_id, current_user.user_id, db)
 
-    # Verify the reviewer has a completed review for this paper
+    # Verify the reviewer has a completed review *in the current round* for
+    # this paper. After a resubmit, only assignments created at/after the new
+    # submitted_at count.
+    review_filters = [
+        Assignment.paper_id == paper_id,
+        Assignment.reviewer_id == payload.reviewer_id,
+    ]
+    if paper.submitted_at is not None:
+        review_filters.append(Assignment.created_at >= paper.submitted_at)
     review_check = await db.execute(
         select(Assignment.assignment_id)
         .join(Review, Review.assignment_id == Assignment.assignment_id)
-        .where(
-            Assignment.paper_id == paper_id,
-            Assignment.reviewer_id == payload.reviewer_id,
-        )
+        .where(*review_filters)
     )
     if review_check.first() is None:
         raise HTTPException(
@@ -200,14 +214,16 @@ async def submit_evaluation(
             detail="This reviewer has not submitted a review for the paper yet",
         )
 
-    # Prevent duplicate evaluation (same author + reviewer + paper)
-    dup = await db.execute(
-        select(ReviewerEvaluation).where(
-            ReviewerEvaluation.paper_id == paper_id,
-            ReviewerEvaluation.reviewer_id == payload.reviewer_id,
-            ReviewerEvaluation.author_id == current_user.user_id,
-        )
-    )
+    # Prevent duplicate evaluation in the current round only — the same
+    # reviewer can be evaluated again if they review a later resubmit.
+    dup_filters = [
+        ReviewerEvaluation.paper_id == paper_id,
+        ReviewerEvaluation.reviewer_id == payload.reviewer_id,
+        ReviewerEvaluation.author_id == current_user.user_id,
+    ]
+    if paper.submitted_at is not None:
+        dup_filters.append(ReviewerEvaluation.submitted_at >= paper.submitted_at)
+    dup = await db.execute(select(ReviewerEvaluation).where(*dup_filters))
     if dup.first() is not None:
         raise HTTPException(
             status_code=409,
