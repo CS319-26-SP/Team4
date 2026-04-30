@@ -633,6 +633,49 @@
     </div>
   </div>
 
+  <!-- ===== ADMIN PAGE (hidden — only reachable by visiting /admin) ===== -->
+  <div id="admin-page" class="auth-page hidden">
+    <!-- Login card -->
+    <div id="admin-login-card" class="auth-card">
+      <div class="auth-logo">
+        <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="120" />
+        <img class="r2r-logo r2r-logo-dark"  src="/logo/lightLogo.png" alt="R2R" height="120" />
+      </div>
+      <h2 class="auth-heading">Administrator</h2>
+      <p class="auth-subheading">Enter the admin password to continue.</p>
+
+      <div id="admin-login-error" class="auth-error hidden" style="margin-bottom:12px;"></div>
+
+      <form id="admin-login-form" autocomplete="off">
+        <div class="form-group">
+          <label for="admin-password">Password</label>
+          <input id="admin-password" name="password" type="password" autocomplete="current-password" required />
+        </div>
+        <button type="submit" class="auth-btn" id="admin-login-btn" style="margin-top:8px;">
+          <span class="btn-text">Sign in</span>
+          <span class="btn-spinner hidden"></span>
+        </button>
+      </form>
+    </div>
+
+    <!-- Dashboard card -->
+    <div id="admin-dashboard-card" class="auth-card hidden" style="max-width: 900px; width: 100%;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+        <h2 class="auth-heading" style="margin:0;">Lab Requests</h2>
+        <button id="admin-logout-btn" class="auth-btn sso-btn" type="button" style="width:auto; padding:8px 16px;">
+          Sign out
+        </button>
+      </div>
+
+      <div id="admin-dashboard-error" class="auth-error hidden" style="margin-bottom:12px;"></div>
+      <div id="admin-dashboard-success" class="auth-success hidden" style="margin-bottom:12px;"></div>
+
+      <div id="admin-requests-list" style="display:flex; flex-direction:column; gap:12px;">
+        <p id="admin-requests-empty" class="auth-subheading">Loading…</p>
+      </div>
+    </div>
+  </div>
+
     <!-- ===== DASHBOARD ===== -->
     <div id="dashboard-page" class="dashboard-page hidden">
 

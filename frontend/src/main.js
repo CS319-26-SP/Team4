@@ -24,6 +24,7 @@ import { showDashboard }              from "./pages/dashboard.js";
 import { showLabDirectorDashboard }   from "./pages/lab-director-dashboard.js";
 import { showSelectLabPage }          from "./pages/select-lab.js";
 import { initVerifyEmailPage }        from "./pages/verify-email.js";
+import { showAdminPage }              from "./pages/admin.js";
 import { initForgotPasswordPage, initResetPasswordPage } from "./pages/forgot-password.js";
 
 // Services
@@ -55,8 +56,14 @@ const welcomePage    = document.getElementById("welcome-page");
 const forgotPwPage   = document.getElementById("forgot-pw-page");
 const resetPwPage    = document.getElementById("reset-pw-page");
 
+// ── Admin page (only reachable by typing /admin in the URL) ──────────────
+if (window.location.pathname === "/admin") {
+  // Hide loading screen immediately — admin page is its own minimal shell.
+  document.getElementById("loading-screen")?.classList.add("done");
+  showAdminPage();
+  // Stop here — don't render the normal app shell
+} else if (window.location.pathname === "/verify-email") {
 // ── Email verification landing page ─────────────────────────────────────
-if (window.location.pathname === "/verify-email") {
   initVerifyEmailPage();
   // Stop here — don't render the normal app shell
 } else {
@@ -117,8 +124,16 @@ initPasswordToggles();
 initTabs();
 initLabSelector();
 initLoginForm(routePostAuth);
-initRegisterForm(() => {
-  showSuccess("Account created! You can now log in.");
+initRegisterForm((info = {}) => {
+  if (info.mode === "coordinator") {
+    showSuccess(
+      info.detail ||
+        "Lab request submitted. An administrator will review it shortly. " +
+          "You'll receive a verification email once your request is approved."
+    );
+  } else {
+    showSuccess("Account created! You can now log in.");
+  }
   switchTab("login");
 });
 
