@@ -311,8 +311,7 @@ function wireForm() {
 }
 
 function readFormPayload() {
-  const title = document.getElementById("sp-title").value.trim();
-  if (!title) throw new Error("Title is required");
+  const title = document.getElementById("sp-title")?.value.trim() || null;
 
   const overleaf_link = document.getElementById("sp-overleaf").value.trim();
   if (!overleaf_link) throw new Error("Overleaf link is required");

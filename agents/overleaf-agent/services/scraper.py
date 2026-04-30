@@ -205,6 +205,51 @@ async def _ensure_file_tree_open(page: Page) -> None:
             continue
 
 
+async def _read_full_editor_text(page: Page) -> str:
+    """Read the complete document from CM6/CM5 view state — not DOM, so all lines included."""
+    text = await page.evaluate(
+        """
+        () => {
+            function getEditorHandle() {
+                const roots = Array.from(document.querySelectorAll('.cm-editor, .cm-content, .CodeMirror'));
+                for (const root of roots) {
+                    let node = root;
+                    while (node) {
+                        if (node.cmView && node.cmView.rootView && node.cmView.rootView.view) {
+                            return { type: 'cm6', view: node.cmView.rootView.view };
+                        }
+                        if (node.CodeMirror) {
+                            return { type: 'cm5', view: node.CodeMirror };
+                        }
+                        node = node.parentElement;
+                    }
+                }
+                return null;
+            }
+
+            const editor = getEditorHandle();
+            if (editor && editor.type === 'cm6') return editor.view.state.doc.toString();
+            if (editor && editor.type === 'cm5') return editor.view.getValue();
+            return null;
+        }
+        """
+    )
+    if text:
+        return text
+
+    # Fallback: DOM inner_text (only visible lines — kept as last resort)
+    cm_locator = page.locator(".cm-content")
+    if await cm_locator.count() > 0:
+        return await cm_locator.first.inner_text()
+    cm5_locator = page.locator(".CodeMirror-code")
+    if await cm5_locator.count() > 0:
+        return await cm5_locator.first.inner_text()
+    textarea_locator = page.locator("textarea")
+    if await textarea_locator.count() > 0:
+        return await textarea_locator.first.input_value()
+    return ""
+
+
 async def _wait_for_editor_swap(page: Page, previous_text: str | None = None) -> str:
     selector = ".cm-content, .CodeMirror-code, textarea"
     await page.wait_for_selector(selector, timeout=30000)
@@ -212,16 +257,7 @@ async def _wait_for_editor_swap(page: Page, previous_text: str | None = None) ->
     stable_text = ""
     stable_rounds = 0
     for _ in range(12):
-        cm_locator = page.locator(".cm-content")
-        if await cm_locator.count() > 0:
-            current_text = await cm_locator.first.inner_text()
-        else:
-            cm5_locator = page.locator(".CodeMirror-code")
-            if await cm5_locator.count() > 0:
-                current_text = await cm5_locator.first.inner_text()
-            else:
-                textarea_locator = page.locator("textarea")
-                current_text = await textarea_locator.first.input_value() if await textarea_locator.count() > 0 else ""
+        current_text = await _read_full_editor_text(page)
 
         if current_text and current_text == stable_text and current_text != (previous_text or ""):
             stable_rounds += 1
@@ -343,6 +379,17 @@ def _pick_root_file(file_map: dict[str, str]) -> str:
 def order_project_files(file_map: dict[str, str]) -> list[tuple[str, str]]:
     if not file_map:
         return []
+
+    # Deduplicate files with identical content (scraper sometimes picks up the same
+    # file under different tree entries — e.g. "main.tex" and "main").
+    seen_content: set[str] = set()
+    deduped_map: dict[str, str] = {}
+    for name, text in file_map.items():
+        content_key = text.strip()
+        if content_key not in seen_content:
+            seen_content.add(content_key)
+            deduped_map[name] = text
+    file_map = deduped_map
 
     tex_files = {name: text for name, text in file_map.items() if name.lower().endswith(".tex")}
     non_tex_files = [name for name in file_map if not name.lower().endswith(".tex")]

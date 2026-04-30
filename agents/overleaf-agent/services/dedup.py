@@ -27,9 +27,9 @@ def finding_hash(project_id: str, finding: ReviewFinding) -> str:
     payload = "||".join(
         [
             project_id or "unknown",
-            finding.target_file or "",
-            finding.anchor_text or "",
-            finding.issue or "",
+            finding.target_text or "",
+            finding.comment_body[:60] if finding.comment_body else "",
+            finding.suggestion[:60] if finding.suggestion else "",
         ]
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()

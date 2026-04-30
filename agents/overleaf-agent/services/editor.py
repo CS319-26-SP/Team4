@@ -1,29 +1,25 @@
-import json
-import re
 import platform
 
-import httpx
 from playwright.async_api import Page
 
-from core.config import settings
 from models.schemas import ReviewFinding, ReviewResult
-from services.json_utils import extract_json_object
 
 
-async def _append_comment_section(page: Page, title: str, items: list[str]) -> None:
-    if not items:
-        return
-    await page.keyboard.type(f"\n% {title}:\n")
-    for idx, item in enumerate(items, 1):
-        await page.keyboard.type(f"% {idx}. {item}\n")
+def _modifier_key() -> str:
+    return "Meta" if platform.system() == "Darwin" else "Control"
+
+
+def _shortcut(key: str) -> str:
+    return f"{_modifier_key()}+{key}"
 
 
 def _comment_text_for_finding(finding: ReviewFinding) -> str:
+    tag = finding.comment_type.upper()
+    body = (finding.comment_body or "").strip()
     suggestion = (finding.suggestion or "").strip()
-    if not suggestion:
-        suggestion = f"Revise this part to resolve: {finding.issue}"
-
-    return f"[{finding.severity.upper()}] {finding.issue}\n\nSuggestion: {suggestion}"
+    if suggestion:
+        return f"[{tag}] {body}\n\n[SUGGESTION] {suggestion}"
+    return f"[{tag}] {body}"
 
 
 async def _get_active_file_name(page: Page) -> str | None:
@@ -74,7 +70,6 @@ async def _navigate_to_file(page: Page, target_file: str) -> bool:
     await _open_file_tree(page)
     await page.wait_for_timeout(300)
 
-    # Record current editor text so we can detect a file swap
     prev_text = await _get_editor_text(page)
 
     selectors = [
@@ -107,25 +102,22 @@ async def _navigate_to_file(page: Page, target_file: str) -> bool:
             if not clicked:
                 continue
 
-            # Wait up to 2s for editor content to change
             for _ in range(10):
                 await page.wait_for_timeout(200)
                 new_text = await _get_editor_text(page)
                 if new_text and new_text != prev_text:
                     return True
-                # Also accept if active-file indicator confirms it
                 active = await _get_active_file_name(page)
                 if active and (target_file in active or active in target_file):
                     return True
 
-            # Click was registered; optimistically assume it worked
             return True
         except Exception:
             continue
 
     # Fallback: Ctrl/Cmd+P file finder
     try:
-        await page.keyboard.press("Meta+p" if platform.system() == "Darwin" else "Control+p")
+        await page.keyboard.press(_shortcut("p"))
         await page.wait_for_timeout(300)
         await page.keyboard.type(target_file)
         await page.wait_for_timeout(300)
@@ -171,165 +163,117 @@ async def _verify_editor_contains(page: Page, expected_text: str | None) -> bool
     if not editor_text:
         return False
 
-    # CM6 uses virtual rendering — only the visible portion is in the DOM.
-    # Use short word-based overlap instead of a fixed prefix snippet.
+    # CM6 virtual rendering means only visible lines are in the DOM — use word overlap.
     expected_words = set(expected_text.split())
     editor_words = set(editor_text.split())
-    overlap = expected_words & editor_words
-    return len(overlap) >= 3
+    return len(expected_words & editor_words) >= 3
 
 
 async def select_text_in_editor(page: Page, anchor_text: str, line_hint: int | None) -> bool:
     anchor_text = (anchor_text or "").strip()
-    
-    # Strategy 1: Native DOM text selection across CM6 text nodes
-    if anchor_text:
-        selected = await page.evaluate(
-            """
-            (anchorText) => {
-                const editor = document.querySelector('.cm-content');
-                if (!editor) return false;
-                
-                // Gather all text nodes in order
-                const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-                const nodes = [];
-                let n;
-                while (n = walker.nextNode()) nodes.push(n);
-                
-                // Build full text and find anchor index
-                let fullText = '';
-                const offsets = [];
-                for (const node of nodes) {
-                    offsets.push(fullText.length);
-                    fullText += node.textContent;
-                }
-                
-                const idx = fullText.indexOf(anchorText);
-                if (idx === -1) return false;
-                
-                // Map start/end back to text nodes
-                let startNode = null, startOff = 0;
-                let endNode = null, endOff = 0;
-                
-                for (let i = 0; i < nodes.length; i++) {
-                    const nodeStart = offsets[i];
-                    const nodeEnd = nodeStart + nodes[i].textContent.length;
-                    
-                    if (!startNode && nodeStart <= idx && idx < nodeEnd) {
-                        startNode = nodes[i];
-                        startOff = idx - nodeStart;
-                    }
-                    if (!endNode && nodeStart < idx + anchorText.length && idx + anchorText.length <= nodeEnd) {
-                        endNode = nodes[i];
-                        endOff = (idx + anchorText.length) - nodeStart;
-                        break;
-                    }
-                }
-                
-                if (!startNode || !endNode) return false;
-                
-                const range = document.createRange();
-                range.setStart(startNode, startOff);
-                range.setEnd(endNode, endOff);
-                
-                const sel = window.getSelection();
-                sel.removeAllRanges();
-                sel.addRange(range);
-                
-                // Scroll into view
-                const rect = range.getBoundingClientRect();
-                if (rect.top < 100 || rect.bottom > window.innerHeight - 100) {
-                    const lineEl = startNode.parentElement?.closest('.cm-line');
-                    if (lineEl) lineEl.scrollIntoView({block: 'center', behavior: 'smooth'});
-                }
-                
-                // Focus editor so Overleaf detects the selection
-                editor.focus();
-                return true;
-            }
-            """,
-            anchor_text
-        )
-        if selected:
-            await page.wait_for_timeout(400)
-            return True
-
-    # Strategy 2: Line hint — select entire line by DOM
-    if line_hint and line_hint > 0:
-        clicked = await page.evaluate(
-            """
-            (lineHint) => {
-                const lines = document.querySelectorAll('.cm-line');
-                if (!lines.length) return false;
-                const line = lines[Math.min(lineHint - 1, lines.length - 1)];
-                if (!line) return false;
-                
-                const range = document.createRange();
-                range.selectNodeContents(line);
-                const sel = window.getSelection();
-                sel.removeAllRanges();
-                sel.addRange(range);
-                
-                line.scrollIntoView({block: 'center'});
-                document.querySelector('.cm-content')?.focus();
-                return true;
-            }
-            """,
-            line_hint
-        )
-        if clicked:
-            await page.wait_for_timeout(400)
-            return True
-
-    return False
-
-
-async def _verify_comment_posted(page: Page, expected_snippet: str) -> bool:
-    try:
-        body_text = await page.evaluate("() => document.body.innerText || ''")
-        return expected_snippet in body_text
-    except Exception:
+    if not anchor_text:
         return False
+
+    selected = await page.evaluate(
+        """
+        (anchorText) => {
+            function getEditorHandle() {
+                const roots = Array.from(document.querySelectorAll('.cm-editor, .cm-content, .CodeMirror'));
+                for (const root of roots) {
+                    let node = root;
+                    while (node) {
+                        if (node.cmView && node.cmView.rootView && node.cmView.rootView.view) {
+                            return { type: 'cm6', view: node.cmView.rootView.view };
+                        }
+                        if (node.CodeMirror) {
+                            return { type: 'cm5', view: node.CodeMirror };
+                        }
+                        node = node.parentElement;
+                    }
+                }
+                return null;
+            }
+
+            const editor = getEditorHandle();
+            if (!editor) return false;
+
+            if (editor.type === 'cm6') {
+                const docText = editor.view.state.doc.toString();
+                const idx = docText.indexOf(anchorText);
+                if (idx === -1) return false;
+                editor.view.dispatch({
+                    selection: { anchor: idx, head: idx + anchorText.length },
+                    scrollIntoView: true,
+                });
+                editor.view.focus();
+                return true;
+            }
+
+            // CM5
+            const doc = editor.view.getDoc();
+            const text = doc.getValue();
+            const idx = text.indexOf(anchorText);
+            if (idx === -1) return false;
+            const before = text.substring(0, idx);
+            const beforeLines = before.split('\\n');
+            const startLine = beforeLines.length - 1;
+            const startCh = beforeLines[beforeLines.length - 1].length;
+            const afterEnd = text.substring(0, idx + anchorText.length);
+            const afterLines = afterEnd.split('\\n');
+            const endLine = afterLines.length - 1;
+            const endCh = afterLines[afterLines.length - 1].length;
+            doc.setSelection({ line: startLine, ch: startCh }, { line: endLine, ch: endCh });
+            editor.view.focus();
+            editor.view.scrollIntoView({ line: startLine, ch: startCh }, 120);
+            return true;
+        }
+        """,
+        anchor_text,
+    )
+    if selected:
+        await page.wait_for_timeout(500)
+    return bool(selected)
 
 
 async def post_comment_with_verification(page: Page, finding: ReviewFinding, max_retries: int = 3) -> bool:
     comment_text = _comment_text_for_finding(finding)
-    verify_snippet = ((finding.suggestion or "").strip() or comment_text)[:80]
 
     for attempt in range(max_retries):
-        selected = await select_text_in_editor(page, finding.anchor_text, finding.line_hint)
+        selected = await select_text_in_editor(page, finding.target_text, None)
         print(f"[editor]   attempt {attempt+1}: select_text={selected}")
         if not selected:
             await page.wait_for_timeout(250)
             continue
 
-        # Give Overleaf time to show its "Add comment" tooltip after selection
-        await page.wait_for_timeout(800)
+        # Wait for Overleaf's "Add comment" tooltip to appear after selection
+        try:
+            await page.wait_for_selector(
+                ".review-tooltip-add-comment-button, [class*='review-tooltip'] button",
+                state="visible",
+                timeout=2_000,
+            )
+        except Exception:
+            pass
 
         composer_open = await _open_overleaf_comment_composer(page)
         print(f"[editor]   attempt {attempt+1}: composer_open={composer_open}")
 
         if not composer_open:
-            # Try right-clicking to get context menu as another way to open composer
             try:
                 cm = page.locator(".cm-content")
                 if await cm.count() > 0:
                     await cm.first.click(button="right")
                     await page.wait_for_timeout(500)
-                    right_click_opened = await _is_comment_composer_open(page)
-                    if not right_click_opened:
-                        # Look for "Add comment" in any context menu
+                    if not await _is_comment_composer_open(page):
                         menu_item = page.locator("text=Add comment, [role='menuitem']:has-text('comment')")
                         if await menu_item.count() > 0 and await menu_item.first.is_visible():
                             await menu_item.first.click()
                             await page.wait_for_timeout(500)
-                            composer_open = await _is_comment_composer_open(page)
             except Exception:
                 pass
 
         posted = await _open_and_submit_overleaf_comment(page, comment_text)
         print(f"[editor]   attempt {attempt+1}: posted={posted}")
-        await page.wait_for_timeout(350)
         if posted:
             return True
 
@@ -337,35 +281,14 @@ async def post_comment_with_verification(page: Page, finding: ReviewFinding, max
             await page.keyboard.press("Escape")
         except Exception:
             pass
-        await page.reload(wait_until="domcontentloaded")
-        await page.wait_for_timeout(2000)
+        await page.wait_for_timeout(300)
 
     return False
 
 
 async def post_comment(page: Page, finding: ReviewFinding, file_map: dict[str, str] | None = None) -> bool:
-    active_file = await _get_active_file_name(page)
-    target_file = (finding.target_file or "").strip() or active_file
-    print(f"[editor] active={active_file!r} target={target_file!r}")
-
-    if target_file and active_file and target_file != active_file:
-        moved = await _navigate_to_file(page, target_file)
-        print(f"[editor] navigate to {target_file!r}: moved={moved}")
-        if not moved:
-            return False
-
-    expected_text = None
-    if file_map and target_file:
-        expected_text = file_map.get(target_file)
-
-    if expected_text is not None:
-        verified = await _verify_editor_contains(page, expected_text)
-        print(f"[editor] verify editor contains expected text: {verified}")
-        if not verified:
-            return False
-
     result = await post_comment_with_verification(page, finding)
-    print(f"[editor] post_comment_with_verification result: {result}")
+    print(f"[editor] post_comment result: {result}")
     return result
 
 
@@ -447,38 +370,17 @@ def _score_line_for_finding(line: str, finding: ReviewFinding, line_number: int 
     score = 0
     line_folded = _fold_spaces(line)
 
-    if finding.anchor_text and _literal_contains(line, finding.anchor_text):
+    if finding.target_text and _literal_contains(line, finding.target_text):
         score += 16
 
-    if finding.section_name and _literal_contains(line, finding.section_name):
-        score += 6
-
-    issue_tokens = [
+    body_tokens = [
         token.lower()
-        for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", finding.issue)
+        for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", finding.comment_body)
         if len(token) > 3
     ]
-    for token in issue_tokens:
+    for token in body_tokens[:6]:
         if token in line_folded:
             score += 1
-
-    suggestion_tokens = [
-        token.lower()
-        for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", finding.suggestion)
-        if len(token) > 3
-    ]
-    for token in suggestion_tokens[:4]:
-        if token in line_folded:
-            score += 1
-
-    if finding.line_hint and line_number:
-        distance = abs(line_number - finding.line_hint)
-        if distance == 0:
-            score += 20
-        elif distance == 1:
-            score += 10
-        elif distance == 2:
-            score += 5
 
     return score
 
@@ -493,27 +395,19 @@ def _resolve_best_source_line(latex_text: str, finding: ReviewFinding) -> str | 
 
     for chunk_label, lines in chunks:
         chunk_text = "\n".join(lines)
-        chunk_label_folded = _fold_spaces(chunk_label)
         chunk_text_folded = _fold_spaces(chunk_text)
         chunk_score = 0
 
-        if finding.section_name:
-            section_folded = _fold_spaces(finding.section_name)
-            if section_folded and section_folded in chunk_label_folded:
-                chunk_score += 10
-            elif section_folded and section_folded in chunk_text_folded:
-                chunk_score += 6
-
-        if finding.anchor_text:
-            if _literal_contains(chunk_text, finding.anchor_text):
+        if finding.target_text:
+            if _literal_contains(chunk_text, finding.target_text):
                 chunk_score += 12
 
-        issue_tokens = [
+        body_tokens = [
             token.lower()
-            for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", finding.issue)
+            for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", finding.comment_body)
             if len(token) > 3
         ]
-        for token in issue_tokens[:4]:
+        for token in body_tokens[:4]:
             if token in chunk_text_folded:
                 chunk_score += 1
 
@@ -539,8 +433,7 @@ def _build_search_candidates(line_text: str, finding: ReviewFinding) -> list[str
         if cleaned and cleaned not in candidates:
             candidates.append(cleaned)
 
-    add_candidate(finding.anchor_text)
-    add_candidate(finding.section_name or "")
+    add_candidate(finding.target_text)
     add_candidate(line_text)
 
     words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", line_text) if len(w) > 3]
@@ -907,19 +800,18 @@ async def _open_overleaf_comment_composer(page: Page) -> bool:
     if await _is_comment_composer_open(page):
         return True
 
-    # Ensure review mode is on
     await _ensure_reviewing_mode(page)
     await page.wait_for_timeout(300)
 
-    # CRITICAL: After native text selection, Overleaf shows a tooltip.
-    # Wait for it and click it.
+    # Overleaf often shows a floating tooltip before the comment box itself.
     tooltip_selectors = [
         ".review-tooltip-add-comment-button",
         "[class*='review-tooltip'] button",
         "button[class*='add-comment']",
         "[data-testid*='add-comment-tooltip']",
+        "[class*='tooltip'] [role='button']",
     ]
-    
+
     for selector in tooltip_selectors:
         locator = page.locator(selector)
         try:
@@ -931,19 +823,22 @@ async def _open_overleaf_comment_composer(page: Page) -> bool:
         except Exception:
             continue
 
-    # Fallback: try to find the button via JS (sometimes React portals it elsewhere)
+    # Fallback: find button via JS (React may portal it)
     try:
         clicked = await page.evaluate(
             """
             () => {
                 const btn = document.querySelector('.review-tooltip-add-comment-button');
                 if (btn) { btn.click(); return true; }
-                // Search by text content in case class names changed
                 const allBtns = Array.from(document.querySelectorAll('button, [role="button"]'));
-                const commentBtn = allBtns.find(b => 
-                    (b.textContent || '').toLowerCase().includes('add comment') ||
-                    (b.getAttribute('aria-label') || '').toLowerCase().includes('add comment')
-                );
+                const commentBtn = allBtns.find(b => {
+                    const text = (b.textContent || '').toLowerCase();
+                    const label = (b.getAttribute('aria-label') || '').toLowerCase();
+                    const title = (b.getAttribute('title') || '').toLowerCase();
+                    return text.includes('add comment') || label.includes('add comment') ||
+                        label.includes('comment') || title.includes('add comment') ||
+                        (text.includes('comment') && b.closest('[class*="tooltip"], [class*="review"]'));
+                });
                 if (commentBtn) { commentBtn.click(); return true; }
                 return false;
             }
@@ -956,9 +851,8 @@ async def _open_overleaf_comment_composer(page: Page) -> bool:
     except Exception:
         pass
 
-    # Last resort: keyboard shortcuts (macOS vs Linux/Windows)
-    shortcuts = ["Meta+Shift+A", "Control+Shift+A", "Meta+Shift+M", "Control+Shift+M"]
-    for shortcut in shortcuts:
+    # Last resort: keyboard shortcuts
+    for shortcut in ["Meta+Shift+A", "Control+Shift+A", "Meta+Shift+M", "Control+Shift+M"]:
         try:
             await page.keyboard.press(shortcut)
             await page.wait_for_timeout(500)
@@ -992,17 +886,14 @@ async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
             try:
                 if not await target.is_visible():
                     continue
-                
-                await target.click()  # Ensure focus
+                await target.click()
                 await page.wait_for_timeout(100)
-                
                 tag_name = await target.evaluate("el => el.tagName.toLowerCase()")
                 if tag_name == "textarea":
                     await target.fill(comment_text)
                 else:
-                    await target.fill("")  # Clear
+                    await target.fill("")
                     await page.keyboard.type(comment_text)
-                
                 filled = True
                 break
             except Exception:
@@ -1013,7 +904,6 @@ async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
     if not filled:
         return False
 
-    # Submit
     submit_selectors = [
         "button[type='submit']",
         ".review-panel-add-comment-buttons button.btn-primary",
@@ -1026,7 +916,6 @@ async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
         await page.wait_for_timeout(700)
         return not await _is_comment_composer_open(page)
 
-    # Fallback: Meta+Enter / Ctrl+Enter
     for shortcut in ["Meta+Enter", "Control+Enter"]:
         try:
             await page.keyboard.press(shortcut)
@@ -1059,7 +948,7 @@ async def _open_and_submit_overleaf_comment(page: Page, comment_text: str) -> bo
 def _issue_terms(finding: ReviewFinding) -> list[str]:
     tokens = [
         token
-        for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", finding.issue)
+        for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", finding.comment_body)
         if len(token) > 4
     ]
     if not tokens:
@@ -1080,10 +969,8 @@ async def _insert_finding_comment(page: Page, latex_text: str, finding: ReviewFi
     resolved_line = _resolve_best_source_line(latex_text, finding)
     search_terms = _build_search_candidates(resolved_line or "", finding)
 
-    print(f"   Finding: {finding.issue}")
-    print(f"   Anchor: {finding.anchor_text or '[none]'}")
-    if finding.line_hint:
-        print(f"   Line hint: {finding.line_hint}")
+    print(f"   Type: {finding.comment_type}")
+    print(f"   Target: {finding.target_text or '[none]'}")
     print(f"   Search terms: {search_terms[:3]}")
     if resolved_line:
         print(f"   Resolved line: {resolved_line[:140]}")
@@ -1103,7 +990,7 @@ async def _insert_finding_comment(page: Page, latex_text: str, finding: ReviewFi
             return
         await page.wait_for_timeout(200)
 
-    fallback_anchor = finding.anchor_text or resolved_line or finding.issue
+    fallback_anchor = finding.target_text or resolved_line or finding.comment_body[:60]
     fallback_selected = await _select_any_source_text(page, fallback_anchor)
     if fallback_selected:
         fallback_posted = await _open_and_submit_overleaf_comment(page, comment_text)
@@ -1118,8 +1005,8 @@ async def _insert_finding_comment(page: Page, latex_text: str, finding: ReviewFi
             print("   Overleaf native comment added (broad fallback)")
             return
 
-    print(f"⚠️ Could not place source comment for: {finding.issue}")
-    print(f"   Anchor: {finding.anchor_text or '[none]'}")
+    print(f"⚠️ Could not place source comment for: {finding.comment_body[:80]}")
+    print(f"   Target: {finding.target_text or '[none]'}")
     print("   Tried targeted and broad fallbacks, but submission failed.")
 
 
@@ -1127,94 +1014,13 @@ def _has_structured_findings(review: ReviewResult) -> bool:
     return bool(review.findings)
 
 
-async def generate_contextual_comments(latex_text: str, review: ReviewResult) -> dict:
-    """
-    Use AI to generate more contextual and specific comments based on the document content
-    """
-
-    # Prepare a prompt for the AI to generate better comments
-    prompt = f"""You are an expert academic reviewer. Based on your analysis, create specific, actionable comments for this LaTeX document.
-
-DOCUMENT ANALYSIS RESULTS:
-- Overall Score: {review.overall_score}/100
-- Major Issues Found: {review.major_issues}
-- Typos Found: {review.typos}
-- Document Metadata: {review.document_metadata.model_dump()}
-
-DOCUMENT CONTENT (first 1000 chars):
-{latex_text[:1000]}...
-
-Generate specific, actionable comments organized in sections. Focus on:
-1. Structure and organization
-2. Content quality and clarity
-3. Technical writing improvements
-4. Specific suggestions for each issue found
-
-Respond with JSON in this exact format:
-{{
-  "header_comment": "Brief overall assessment in one line",
-  "structural_comments": ["comment1", "comment2", ...],
-  "content_comments": ["comment1", "comment2", ...],
-  "technical_comments": ["comment1", "comment2", ...],
-  "specific_fixes": ["fix1", "fix2", ...]
-}}
-
-JSON response:"""
-
-    try:
-        if settings.ai_provider == "ollama":
-            async with httpx.AsyncClient(timeout=120.0) as client:
-                response = await client.post(
-                    f"{settings.ollama_base_url}/api/generate",
-                    json={
-                        "model": settings.ollama_model,
-                        "prompt": prompt,
-                        "stream": False,
-                    },
-                )
-                response.raise_for_status()
-                result = response.json()
-                ai_response = result.get("response", "")
-
-        else:
-            # Fallback for other providers
-            return _generate_basic_comments(review)
-
-        # Parse AI response
-        try:
-            return extract_json_object(ai_response)
-
-        except (json.JSONDecodeError, ValueError):
-            print("AI response parsing failed, using basic comments")
-            return _generate_basic_comments(review)
-
-    except Exception as e:
-        print(f"AI comment generation failed: {e}")
-        return _generate_basic_comments(review)
-
-
-def _generate_basic_comments(review: ReviewResult) -> dict:
-    """Generate basic structured comments as fallback"""
-    return {
-        "header_comment": f"Automated review completed - Score: {review.overall_score}/100",
-        "structural_comments": review.major_issues[:3] if review.major_issues else ["Document structure appears well-organized"],
-        "content_comments": ["Review content for clarity and academic tone"],
-        "technical_comments": ["Check formatting consistency throughout"],
-        "specific_fixes": review.typos[:5] if review.typos else ["No obvious typos detected"]
-    }
-
-
 async def add_inline_comments(page: Page, latex_text: str | dict[str, str], review: ReviewResult) -> dict[str, int]:
-    """
-    Enhanced AI-controlled comment insertion with contextual analysis
-    """
-
     file_map = latex_text if isinstance(latex_text, dict) else {"main.tex": latex_text}
     posted_count = 0
     failed_count = 0
 
     if _has_structured_findings(review):
-        print("🤖 Adding issue comments from structured findings...")
+        print("🤖 Adding comments from structured findings...")
         for finding in review.findings:
             posted = await post_comment(page, finding, file_map=file_map)
             if posted:
@@ -1223,28 +1029,20 @@ async def add_inline_comments(page: Page, latex_text: str | dict[str, str], revi
                 failed_count += 1
             await page.wait_for_timeout(300)
 
-        await page.wait_for_timeout(2000)
-        print(f"✅ Structured comments added! Score: {review.overall_score}/100")
+        await page.wait_for_timeout(1000)
+        print(f"✅ Comments done. posted={posted_count} failed={failed_count} score={review.overall_score}/100")
         return {"comments_posted": posted_count, "comments_failed": failed_count}
 
-    print("⚠️ No structured findings were available, so no comments were inserted.")
+    print("⚠️ No structured findings — no comments inserted.")
     return {"comments_posted": 0, "comments_failed": 0}
 
 
 async def add_inline_comments_advanced(page: Page, latex_text: str, review: ReviewResult) -> None:
-    """
-    Advanced version: Try to add inline comments next to specific issues.
-
-    This version attempts to find specific text patterns and add contextual comments
-    """
-
-    # First add the standard comments at the location of each finding.
     await add_inline_comments(page, latex_text, review)
-    print("✅ Advanced mode completed using native Overleaf comments only")
 
 
 async def delete_ai_generated_comments(page: Page) -> int:
-    prefixes = ["[CRITICAL]", "[MAJOR]", "[MINOR]", "[SUGGESTION]"]
+    prefixes = ["[REFERENCE]", "[LOGIC]", "[GRAMMAR]", "[STRUCTURE]", "[CRITICAL]", "[MAJOR]", "[MINOR]", "[SUGGESTION]"]
     removed = 0
 
     await page.wait_for_timeout(400)
@@ -1259,9 +1057,7 @@ async def delete_ai_generated_comments(page: Page) -> int:
                     if (!text) return false;
                     return prefixes.some((prefix) => text.startsWith(prefix));
                 });
-
                 if (!target) return false;
-
                 target.click();
                 return true;
             }

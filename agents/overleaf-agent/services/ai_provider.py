@@ -11,6 +11,10 @@ class AIProvider:
             return await self._generate_text_ollama(prompt)
         elif self.provider == "gemini":
             return await self._generate_text_gemini(prompt)
+        elif self.provider == "openai":
+            return await self._generate_text_openai(prompt)
+        elif self.provider == "nvidia_nim":
+            return await self._generate_text_nvidia_nim(prompt)
         else:
             raise ValueError(f"Unknown AI provider: {self.provider}")
 
@@ -32,6 +36,41 @@ class AIProvider:
             response.raise_for_status()
             result = response.json()
             return result.get("response", "")
+
+    async def _generate_text_openai(self, prompt: str) -> str:
+        """Generate text using OpenAI-compatible API (OpenAI, Azure, etc.)."""
+        if not settings.openai_api_key:
+            raise ValueError("OPENAI_API_KEY is not set.")
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={"Authorization": f"Bearer {settings.openai_api_key}"},
+                json={
+                    "model": settings.openai_model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0,
+                },
+            )
+            response.raise_for_status()
+            return response.json()["choices"][0]["message"]["content"]
+
+    async def _generate_text_nvidia_nim(self, prompt: str) -> str:
+        """Generate text using NVIDIA NIM (OpenAI-compatible endpoint)."""
+        api_key = settings.resolved_nvidia_nim_api_key
+        if not api_key:
+            raise ValueError("NVIDIA_NIM_API_KEY (or NIM_API_KEY) is not set.")
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(
+                f"{settings.resolved_nvidia_nim_base_url.rstrip('/')}/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={
+                    "model": settings.resolved_nvidia_nim_model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0,
+                },
+            )
+            response.raise_for_status()
+            return response.json()["choices"][0]["message"]["content"]
 
     async def _generate_text_gemini(self, prompt: str) -> str:
         """Generate text using Google Gemini API."""

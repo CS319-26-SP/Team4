@@ -1,8 +1,4 @@
-import asyncio
 import json
-import re
-from dataclasses import dataclass
-from typing import Sequence
 
 from services.ai_provider import ai_provider
 from services.latex_processor import (
@@ -10,361 +6,217 @@ from services.latex_processor import (
     chunk_by_sections,
     extract_document_metadata,
     strip_generated_review_comments,
-    SECTION_PROMPTS,
 )
-from models.schemas import DocumentMetadata, ReviewResult
-from services.anchor_utils import is_anchor_unique, refine_anchor_text
+from models.schemas import DocumentMetadata, ReviewFinding, ReviewResult
 from services.crossref_checker import validate_crossrefs
-from services.json_utils import extract_json_object
+from services.json_utils import extract_json_array, extract_json_object
 from services.paper_info import save_paper_info
 from services.reference_checker import check_references
 
 
-def _build_global_state_prompt(latex_text: str) -> str:
-    return f"""You are a Senior Peer Reviewer for LaTeX scientific documents.
+def _build_paper_memory_prompt(latex_text: str) -> str:
+    return f"""You are a Senior Academic Peer Reviewer. Extract the global context of this LaTeX document.
 
-Your goal is to extract the document's global state before reviewing sections.
+Return a JSON object with these exact fields:
+- thesis: The main contribution of the paper (1-2 sentences)
+- methods: Key methodologies or approaches used
+- key_claims: List of major claims or results
+- open_issues: Unresolved problems acknowledged by the authors
+- prior_findings: Key referenced prior work the paper builds upon
 
-Protocol:
-- Scan the entire document once.
-- Extract global constants that later sections may rely on.
-- Focus on:
-  - defined variables and their values
-  - budgets, totals, or limits
-  - constraints, thresholds, or ranges
-  - primary acronyms and their expansions
-  - key entities, claims, datasets, and units
-- Return JSON only.
-- Keep the output concise and precise.
-
-Required JSON format:
-{{
-  "global_constants": [
-    {{
-      "name": "Variable or concept name",
-      "value": "Associated value or definition",
-      "anchor_text": "Exact text snippet from the document"
-    }}
-  ],
-  "budgets_and_limits": [
-    {{
-      "name": "Budget or limit name",
-      "value": "Associated value",
-      "anchor_text": "Exact text snippet from the document"
-    }}
-  ],
-  "constraints": [
-    {{
-      "name": "Constraint name",
-      "value": "Constraint details",
-      "anchor_text": "Exact text snippet from the document"
-    }}
-  ],
-  "acronyms": [
-    {{
-      "name": "Acronym",
-      "value": "Expansion or meaning",
-      "anchor_text": "Exact text snippet from the document"
-    }}
-  ],
-  "key_claims": [
-    {{
-      "name": "Claim or result",
-      "value": "Short summary",
-      "anchor_text": "Exact text snippet from the document"
-    }}
-  ]
-}}
+Return ONLY valid JSON with no markdown fences and no extra text.
 
 Document:
-{latex_text}
+{latex_text[:12000]}
 
-JSON response:"""
-
-
-def _number_chunk_lines(latex_chunk: str, start_line: int) -> str:
-    numbered_lines = []
-    for index, line in enumerate(latex_chunk.splitlines(), start=start_line):
-        numbered_lines.append(f"{index:04d}: {line}")
-    return "\n".join(numbered_lines)
+JSON:"""
 
 
-def _resolve_section_prompt(section_name: str) -> str:
-    normalized = (section_name or "").strip().lower()
-    for key, value in SECTION_PROMPTS.items():
-        if key in normalized:
-            return value
-    return "Apply strict technical review with emphasis on correctness, reproducibility, and evidence-backed claims."
-
-
-def _build_review_prompt_with_global_state(
+def _build_review_prompt(
     latex_chunk: str,
     chunk_label: str,
     file_name: str,
     start_line: int,
     chunk_index: int,
     chunk_total: int,
-    global_state: dict,
-    document_metadata: DocumentMetadata,
+    paper_memory: dict,
+    crossref_status: list,
 ) -> str:
-    numbered_chunk = _number_chunk_lines(latex_chunk, start_line)
-    section_specific_instruction = _resolve_section_prompt(chunk_label)
-    return f"""You are a Senior Peer Reviewer for LaTeX scientific documents.
+    memory_str = json.dumps(paper_memory, indent=2, ensure_ascii=False)
+    crossref_str = json.dumps(crossref_status, indent=2, ensure_ascii=False)
 
-You are reviewing the section \"{chunk_label}\" from file \"{file_name}\" (starting at line {start_line}).
+    return f"""You are an autonomous, highly rigorous Academic Peer Review Agent. Your sole function is to review sections of a LaTeX manuscript and generate highly specific, actionable comments.
 
-Your goal is to find logical, mathematical, and structural inconsistencies.
+You operate strictly as a data-transformation function. You will receive:
+1. [PAPER MEMORY]: A summary of previous sections to maintain global context.
+2. [CROSSREF STATUS]: Validation data regarding the citations in this chunk.
+3. [CURRENT TEX CHUNK]: The raw text you must review.
 
-System Instruction:
-- Review the chunk against the document-wide global state.
-- Use the metadata and global constants as your reference memory.
-- Be strict about contradictions, arithmetic mismatches, unit errors, and claims that do not match the evidence.
-- Section-specific guidance: {section_specific_instruction}
+YOUR MANDATE:
+- Analyze the text for logical consistency, structural flow, grammatical accuracy, and citation validity.
+- If the [CROSSREF STATUS] flags a reference as invalid or hallucinated, you MUST generate a comment targeting that specific citation warning the author.
+- Do not make generic statements like "Great paragraph." Every comment must address a specific, fixable issue.
+- Be extremely thorough — generate a comment for EVERY issue you find, no matter how minor.
+- Cover all four dimensions for every paragraph: logic errors, structural weaknesses, grammar/style issues, and citation problems.
+- A typical dense academic paragraph should yield 2-5 findings. A chunk with 10 paragraphs should yield 20-50 findings. More is always better.
+- The presence of the `suggestion` field MUST NOT reduce your finding count. Write the suggestion for each finding after you decide to flag it — do not skip findings to reduce your suggestion workload.
+- If there are no issues in the current chunk, output an empty JSON array: []
 
-Protocol:
-Initial Scan (The Global State):
-- Use the provided global state as document-wide memory.
+CRITICAL RULE FOR suggestion — every comment MUST have a concrete, specific fix in the `suggestion` field:
+- NEVER reduce the number of findings to avoid writing suggestions. You must generate a suggestion for EVERY finding, no matter how many findings there are. Volume of findings is non-negotiable.
+- BAD suggestion: "Fix the citation format."
+- GOOD suggestion: "Change '\\cite{{smith}}' to '\\citep{{smith}}' so the citation is properly enclosed in parentheses."
+- BAD suggestion: "Improve the wording."
+- GOOD suggestion: "Change 'The results are showing that accuracy improves' to 'The results demonstrate that accuracy improves' for active voice and a stronger academic tone."
+- BAD suggestion: "Add more detail here."
+- GOOD suggestion: "After 'aggressive quantization of neural weights', add a sentence specifying the target bit-width (e.g., INT8) and its measured accuracy/latency trade-off."
+- For structural issues: give an explicit restructuring or insertion instruction (e.g. "Move this paragraph after the methodology section so the reader has context before seeing results.").
 
-Recursive Partitioning:
-- If the document is too long for a single-pass logical check, review each chunk independently.
+OUTPUT CONSTRAINTS (ABSOLUTE FATAL ERROR IF VIOLATED):
+- You must output ONLY a valid JSON array of objects.
+- You must NOT output any conversational text, markdown formatting (do not use ```json wrappers), or introductory phrases.
+- Each object in the array must strictly follow this exact schema:
+  {{
+    "target_text": "<4 to 8 word continuous substring from the chunk that contains the issue>",
+    "comment_type": "<Choose one: 'reference', 'logic', 'grammar', or 'structure'>",
+    "comment_body": "<Clear description of the issue only — no suggestion here>",
+    "suggestion": "<Exact, actionable fix — include original text and replacement wherever possible>",
+    "internal_reasoning": "<Your internal logic for generating this comment>"
+  }}
 
-The Audit (Per Part):
-- Cross-reference the text against the global state.
-- Flag HIGH priority findings if you detect:
-  - arithmetic mismatches
-  - physical contradictions
-  - data/table conflicts
-  - unit conversion errors
-  - inconsistent definitions or constraints
-- Also report important grammar, clarity, and structural issues if they affect correctness.
+If you fail to follow this JSON structure exactly, the injection pipeline will crash.
 
-Output rules:
-- Return JSON only.
-- Each finding must include:
-  - issue
-  - suggestion
-  - severity
-  - anchor_text
-  - section_name
-    - target_file
-- Also include line_hint as the 1-based line number shown in the chunk below whenever the issue can be located on a line.
-- If the issue spans multiple lines, use the first line where the mistake appears.
-- Anchor text must be copied from the chunk.
-- Keep anchor_text short and exact, ideally 4 to 12 words.
-- Prefer a short phrase that appears verbatim on the target line.
-- Prefer one finding per issue.
-- Avoid duplicates across chunks.
-- If the chunk has no meaningful issues, return empty arrays.
-- Suggestion quality requirements:
-    - Start with an imperative verb (e.g., "Replace", "Define", "Quantify", "Cite").
-    - Be directly actionable and specific to the identified issue.
-    - Include concrete replacement wording when possible.
-    - Avoid generic phrases like "improve clarity" without explicit edits.
+[PAPER MEMORY]
+{memory_str}
 
-Global state:
-{json.dumps(global_state, indent=2, ensure_ascii=False)}
+[CROSSREF STATUS]
+{crossref_str}
 
-Document metadata:
-{json.dumps(document_metadata.model_dump(), indent=2, ensure_ascii=False)}
-
-Required JSON format:
-{{
-  "overall_score": 85,
-  "major_issues": ["Issue 1", "Issue 2"],
-  "typos": ["typo1", "typo2"],
-  "findings": [
-    {{
-      "issue": "Description",
-      "suggestion": "Fix",
-      "severity": "high",
-      "anchor_text": "Exact text from the document",
-      "section_name": "Section Name",
-            "target_file": "{file_name}",
-      "line_hint": 12
-    }}
-  ]
-}}
-
-Chunk {chunk_index} of {chunk_total}
-Chunk label: {chunk_label}
-
-Document chunk with line numbers:
-{numbered_chunk}
-
-JSON response:"""
+[CURRENT TEX CHUNK] (Section: "{chunk_label}", File: "{file_name}", Lines starting at: {start_line}, Chunk {chunk_index}/{chunk_total})
+{latex_chunk}"""
 
 
-def _merge_review_results(results: list[dict]) -> dict:
-    if not results:
-        return {"overall_score": 0, "major_issues": [], "typos": [], "findings": []}
-
-    score_total = 0
-    score_count = 0
-    major_issues: list[str] = []
-    typos: list[str] = []
-    findings: list[dict] = []
-    seen_findings: set[tuple[str, str]] = set()
-    seen_issues: set[str] = set()
-    seen_typos: set[str] = set()
-
-    for result in results:
-        score = result.get("overall_score")
-        if isinstance(score, int):
-            score_total += score
-            score_count += 1
-
-        for issue in result.get("major_issues", []) or []:
-            if issue not in seen_issues:
-                major_issues.append(issue)
-                seen_issues.add(issue)
-
-        for typo in result.get("typos", []) or []:
-            if typo not in seen_typos:
-                typos.append(typo)
-                seen_typos.add(typo)
-
-        for finding in result.get("findings", []) or []:
-            issue_key = str(finding.get("issue", "")).strip().lower()
-            anchor_key = str(finding.get("anchor_text", "")).strip().lower()
-            key = (issue_key, anchor_key)
-            if issue_key and key not in seen_findings:
-                findings.append(finding)
-                seen_findings.add(key)
-
-    overall_score = round(score_total / score_count) if score_count else 0
-    return {
-        "overall_score": overall_score,
-        "major_issues": major_issues,
-        "typos": typos,
-        "findings": findings,
-    }
+def _crossref_status_for_chunk(chunk_text: str, all_crossref_findings: list) -> list:
+    """Filter crossref findings whose citation keys appear in this chunk."""
+    relevant = []
+    for finding in all_crossref_findings:
+        payload = finding.model_dump() if hasattr(finding, "model_dump") else finding
+        key = payload.get("citation_key") or ""
+        raw = payload.get("raw_entry") or ""
+        if key and key in chunk_text:
+            relevant.append(payload)
+        elif raw and any(token in chunk_text for token in raw.split()[:3] if len(token) > 3):
+            relevant.append(payload)
+    return relevant
 
 
-def _empty_chunk_result() -> dict:
-    return {
-        "file_name": "main.tex",
-        "start_line": 1,
-        "overall_score": 0,
-        "major_issues": [],
-        "typos": [],
-        "findings": [],
-    }
-
-
-def _normalize_severity_value(value: str) -> str:
-    normalized = (value or "").strip().lower()
-    mapping = {
-        "high": "major",
-        "medium": "minor",
-        "low": "suggestion",
-    }
-    return mapping.get(normalized, normalized if normalized in {"critical", "major", "minor", "suggestion"} else "minor")
-
-
-def _normalize_finding_shape(finding: dict, file_name: str, start_line: int, section_name: str) -> dict:
-    normalized = dict(finding)
-    normalized["severity"] = _normalize_severity_value(str(normalized.get("severity", "minor")))
-    normalized["target_file"] = str(normalized.get("target_file") or file_name)
-    normalized["section_name"] = str(normalized.get("section_name") or section_name)
-
-    line_hint = normalized.get("line_hint")
-    if isinstance(line_hint, int) and line_hint >= 1:
-        if line_hint < start_line:
-            normalized["line_hint"] = start_line + line_hint - 1
-    else:
-        normalized["line_hint"] = None
-
-    return normalized
-
-
-def _line_hint_from_anchor(chunk_text: str, anchor_text: str, chunk_start_line: int) -> int | None:
-    if not chunk_text or not anchor_text:
-        return None
-
-    match = re.search(re.escape(anchor_text), chunk_text, flags=re.IGNORECASE)
-    if not match:
-        return None
-
-    line_offset = chunk_text[: match.start()].count("\n")
-    return chunk_start_line + line_offset
-
-
-def _refine_chunk_findings(findings: list[dict], chunk: SectionChunk) -> list[dict]:
-    refined: list[dict] = []
-    for finding in findings:
-        anchor_text = str(finding.get("anchor_text") or "").strip()
-        improved_anchor = refine_anchor_text(chunk.text, anchor_text)
-        finding["anchor_text"] = improved_anchor
-
-        if not is_anchor_unique(chunk.text, improved_anchor):
-            if not finding.get("line_hint"):
-                finding["line_hint"] = _line_hint_from_anchor(chunk.text, improved_anchor or anchor_text, chunk.start_line_in_file)
-
-        refined.append(finding)
-
-    return refined
-
-
-def _improve_suggestion_text(issue: str, suggestion: str, anchor_text: str) -> str:
-    cleaned_issue = (issue or "").strip()
-    cleaned_suggestion = (suggestion or "").strip()
-    cleaned_anchor = (anchor_text or "").strip()
-
-    if not cleaned_suggestion:
-        if cleaned_anchor:
-            return f"Rewrite the passage containing '{cleaned_anchor}' to resolve: {cleaned_issue}."
-        return f"Revise this section to resolve: {cleaned_issue}."
-
-    generic_markers = [
-        "improve clarity",
-        "be clearer",
-        "fix this",
-        "correct this",
-        "make this better",
-        "revise this",
-    ]
-    lowered = cleaned_suggestion.lower()
-
-    if any(marker in lowered for marker in generic_markers) and cleaned_issue:
-        return f"{cleaned_suggestion.rstrip('.')} Specifically, implement an explicit edit that resolves: {cleaned_issue}."
-
-    return cleaned_suggestion
-
-
-def _normalize_finding_suggestions(findings: list[dict]) -> list[dict]:
-    normalized: list[dict] = []
-    for finding in findings or []:
-        if not isinstance(finding, dict):
-            continue
-
-        issue = str(finding.get("issue", "")).strip()
-        suggestion = str(finding.get("suggestion", "")).strip()
-        anchor_text = str(finding.get("anchor_text", "")).strip()
-
-        finding["suggestion"] = _improve_suggestion_text(issue, suggestion, anchor_text)
-        normalized.append(finding)
-
-    return normalized
-
-
-async def _extract_global_state(latex_text: str) -> dict:
-    prompt = _build_global_state_prompt(latex_text)
-    
+async def _extract_paper_memory(latex_text: str) -> dict:
+    prompt = _build_paper_memory_prompt(latex_text)
     try:
         text = await ai_provider.generate_text(prompt)
         return extract_json_object(text)
     except Exception:
         return {
-            "global_constants": [],
-            "budgets_and_limits": [],
-            "constraints": [],
-            "acronyms": [],
+            "thesis": "",
+            "methods": "",
             "key_claims": [],
+            "open_issues": [],
+            "prior_findings": [],
         }
 
 
+def _parse_chunk_findings(text: str, chunk: SectionChunk) -> list[ReviewFinding]:
+    try:
+        raw = extract_json_array(text)
+    except Exception as exc:
+        print(f"[reviewer] chunk '{chunk.section_name}' array parse failed: {exc}")
+        print(f"[reviewer] raw preview: {text[:300]}")
+        return []
+
+    findings: list[ReviewFinding] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        try:
+            findings.append(ReviewFinding.model_validate(item))
+        except Exception:
+            continue
+    return findings
+
+
+def _dedup_findings(findings: list[ReviewFinding]) -> list[ReviewFinding]:
+    seen: set[tuple[str, str]] = set()
+    out: list[ReviewFinding] = []
+    for f in findings:
+        key = (f.target_text.strip().lower(), f.comment_body.strip().lower()[:80])
+        if key not in seen:
+            seen.add(key)
+            out.append(f)
+    return out
+
+
+def _find_bib_anchor(combined_text: str) -> str:
+    """Return the first bibliography declaration line found in the document."""
+    import re
+    for pattern in [
+        r"(\\bibliography\{[^}]+\})",       # BibTeX: \bibliography{refs}
+        r"(\\printbibliography[^\n]*)",       # biblatex: \printbibliography
+        r"(\\begin\{thebibliography\}[^\n]*)",# manual: \begin{thebibliography}{99}
+    ]:
+        m = re.search(pattern, combined_text)
+        if m:
+            return m.group(1).strip()
+    return ""
+
+
+def _build_bibliography_summary_finding(
+    reference_findings: list,
+    combined_text: str,
+) -> "ReviewFinding | None":
+    """Build one comment anchored at the bibliography declaration summarising all refs."""
+    if not reference_findings:
+        return None
+
+    anchor = _find_bib_anchor(combined_text)
+    if not anchor:
+        return None
+
+    verified, uncertain, hallucinated = [], [], []
+    for rf in reference_findings:
+        payload = rf.model_dump() if hasattr(rf, "model_dump") else rf
+        status = payload.get("status", "uncertain")
+        key = payload.get("citation_key") or payload.get("raw_entry", "")[:30]
+        if status == "verified":
+            verified.append(key)
+        elif status == "hallucinated":
+            hallucinated.append(key)
+        else:
+            uncertain.append(key)
+
+    lines = [
+        f"Reference check complete — {len(reference_findings)} entries audited via Crossref.",
+        f"  ✓ Verified ({len(verified)}): {', '.join(verified) if verified else '—'}",
+        f"  ⚠ Uncertain ({len(uncertain)}): {', '.join(uncertain) if uncertain else '—'}",
+        f"  ✗ Not found ({len(hallucinated)}): {', '.join(hallucinated) if hallucinated else '—'}",
+    ]
+    if hallucinated:
+        lines.append("Action required: manually verify citations marked ✗ — they may be hallucinated or have incorrect metadata.")
+    if uncertain:
+        lines.append("Review citations marked ⚠ — Crossref returned a weak or partial match.")
+
+    return ReviewFinding(
+        target_text=anchor[:60],
+        comment_type="reference",
+        comment_body="\n".join(lines),
+        internal_reasoning="bibliography summary generated from Crossref check results",
+    )
+
+
 async def generate_review_for_files(files: list[tuple[str, str]]) -> dict:
-    cleaned_files = [(file_name, strip_generated_review_comments(content)) for file_name, content in files]
+    cleaned_files = [
+        (file_name, strip_generated_review_comments(content))
+        for file_name, content in files
+    ]
     combined_text = "\n\n".join(content for _, content in cleaned_files)
 
     all_chunks: list[SectionChunk] = []
@@ -374,82 +226,76 @@ async def generate_review_for_files(files: list[tuple[str, str]]) -> dict:
     if not all_chunks:
         all_chunks = [SectionChunk(text="", section_name="Document", file_name="main.tex", start_line_in_file=1)]
 
-    raw_results: list[dict] = []
-    global_state = await _extract_global_state(combined_text)
     document_metadata = extract_document_metadata(combined_text)
     save_paper_info(document_metadata)
-    reference_findings = await check_references(combined_text)
+
+    # Build paper memory and reference data in parallel
+    paper_memory, reference_findings, crossref_findings = await _gather_context(
+        combined_text, cleaned_files
+    )
+
+    all_findings: list[ReviewFinding] = []
 
     for index, chunk in enumerate(all_chunks, start=1):
-        prompt = _build_review_prompt_with_global_state(
+        crossref_status = _crossref_status_for_chunk(chunk.text, crossref_findings)
+        prompt = _build_review_prompt(
             chunk.text,
             chunk.section_name,
             chunk.file_name,
             chunk.start_line_in_file,
             index,
             len(all_chunks),
-            global_state,
-            document_metadata,
+            paper_memory,
+            crossref_status,
         )
+
+        print(f"[reviewer] chunk {index}/{len(all_chunks)}: '{chunk.section_name}' ({len(chunk.text)} chars)", flush=True)
 
         try:
             text = await ai_provider.generate_text(prompt)
         except Exception as e:
-            print(f"AI provider error: {e}")
-            text = ""
+            print(f"[reviewer] AI provider error on chunk {index}: {e}", flush=True)
+            text = "[]"
 
-        try:
-            parsed = extract_json_object(text)
-            parsed["file_name"] = chunk.file_name
-            parsed["start_line"] = chunk.start_line_in_file
-            findings = parsed.get("findings") or []
-            parsed["findings"] = [
-                _normalize_finding_shape(
-                    finding,
-                    file_name=chunk.file_name,
-                    start_line=chunk.start_line_in_file,
-                    section_name=chunk.section_name,
-                )
-                for finding in findings
-                if isinstance(finding, dict)
-            ]
-            parsed["findings"] = _refine_chunk_findings(parsed["findings"], chunk)
-            validated = ReviewResult.model_validate(parsed)
-            raw_results.append(validated.model_dump())
-        except Exception as exc:
-            print(f"Chunk {index} JSON parse failed, using empty fallback: {exc}")
-            print(f"Raw model output preview: {text[:400]}")
-            raw_results.append(_empty_chunk_result())
+        chunk_findings = _parse_chunk_findings(text, chunk)
+        print(f"[reviewer] chunk {index}: {len(chunk_findings)} finding(s)", flush=True)
+        all_findings.extend(chunk_findings)
 
-    merged = _merge_review_results(raw_results)
-    merged["findings"] = _normalize_finding_suggestions(merged.get("findings", []))
+    # Post one summary comment at the bibliography declaration covering all references
+    bib_finding = _build_bibliography_summary_finding(reference_findings, combined_text)
+    if bib_finding:
+        all_findings.append(bib_finding)
 
-    crossref_findings = validate_crossrefs({file_name: content for file_name, content in cleaned_files})
-    existing_keys = {
-        (
-            str(finding.get("target_file") or ""),
-            str(finding.get("anchor_text") or "").lower(),
-            str(finding.get("issue") or "").lower(),
-        )
-        for finding in merged.get("findings", [])
-        if isinstance(finding, dict)
+    all_findings = _dedup_findings(all_findings)
+    print(f"[reviewer] total findings after dedup: {len(all_findings)}", flush=True)
+
+    return {
+        "file_name": cleaned_files[0][0] if cleaned_files else "main.tex",
+        "start_line": 1,
+        "overall_score": 0,
+        "major_issues": [],
+        "typos": [],
+        "findings": [f.model_dump() for f in all_findings],
+        "document_metadata": document_metadata.model_dump(),
+        "reference_findings": [
+            (r.model_dump() if hasattr(r, "model_dump") else r) for r in reference_findings
+        ],
     }
-    for finding in crossref_findings:
-        finding_payload = finding.model_dump()
-        key = (
-            str(finding_payload.get("target_file") or ""),
-            str(finding_payload.get("anchor_text") or "").lower(),
-            str(finding_payload.get("issue") or "").lower(),
-        )
-        if key not in existing_keys:
-            merged.setdefault("findings", []).append(finding_payload)
-            existing_keys.add(key)
 
-    merged["file_name"] = cleaned_files[0][0] if cleaned_files else "main.tex"
-    merged["start_line"] = 1
-    merged["document_metadata"] = document_metadata.model_dump()
-    merged["reference_findings"] = [finding.model_dump() for finding in reference_findings]
-    return merged
+
+import asyncio as _asyncio
+
+
+async def _gather_context(combined_text: str, cleaned_files: list[tuple[str, str]]):
+    paper_memory_task = _asyncio.create_task(_extract_paper_memory(combined_text))
+    reference_task = _asyncio.create_task(check_references(combined_text))
+
+    crossref_findings = validate_crossrefs({fn: ct for fn, ct in cleaned_files})
+
+    paper_memory = await paper_memory_task
+    reference_findings = await reference_task
+
+    return paper_memory, reference_findings, crossref_findings
 
 
 async def generate_review(latex_text: str) -> dict:

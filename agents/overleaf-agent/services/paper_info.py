@@ -1,10 +1,12 @@
 import json
+import os
 from pathlib import Path
 
 from models.schemas import DocumentMetadata
 
 
-PAPER_INFO_FILE = Path(__file__).resolve().parents[1] / "paper_info.json"
+_DATA_DIR = Path(os.environ.get("AGENT_DATA_DIR", Path(__file__).resolve().parents[1] / "data"))
+PAPER_INFO_FILE = _DATA_DIR / "paper_info.json"
 
 
 def save_paper_info(metadata: DocumentMetadata) -> None:

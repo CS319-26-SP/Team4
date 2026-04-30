@@ -1,10 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
+import logging
 import shutil
 import os
+from uuid import UUID
+
+import httpx
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status, UploadFile, File
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_db_session
+from app.core.config import settings
+from app.core.db import SessionLocal, get_db_session
 from app.core.dependencies import get_current_user
 from app.models.lab import Lab
 from app.models.user import User
@@ -17,6 +22,75 @@ from app.utils.email import (
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
+async def _fill_paper_from_overleaf(paper_id: UUID, overleaf_url: str) -> None:
+    """Background task: call the overleaf-agent metadata endpoint and backfill paper fields."""
+    agent_url = f"{settings.overleaf_agent_url}/api/v1/quick-metadata"
+    try:
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            resp = await client.post(agent_url, json={"overleaf_url": overleaf_url})
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as exc:
+        logger.warning("overleaf-agent metadata call failed for paper %s: %s", paper_id, exc)
+        return
+
+    title: str | None = data.get("title")
+    abstract: str | None = data.get("abstract")
+    subject_area: str | None = data.get("subject_area")
+    authors: list[str] = data.get("authors") or []
+
+    if not any([title, abstract, subject_area, authors]):
+        return
+
+    try:
+        async with SessionLocal() as db:
+            result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+            paper = result.scalar_one_or_none()
+            if paper is None:
+                return
+            if title and paper.title == "Untitled":
+                paper.title = title[:500]
+            if abstract and not paper.short_description:
+                paper.short_description = abstract
+            if subject_area and not paper.subject_area:
+                paper.subject_area = subject_area[:255]
+            for name in authors:
+                if name:
+                    db.add(CoAuthor(paper_id=paper_id, name=name[:255], email=""))
+            await db.commit()
+            logger.info("Metadata backfilled for paper %s", paper_id)
+    except Exception as exc:
+        logger.warning("DB backfill failed for paper %s: %s", paper_id, exc)
+
+
+async def _run_reference_check(paper_id: UUID, overleaf_url: str) -> None:
+    """Background task: call agent /reference-check and store findings in DB."""
+    agent_url = f"{settings.overleaf_agent_url}/api/v1/reference-check"
+    try:
+        async with httpx.AsyncClient(timeout=300.0) as client:
+            resp = await client.post(agent_url, json={"overleaf_url": overleaf_url})
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as exc:
+        logger.warning("reference-check failed for paper %s: %s", paper_id, exc)
+        return
+    findings = data.get("findings")
+    if not findings:
+        return
+    try:
+        async with SessionLocal() as db:
+            result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+            paper = result.scalar_one_or_none()
+            if paper is None:
+                return
+            paper.reference_findings = findings
+            await db.commit()
+            logger.info("Reference findings stored for paper %s (%d entries)", paper_id, len(findings))
+    except Exception as exc:
+        logger.warning("DB reference_findings write failed for paper %s: %s", paper_id, exc)
 
 
 # ---------------------------------------------------------------------------
@@ -35,7 +109,7 @@ class CoAuthorSchema(BaseModel):
 
 
 class PaperCreate(BaseModel):
-    title: str
+    title: Optional[str] = None
     short_description: Optional[str] = None
     subject_area: Optional[str] = None
     keywords: Optional[list[str]] = None
@@ -72,6 +146,7 @@ class PaperOut(BaseModel):
     feedback_file_name: Optional[str] = None
     feedback_file_path: Optional[str] = None
     venue_id: Optional[UUID] = None
+    reference_findings: Optional[list] = None
     created_at: Optional[datetime] = None
     submitted_at: Optional[datetime] = None
 
@@ -155,6 +230,7 @@ async def get_paper(
 @router.post("", response_model=PaperOut, status_code=201)
 async def create_paper(
     payload: PaperCreate,
+    bg: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     active_lab: Lab = Depends(get_active_non_guest_member),
     db: AsyncSession = Depends(get_db_session),
@@ -191,7 +267,7 @@ async def create_paper(
         author_ids.append(director_row)
 
     paper = Paper(
-        title=payload.title,
+        title=payload.title or "Untitled",
         short_description=payload.short_description,
         author_ids=author_ids,
         status="draft",
@@ -215,6 +291,11 @@ async def create_paper(
 
     await db.commit()
     await db.refresh(paper)
+
+    if payload.overleaf_link:
+        bg.add_task(_fill_paper_from_overleaf, paper.paper_id, payload.overleaf_link)
+        bg.add_task(_run_reference_check, paper.paper_id, payload.overleaf_link)
+
     return paper
 
 

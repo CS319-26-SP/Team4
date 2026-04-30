@@ -64,3 +64,35 @@ def extract_json_object(text: str) -> dict:
     except json.JSONDecodeError:
         repaired = _repair_json_text(payload)
         return json.loads(repaired)
+
+
+def extract_json_array(text: str) -> list:
+    """Extract and parse a JSON array from mixed model output."""
+    cleaned = text.strip()
+
+    # Strip markdown code fences
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        lines = [l for l in lines if not l.strip().startswith("```")]
+        cleaned = "\n".join(lines).strip()
+
+    # Find outermost array
+    start = cleaned.find("[")
+    end = cleaned.rfind("]")
+    if start == -1 or end == -1:
+        # Maybe model returned an object with a findings key
+        try:
+            obj = extract_json_object(cleaned)
+            for key in ("findings", "comments", "results"):
+                if isinstance(obj.get(key), list):
+                    return obj[key]
+        except Exception:
+            pass
+        raise ValueError("Model response did not contain a JSON array.")
+
+    payload = cleaned[start : end + 1]
+    try:
+        return json.loads(payload)
+    except json.JSONDecodeError:
+        repaired = _repair_json_text(payload)
+        return json.loads(repaired)

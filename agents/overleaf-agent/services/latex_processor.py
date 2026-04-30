@@ -22,9 +22,11 @@ class SectionChunk:
     start_line_in_file: int
 
 SECTION_HEADING_RE = re.compile(
-    r"^\s*\\(?:section|subsection|subsubsection|paragraph)\*?\{([^}]*)\}",
+    r"^\s*\\(?:chapter|section|subsection|subsubsection|paragraph)\*?\{([^}]*)\}",
     re.IGNORECASE,
 )
+# Also detect \begin{thebibliography} as a section boundary
+BIB_ENV_RE = re.compile(r"^\s*\\begin\{thebibliography\}", re.IGNORECASE)
 BEGIN_ENV_RE = re.compile(r"\\begin\{([^}]+)\}")
 END_ENV_RE = re.compile(r"\\end\{([^}]+)\}")
 
@@ -52,6 +54,14 @@ def extract_document_metadata(latex_text: str) -> DocumentMetadata:
 
     return DocumentMetadata(title=title, authors=authors, abstract=abstract)
 
+
+def extract_keywords(latex_text: str) -> list[str]:
+    kw_match = re.search(r"\\keywords\{([^}]*)\}", latex_text, re.DOTALL | re.IGNORECASE)
+    if not kw_match:
+        return []
+    return [p.strip() for p in re.split(r"[,;]", kw_match.group(1)) if p.strip()]
+
+
 def _iter_section_spans(lines: Sequence[str]) -> list[tuple[str, int, int]]:
     spans: list[tuple[str, int, int]] = []
     current_name = "Document"
@@ -59,14 +69,18 @@ def _iter_section_spans(lines: Sequence[str]) -> list[tuple[str, int, int]]:
 
     for line_number, line in enumerate(lines, start=1):
         match = SECTION_HEADING_RE.match(line)
-        if not match:
+        if match:
+            if line_number > section_start:
+                spans.append((current_name, section_start, line_number - 1))
+            current_name = match.group(1).strip() or "Document"
+            section_start = line_number
             continue
 
-        if line_number > section_start:
-            spans.append((current_name, section_start, line_number - 1))
-
-        current_name = match.group(1).strip() or "Document"
-        section_start = line_number
+        if BIB_ENV_RE.match(line):
+            if line_number > section_start:
+                spans.append((current_name, section_start, line_number - 1))
+            current_name = "References"
+            section_start = line_number
 
     if lines:
         spans.append((current_name, section_start, len(lines)))
