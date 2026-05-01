@@ -18,6 +18,7 @@ class ReviewFinding(BaseModel):
     comment_body: str = Field(default="", description="Issue description injected into Overleaf")
     suggestion: str = Field(default="", description="Concrete fix: 'original text' → 'replacement' (reason)")
     internal_reasoning: str = Field(default="", description="Internal reasoning, not injected into Overleaf")
+    file_name: str = Field(default="main.tex", description="Source file this finding belongs to")
 
 
 class DocumentMetadata(BaseModel):
@@ -109,3 +110,23 @@ class PipelineResult(BaseModel):
     comments_failed: int = 0
     findings: list[Finding] = Field(default_factory=list)
     reference_checks: list[ReferenceCheck] = Field(default_factory=list)
+
+
+# ── Empirical standards check types ─────────────────────────────────────────
+
+class EmpiricalCheckItem(BaseModel):
+    id: str = Field(default="", description="Short criterion ID, e.g. E1, ER3")
+    criterion: str
+    status: Literal["PASS", "FAIL", "UNCERTAIN"]
+    evidence: str = Field(default="", description="Specific evidence from the paper supporting the status")
+    severity: Literal["Essential", "Desirable"]
+
+
+class EmpiricalCheckResult(BaseModel):
+    standard_source: str = Field(description="Markdown filename, e.g. EngineeringResearch.md")
+    standard_name: str = Field(description="Human-readable name, e.g. Engineering Research")
+    checks: list[EmpiricalCheckItem] = Field(default_factory=list)
+
+
+class EmpiricalCheckRequest(BaseModel):
+    overleaf_url: str

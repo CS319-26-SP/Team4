@@ -222,9 +222,30 @@ _FILE_TREE_JS = """
 """
 
 
+async def _expand_all_folders(page: Page) -> None:
+    """Expand every collapsed folder using Playwright-native clicks (fires React events)."""
+    for _ in range(4):
+        collapsed = page.locator(
+            '[role="tree"] [aria-expanded="false"], '
+            '.file-tree [aria-expanded="false"], '
+            '[data-testid*="file-tree"] [aria-expanded="false"]'
+        )
+        count = await collapsed.count()
+        if count == 0:
+            break
+        for i in range(count):
+            try:
+                await collapsed.nth(i).click(timeout=500)
+                await page.wait_for_timeout(150)
+            except Exception:
+                pass
+        await page.wait_for_timeout(300)
+
+
 async def list_project_files(page: Page) -> list[str]:
     """Return all .tex and .bib filenames from the left-hand file tree."""
     await _ensure_file_tree_open(page)
+    await _expand_all_folders(page)
     files = await page.evaluate(_FILE_TREE_JS)
     return list(files or [])
 
@@ -257,21 +278,46 @@ async def open_file(page: Page, file_name: str) -> str:
     """Click a file in the tree, wait for editor swap, return the full text."""
     prev_text = await _read_editor_text(page)
 
+    # For subdirectory paths (e.g. sections/intro.tex), expand the parent folder
+    # first and also try the bare filename as a fallback selector.
+    bare_name = file_name.rsplit("/", 1)[-1] if "/" in file_name else file_name
+    if "/" in file_name:
+        folder = file_name.rsplit("/", 1)[0]
+        folder_name = folder.rsplit("/", 1)[-1]
+        for sel in (
+            f'[data-path="{folder}"]',
+            f'[aria-label="{folder_name}"]',
+            f'[role="treeitem"]:has-text("{folder_name}")',
+        ):
+            try:
+                loc = page.locator(sel)
+                if await loc.count() > 0:
+                    await loc.first.click()
+                    await page.wait_for_timeout(300)
+                    break
+            except Exception:
+                continue
+
     clicked = False
-    for selector in (
-        f'[data-path="{file_name}"]',
-        f'[data-path$="{file_name}"]',
-        f'[role="treeitem"]:has-text("{file_name}")',
-        f'text={file_name}',
-    ):
-        try:
-            loc = page.locator(selector)
-            if await loc.count() > 0:
-                await loc.first.click()
-                clicked = True
-                break
-        except Exception:
-            continue
+    candidates = (file_name, bare_name) if bare_name != file_name else (file_name,)
+    for name in candidates:
+        for selector in (
+            f'[data-path="{name}"]',
+            f'[data-path$="/{name}"]',
+            f'[data-path$="{name}"]',
+            f'[role="treeitem"]:has-text("{name}")',
+            f'text={name}',
+        ):
+            try:
+                loc = page.locator(selector)
+                if await loc.count() > 0:
+                    await loc.first.click()
+                    clicked = True
+                    break
+            except Exception:
+                continue
+        if clicked:
+            break
 
     if not clicked:
         raise ValueError(f"Could not click file {file_name!r} in tree")
