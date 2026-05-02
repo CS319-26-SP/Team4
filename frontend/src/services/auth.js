@@ -13,6 +13,7 @@ export function saveToken(token) {
 
 export function clearToken() {
   localStorage.removeItem("access_token");
+  localStorage.removeItem("r2r_user_id");
   localStorage.removeItem("selected_lab");
   localStorage.removeItem("active_lab_id");
   localStorage.removeItem("active_lab_name");
@@ -40,6 +41,7 @@ export async function login({ email, password }) {
     body: JSON.stringify({ email, password }),
   });
   saveToken(data.access_token);
+  if (data.user?.user_id) localStorage.setItem("r2r_user_id", data.user.user_id);
   return data.user;
 }
 

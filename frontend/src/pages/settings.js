@@ -1,9 +1,7 @@
 import { apiRequest } from "../services/api.js";
 import { clearToken } from "../services/auth.js";
 import { leaveLab } from "../services/lab-api.js";
-import { currentTheme, toggleTheme } from "../components/theme.js";
-
-const CB_KEY = "r2r_colorblind";
+import { currentTheme, toggleTheme, colorblindKey } from "../components/theme.js";
 
 export async function initSettings() {
   let user;
@@ -57,13 +55,13 @@ function wireAppearance() {
 
   const cbSelect = document.getElementById("settings-colorblind-select");
   if (cbSelect) {
-    cbSelect.value = localStorage.getItem(CB_KEY) || "none";
+    cbSelect.value = localStorage.getItem(colorblindKey()) || "none";
     const clone = cbSelect.cloneNode(true);
     cbSelect.parentNode.replaceChild(clone, cbSelect);
-    clone.value = localStorage.getItem(CB_KEY) || "none";
+    clone.value = localStorage.getItem(colorblindKey()) || "none";
     clone.addEventListener("change", () => {
       const val = clone.value;
-      localStorage.setItem(CB_KEY, val);
+      localStorage.setItem(colorblindKey(), val);
       _applyColorBlind(val);
     });
   }
@@ -152,7 +150,12 @@ function renderLabs(labs) {
 }
 
 async function confirmLeaveLab(labId, labName) {
-  if (!confirm(`Leave "${labName}"?\n\nYou will lose access to all its papers and reviews. You can rejoin later with an invitation code.`)) return;
+  if (
+    !confirm(
+      `Leave "${labName}"?\n\nYou will lose access to all its papers and reviews. You can rejoin later with an invitation code.`
+    )
+  )
+    return;
 
   const activeLabId = localStorage.getItem("active_lab_id");
   const row = document.querySelector(`.settings-lab-row[data-lab-id="${labId}"]`);
@@ -227,8 +230,8 @@ function wirePasswordForm() {
 
 function wireDeleteAccount() {
   const input = document.getElementById("settings-delete-confirm");
-  const btn   = document.getElementById("settings-delete-btn");
-  const msg   = document.getElementById("settings-delete-msg");
+  const btn = document.getElementById("settings-delete-btn");
+  const msg = document.getElementById("settings-delete-msg");
   if (!input || !btn) return;
 
   input.addEventListener("input", () => {
@@ -258,7 +261,9 @@ function wireDeleteAccount() {
 function showMsg(el, text, isSuccess) {
   if (!el) return;
   el.textContent = text;
-  el.className = isSuccess ? "settings-msg settings-msg-success" : "settings-msg settings-msg-error";
+  el.className = isSuccess
+    ? "settings-msg settings-msg-success"
+    : "settings-msg settings-msg-error";
 }
 
 function clearMsg(el) {
