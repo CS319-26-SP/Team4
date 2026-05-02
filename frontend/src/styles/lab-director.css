@@ -1556,7 +1556,17 @@
 .st-delete-btn:disabled { opacity: .45; cursor: not-allowed; }
 .st-delete-btn:not(:disabled):hover { opacity: .85; }
 
-/* Color-blind filter applied to body */
-body[data-colorblind="deuteranopia"] { filter: url(#cb-deuteranopia); }
-body[data-colorblind="protanopia"]   { filter: url(#cb-protanopia);   }
-body[data-colorblind="tritanopia"]   { filter: url(#cb-tritanopia);   }
+/* Color-blind filter.
+   Applied to top-level page containers rather than <body> so the sidebar
+   (which is position: fixed) keeps anchoring to the viewport. If filter is
+   on body, body becomes the containing block for fixed descendants and the
+   sidebar's bottom edge falls below the viewport whenever the page scrolls,
+   hiding the Sign Out button. Inside .dashboard-page, we filter its direct
+   children separately so the sidebar gets the filter applied to itself
+   without any filtered ancestor. */
+body[data-colorblind="deuteranopia"] > *:not(.dashboard-page),
+body[data-colorblind="deuteranopia"] .dashboard-page > * { filter: url(#cb-deuteranopia); }
+body[data-colorblind="protanopia"] > *:not(.dashboard-page),
+body[data-colorblind="protanopia"] .dashboard-page > *   { filter: url(#cb-protanopia);   }
+body[data-colorblind="tritanopia"] > *:not(.dashboard-page),
+body[data-colorblind="tritanopia"] .dashboard-page > *   { filter: url(#cb-tritanopia);   }
