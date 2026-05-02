@@ -72,6 +72,18 @@ class LabResponse(BaseModel):
     created_at: datetime
     member_count: int
     director: DirectorBrief | None = None
+    university: str | None = None
+    department: str | None = None
+    research_area: str | None = None
+    website: str | None = None
+
+
+class LabInfoUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    university: str | None = Field(default=None, max_length=255)
+    department: str | None = Field(default=None, max_length=255)
+    research_area: str | None = Field(default=None, max_length=255)
+    website: str | None = Field(default=None, max_length=255)
 
 
 class LabMemberResponse(BaseModel):
@@ -84,12 +96,25 @@ class LabMemberResponse(BaseModel):
     joined_at: datetime
     current_workload: int = 0
     member_type: str = "member"
+    published_papers_count: int = 0
 
 
 class LabMembersList(BaseModel):
     """Envelope for GET /labs/current/members."""
 
     members: list[LabMemberResponse] = []
+
+
+class UpdateMemberTypeRequest(BaseModel):
+    member_type: str = Field(pattern="^(member|guest)$")
+
+
+class LabSettingsResponse(BaseModel):
+    max_review_count: int
+
+
+class LabSettingsUpdate(BaseModel):
+    max_review_count: int = Field(ge=1, le=50)
 
 
 class LabStatsResponse(BaseModel):

@@ -17,11 +17,15 @@ from app.api.v1.labs.schemas import (
     LabMembersList,
     LabPaperOut,
     LabResponse,
+    LabInfoUpdate,
+    LabSettingsResponse,
+    LabSettingsUpdate,
     LabStatsResponse,
     MemberChartsResponse,
     MemberDirectory,
     MemberDirectoryEntry,
     MyLabsList,
+    UpdateMemberTypeRequest,
 )
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
@@ -57,6 +61,22 @@ async def get_current_lab(
     db: AsyncSession = Depends(get_db_session),
 ):
     return await service.get_lab_overview(db, lab)
+
+
+@router.patch("/current/info", response_model=LabResponse)
+async def update_lab_info(
+    body: LabInfoUpdate,
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    return await service.update_lab_info(
+        db, lab,
+        name=body.name,
+        university=body.university,
+        department=body.department,
+        research_area=body.research_area,
+        website=body.website,
+    )
 
 
 @router.get("/current/directory", response_model=MemberDirectory)
@@ -228,6 +248,41 @@ async def remove_member(
             detail="User is not a member of this lab",
         )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch("/current/members/{user_id}/role", status_code=status.HTTP_200_OK)
+async def change_member_role(
+    user_id: uuid.UUID,
+    body: UpdateMemberTypeRequest,
+    lab: Lab = Depends(get_current_director_lab),
+    caller: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    if user_id == caller.user_id:
+        raise HTTPException(status_code=400, detail="You cannot change your own role")
+    if await service.is_user_director(db, user_id=user_id, lab_id=lab.lab_id):
+        raise HTTPException(status_code=400, detail="Cannot change the director's role")
+    ok = await service.update_member_type(db, lab_id=lab.lab_id, user_id=user_id, member_type=body.member_type)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Member not found")
+    return {"member_type": body.member_type}
+
+
+@router.get("/current/settings", response_model=LabSettingsResponse)
+async def get_settings(
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    return await service.get_lab_settings(db, lab.lab_id)
+
+
+@router.patch("/current/settings", response_model=LabSettingsResponse)
+async def update_settings(
+    body: LabSettingsUpdate,
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    return await service.update_lab_settings(db, lab.lab_id, body.max_review_count)
 
 
 # ---------------------------------------------------------------------------

@@ -415,24 +415,6 @@
         </div>
         </div><!-- /reg-shared-fields -->
 
-        <!-- Researcher-only fields -->
-        <div class="reg-researcher-fields reg-panel">
-        <h4 class="reg-panel-title">Academic Info</h4>
-        <!-- Bilkent ID -->
-        <div class="form-group">
-          <label for="reg-bilkent-id">Bilkent ID <span class="optional">(optional)</span></label>
-          <div class="input-wrapper">
-            <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="20" height="14" x="2" y="5" rx="2" />
-              <line x1="2" y1="10" x2="22" y2="10" />
-            </svg>
-            <input type="text" id="reg-bilkent-id" placeholder="e.g. 22001234" maxlength="50" autocomplete="off" />
-          </div>
-        </div>
-        <p class="coord-note">Department and laboratory assignment happens inside the app after your account is created.</p>
-        </div><!-- /reg-researcher-fields -->
-
         <!-- Coordinator-only fields -->
         <div class="reg-coordinator-fields reg-panel">
           <h4 class="reg-panel-title">Lab Info</h4>
@@ -989,7 +971,6 @@
                   <tr>
                     <th>Name</th>
                     <th>Type</th>
-                    <th>AI Recommended</th>
                   </tr>
                 </thead>
                 <tbody id="dash-vm-venues-tbody"></tbody>
@@ -1015,12 +996,6 @@
                     <div class="input-wrapper">
                       <input type="text" id="dash-vm-type" placeholder="e.g. conference, journal, workshop" />
                     </div>
-                  </div>
-                  <div class="form-group">
-                    <label style="display:flex;align-items:center;gap:.5rem">
-                      <input type="checkbox" id="dash-vm-ai" />
-                      AI Recommended
-                    </label>
                   </div>
                   <div style="display:flex;gap:.5rem;justify-content:flex-end">
                     <button type="button" class="btn btn-secondary" data-dash-vm-close>Cancel</button>
@@ -1261,18 +1236,6 @@
           </button>
         </nav>
         <div class="sidebar-footer">
-          <button id="ld-theme-toggle" class="sidebar-link" title="Toggle theme">
-            <svg id="ld-icon-sun" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
-              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-              <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
-              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-            </svg>
-            <svg id="ld-icon-moon" class="hidden" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-            </svg>
-            <span>Toggle Theme</span>
-          </button>
           <button id="ld-logout-btn" class="sidebar-link sidebar-logout">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             <span>Sign Out</span>
@@ -1317,8 +1280,6 @@
               <h1>Good to see you, <span id="ld-greeting">Director</span></h1>
               <p class="greeting-subtitle">Here's a snapshot of everything happening in your lab.</p>
             </div>
-
-            <span class="ld-backend-note">🔌 Data will populate once the lab director backend endpoint is connected.</span>
 
             <div class="ld-kpi-grid" id="ld-kpi-grid"><!-- JS --></div>
 
@@ -1378,13 +1339,13 @@
             <h2>Lab Members</h2>
             <p class="section-desc">Researchers in your lab. Manage membership and monitor workload.</p>
             <div class="ld-table-card">
-              <table class="ld-table">
+              <table class="ld-table lm-members-table">
                 <thead>
                   <tr>
                     <th>Name</th>
-                    <th>Email</th>
                     <th>Role</th>
                     <th>Joined</th>
+                    <th>Published</th>
                     <th>Workload</th>
                     <th style="text-align:right;">Actions</th>
                   </tr>
@@ -1428,6 +1389,66 @@
                 <span class="lm-stat-label">Pending Reviews</span>
                 <span class="lm-stat-value" id="lm-stat-reviews">—</span>
               </div>
+            </div>
+
+            <!-- Lab Info card -->
+            <div class="ld-subsection ld-card">
+              <div class="lm-subsection-header">
+                <h3 class="ld-subsection-title">Lab Information</h3>
+                <button type="button" class="lm-info-edit-btn" id="lm-info-edit-btn" title="Edit lab information">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                  Edit
+                </button>
+              </div>
+              <form id="lm-lab-info-form" class="lm-lab-info-form" data-editing="false">
+                <div class="lm-info-grid">
+                  <div class="form-group">
+                    <label for="lm-info-name">Lab Name</label>
+                    <input type="text" id="lm-info-name" placeholder="e.g. Quantum Computing Lab" />
+                  </div>
+                  <div class="form-group">
+                    <label for="lm-info-university">University / Institution</label>
+                    <input type="text" id="lm-info-university" placeholder="e.g. Bilkent University" />
+                  </div>
+                  <div class="form-group">
+                    <label for="lm-info-department">Department / Faculty</label>
+                    <input type="text" id="lm-info-department" placeholder="e.g. Computer Engineering" />
+                  </div>
+                  <div class="form-group">
+                    <label for="lm-info-area">Primary Research Area</label>
+                    <input type="text" id="lm-info-area" placeholder="e.g. Distributed Systems, NLP" />
+                  </div>
+                  <div class="form-group lm-info-full">
+                    <label for="lm-info-website">Lab Website</label>
+                    <input type="url" id="lm-info-website" placeholder="https://lab.university.edu" />
+                  </div>
+                </div>
+                <div class="lm-info-footer" id="lm-info-footer">
+                  <div id="lm-info-msg" class="lm-settings-msg hidden"></div>
+                  <button type="button" class="ld-btn secondary" id="lm-info-cancel-btn">Cancel</button>
+                  <button type="submit" class="ld-btn" id="lm-info-save-btn">Save Changes</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Review Settings card -->
+            <div class="ld-subsection ld-card">
+              <div class="lm-subsection-header">
+                <h3 class="ld-subsection-title">Review Settings</h3>
+              </div>
+              <form id="lm-settings-form" class="lm-settings-form">
+                <div class="lm-settings-row">
+                  <label for="lm-max-review-count" class="lm-settings-label">
+                    Max concurrent reviews per member
+                    <span class="lm-settings-hint">Used to calculate workload. Default: 7.</span>
+                  </label>
+                  <div class="lm-settings-input-wrap">
+                    <input type="number" id="lm-max-review-count" min="1" max="50" value="7" class="lm-settings-input" />
+                    <button type="submit" class="ld-btn" id="lm-settings-save-btn">Save</button>
+                  </div>
+                </div>
+                <div id="lm-settings-msg" class="lm-settings-msg hidden"></div>
+              </form>
             </div>
 
             <!-- Invitations card -->
@@ -1548,7 +1569,6 @@
                   <tr>
                     <th>Name</th>
                     <th>Type</th>
-                    <th>AI Recommended</th>
                   </tr>
                 </thead>
                 <tbody id="vm-venues-tbody"></tbody>
@@ -1574,12 +1594,6 @@
                       <input type="text" id="vm-type" placeholder="e.g. conference, journal, workshop" />
                     </div>
                   </div>
-                  <div class="form-group">
-                    <label style="display:flex;align-items:center;gap:.5rem">
-                      <input type="checkbox" id="vm-ai" />
-                      AI Recommended
-                    </label>
-                  </div>
                   <div style="display:flex;gap:.5rem;justify-content:flex-end">
                     <button type="button" class="ld-btn secondary" data-vm-close>Cancel</button>
                     <button type="submit" class="ld-btn lm-modal-submit">Create</button>
@@ -1591,491 +1605,193 @@
 
           <!-- ===== PROFILE (opened from the topbar avatar) ===== -->
           <section id="ld-section-profile" class="dash-section hidden">
-            <h2>Your Profile</h2>
-            <p class="section-desc">How you appear to the rest of the lab.</p>
+            <h2>Profile</h2>
 
-            <div class="ld-card" style="margin-top: 16px;">
-              <form id="ld-profile-form" class="ld-form">
-                <div class="ld-field">
-                  <label for="ld-set-name">Full name</label>
-                  <input type="text" id="ld-set-name" class="ld-input" placeholder="Dr. Jane Doe" />
+            <!-- Avatar + name hero -->
+            <div class="prof-hero ld-card">
+              <div class="prof-avatar-wrap">
+                <div class="prof-avatar">
+                  <img id="prof-avatar-img" class="prof-avatar-img hidden" alt="Profile photo" />
+                  <span id="prof-avatar-init" class="prof-avatar-init">?</span>
                 </div>
-                <div class="ld-field">
-                  <label for="ld-set-email">Email</label>
-                  <input type="email" id="ld-set-email" class="ld-input" placeholder="you@bilkent.edu.tr" disabled />
-                </div>
-                <div class="ld-field">
-                  <label for="ld-set-title">Title</label>
-                  <input type="text" id="ld-set-title" class="ld-input" placeholder="Lab Director" />
-                </div>
-                <button type="submit" class="ld-btn">Save Profile</button>
-              </form>
+                <button type="button" id="prof-avatar-upload" class="prof-avatar-btn" title="Upload photo">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                    <circle cx="12" cy="13" r="4"/>
+                  </svg>
+                </button>
+                <input type="file" id="prof-avatar-file" accept="image/*" class="hidden" />
+              </div>
+              <div class="prof-hero-info">
+                <p class="prof-hero-name" id="prof-name">—</p>
+                <p class="prof-hero-email" id="prof-email">—</p>
+                <span class="prof-hero-role">Lab Coordinator</span>
+              </div>
             </div>
+
+            <!-- Lab info -->
+            <div class="ld-card prof-card">
+              <h3 class="prof-section-title">Lab Information</h3>
+              <div class="prof-grid">
+                <div class="prof-field">
+                  <span class="prof-label">Lab Name</span>
+                  <span class="prof-value" id="prof-lab">—</span>
+                </div>
+                <div class="prof-field">
+                  <span class="prof-label">University</span>
+                  <span class="prof-value" id="prof-university">—</span>
+                </div>
+                <div class="prof-field">
+                  <span class="prof-label">Department</span>
+                  <span class="prof-value" id="prof-department">—</span>
+                </div>
+                <div class="prof-field">
+                  <span class="prof-label">Research Area</span>
+                  <span class="prof-value" id="prof-area">—</span>
+                </div>
+                <div class="prof-field prof-field-full">
+                  <span class="prof-label">Website</span>
+                  <span class="prof-value" id="prof-website">—</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Lab statistics (empty) -->
+            <div class="ld-card prof-card">
+              <h3 class="prof-section-title">Lab Statistics</h3>
+              <p class="prof-empty-state">Statistics will appear here once data is available.</p>
+            </div>
+
           </section>
 
           <!-- ===== SETTINGS ===== -->
           <section id="ld-section-settings" class="dash-section hidden">
             <h2>Settings</h2>
-            <p class="section-desc">Account, lab, notification, and privacy controls. Profile information lives on its own page — open it from the avatar in the top-right.</p>
+            <p class="section-desc">Manage your account security, notifications, and display preferences.</p>
 
-            <!-- ─────────────  CATEGORY 1: ACCOUNT & SECURITY  ───────────── -->
-            <h3 class="ld-settings-heading">Account &amp; Security</h3>
-            <div class="ld-settings-grid">
+            <div class="st-grid">
 
-              <!-- Password -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Password</h3>
-                    <p class="ld-card-desc">Change your account password.</p>
+              <!-- Appearance -->
+              <div class="ld-card st-card">
+                <h3 class="ld-card-title">Appearance</h3>
+                <div class="st-rows">
+                  <div class="st-row">
+                    <div class="st-row-label">
+                      <span>Interface theme</span>
+                    </div>
+                    <button type="button" id="st-theme-toggle" class="st-toggle-btn">
+                      <svg id="st-icon-sun" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
+                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+                        <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
+                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                      </svg>
+                      <svg id="st-icon-moon" class="hidden" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                      </svg>
+                      <span id="st-theme-label">Switch to Dark</span>
+                    </button>
+                  </div>
+                  <div class="st-row">
+                    <div class="st-row-label">
+                      <span>Color blind mode</span>
+                    </div>
+                    <select id="st-colorblind-select" class="st-select">
+                      <option value="none">None</option>
+                      <option value="deuteranopia">Deuteranopia (red-green)</option>
+                      <option value="protanopia">Protanopia (red-green)</option>
+                      <option value="tritanopia">Tritanopia (blue-yellow)</option>
+                    </select>
                   </div>
                 </div>
-                <form id="ld-security-form" class="ld-form">
+              </div>
+
+              <!-- Notifications -->
+              <div class="ld-card st-card">
+                <h3 class="ld-card-title">Notifications</h3>
+                <div class="st-rows">
+                  <div class="st-row">
+                    <span class="st-row-label">Email notifications</span>
+                    <label class="st-switch"><input type="checkbox" id="st-notif-email" /><span class="st-switch-track"></span></label>
+                  </div>
+                  <div class="st-row">
+                    <span class="st-row-label">New paper submitted</span>
+                    <label class="st-switch"><input type="checkbox" id="st-notif-submission" /><span class="st-switch-track"></span></label>
+                  </div>
+                  <div class="st-row">
+                    <span class="st-row-label">Review deadline approaching</span>
+                    <label class="st-switch"><input type="checkbox" id="st-notif-deadline" /><span class="st-switch-track"></span></label>
+                  </div>
+                  <div class="st-row">
+                    <span class="st-row-label">Paper status changed</span>
+                    <label class="st-switch"><input type="checkbox" id="st-notif-status" /><span class="st-switch-track"></span></label>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Change Password -->
+              <div class="ld-card st-card">
+                <h3 class="ld-card-title">Change Password</h3>
+                <p class="ld-card-desc">Update your account password.</p>
+                <form id="st-pw-form" class="ld-form" style="margin-top:16px;">
                   <div class="ld-field">
-                    <label for="ld-set-pw-current">Current password</label>
-                    <input type="password" id="ld-set-pw-current" class="ld-input" autocomplete="current-password" />
+                    <label for="st-pw-current">Current password</label>
+                    <input type="password" id="st-pw-current" class="ld-input" autocomplete="current-password" />
                   </div>
                   <div class="ld-field">
-                    <label for="ld-set-pw-new">New password</label>
-                    <input type="password" id="ld-set-pw-new" class="ld-input" autocomplete="new-password" />
+                    <label for="st-pw-new">New password <small style="font-weight:400;color:var(--text-secondary)">(min. 8 characters)</small></label>
+                    <input type="password" id="st-pw-new" class="ld-input" autocomplete="new-password" />
                   </div>
                   <div class="ld-field">
-                    <label for="ld-set-pw-confirm">Confirm new password</label>
-                    <input type="password" id="ld-set-pw-confirm" class="ld-input" autocomplete="new-password" />
+                    <label for="st-pw-confirm">Confirm new password</label>
+                    <input type="password" id="st-pw-confirm" class="ld-input" autocomplete="new-password" />
                   </div>
-                  <button type="submit" class="ld-btn">Update Password</button>
+                  <div class="st-form-footer">
+                    <p id="st-pw-msg" class="st-msg hidden"></p>
+                    <button type="submit" class="ld-btn" id="st-pw-btn">Update Password</button>
+                  </div>
                 </form>
               </div>
 
-              <!-- Two-Factor Authentication -->
-              <div class="ld-card">
-                <div class="ld-card-head">
+              <!-- Delete Account -->
+              <div class="ld-card st-card st-danger-card">
+                <h3 class="ld-card-title st-danger-title">Delete Account</h3>
+                <div class="st-danger-warning">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
                   <div>
-                    <h3 class="ld-card-title">Two-Factor Authentication</h3>
-                    <p class="ld-card-desc">Add a TOTP code on top of your password.</p>
-                  </div>
-                  <span class="ld-status-badge pending" id="ld-2fa-status">Disabled</span>
-                </div>
-                <form id="ld-2fa-form" class="ld-form">
-                  <label class="ld-toggle-row">
-                    <span>Enable 2FA (Authenticator app)</span>
-                    <input type="checkbox" id="ld-2fa-enabled" />
-                  </label>
-                  <label class="ld-toggle-row">
-                    <span>Require 2FA for new logins from new devices</span>
-                    <input type="checkbox" id="ld-2fa-newdevice" />
-                  </label>
-                  <div class="ld-btn-row">
-                    <button type="button" class="ld-btn secondary">Show QR / setup key</button>
-                    <button type="button" class="ld-btn secondary">Regenerate backup codes</button>
-                  </div>
-                </form>
-              </div>
-
-              <!-- Active Sessions -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Active Sessions</h3>
-                    <p class="ld-card-desc">Devices currently signed into this account.</p>
+                    <strong>This action is permanent and cannot be undone.</strong>
+                    <ul class="st-danger-list">
+                      <li>Your account and all personal data will be permanently deleted.</li>
+                      <li>If you are the lab director, <strong>your lab will be deleted</strong> and every member will be removed from it.</li>
+                      <li>Papers and reviews associated with your lab will be lost.</li>
+                    </ul>
                   </div>
                 </div>
-                <div id="ld-sessions-list" class="ld-list">
-                  <div class="ld-list-item">
-                    <div class="ld-list-item-main">
-                      <span class="ld-list-item-title">This device · Chrome on macOS</span>
-                      <span class="ld-list-item-meta">Bilkent campus · Active now</span>
-                    </div>
-                    <span class="ld-status-badge accepted">Current</span>
-                  </div>
-                  <div class="ld-list-item">
-                    <div class="ld-list-item-main">
-                      <span class="ld-list-item-title">iPhone · Safari</span>
-                      <span class="ld-list-item-meta">Last seen 2h ago</span>
-                    </div>
-                    <button type="button" class="ld-btn secondary">Revoke</button>
-                  </div>
-                </div>
-                <button type="button" class="ld-btn" id="ld-signout-all" style="margin-top:14px">Sign out everywhere</button>
-              </div>
-
-              <!-- SSO Connections -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Connected Accounts</h3>
-                    <p class="ld-card-desc">Single Sign-On providers linked to this account.</p>
-                  </div>
-                </div>
-                <div class="ld-list">
-                  <div class="ld-list-item">
-                    <div class="ld-list-item-main">
-                      <span class="ld-list-item-title">Bilkent SSO</span>
-                      <span class="ld-list-item-meta">Institutional identity provider</span>
-                    </div>
-                    <button type="button" class="ld-btn secondary">Connect</button>
-                  </div>
-                  <div class="ld-list-item">
-                    <div class="ld-list-item-main">
-                      <span class="ld-list-item-title">Google</span>
-                      <span class="ld-list-item-meta">Sign in with your Google account</span>
-                    </div>
-                    <button type="button" class="ld-btn secondary">Connect</button>
-                  </div>
+                <div class="st-danger-confirm" style="margin-top:18px;">
+                  <label for="st-delete-confirm" class="st-confirm-label">Type <strong>DELETE</strong> to confirm</label>
+                  <input type="text" id="st-delete-confirm" class="ld-input st-delete-input" placeholder="DELETE" autocomplete="off" />
+                  <button type="button" id="st-delete-btn" class="ld-btn st-delete-btn" disabled>Delete My Account</button>
+                  <p id="st-delete-msg" class="st-msg hidden"></p>
                 </div>
               </div>
 
             </div>
 
-            <!-- ─────────────  CATEGORY 2: LAB & REVIEW  ───────────── -->
-            <h3 class="ld-settings-heading">Lab &amp; Review</h3>
-            <div class="ld-settings-grid">
+            <!-- SVG color-blind filters (hidden) -->
+            <svg style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+              <defs>
+                <filter id="cb-deuteranopia">
+                  <feColorMatrix type="matrix" values="0.367 0.861 -0.228 0 0  0.280 0.673  0.047 0 0  -0.012 0.043  0.969 0 0  0 0 0 1 0"/>
+                </filter>
+                <filter id="cb-protanopia">
+                  <feColorMatrix type="matrix" values="0.152 1.053 -0.205 0 0  0.115 0.786  0.099 0 0  -0.004 -0.048 1.052 0 0  0 0 0 1 0"/>
+                </filter>
+                <filter id="cb-tritanopia">
+                  <feColorMatrix type="matrix" values="1.256 -0.077 -0.179 0 0  -0.078 0.931  0.148 0 0  0.005  0.691  0.304 0 0  0 0 0 1 0"/>
+                </filter>
+              </defs>
+            </svg>
 
-              <!-- Lab Info -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Lab Information</h3>
-                    <p class="ld-card-desc">Basic identity and review window defaults.</p>
-                  </div>
-                </div>
-                <form id="ld-lab-form" class="ld-form">
-                  <div class="ld-field">
-                    <label for="ld-set-lab">Lab name</label>
-                    <input type="text" id="ld-set-lab" class="ld-input" placeholder="R2R Lab" />
-                  </div>
-                  <div class="ld-field">
-                    <label for="ld-set-review-days">Default review window</label>
-                    <select id="ld-set-review-days" class="ld-input">
-                      <option value="7">7 days</option>
-                      <option value="14" selected>14 days</option>
-                      <option value="21">21 days</option>
-                      <option value="30">30 days</option>
-                    </select>
-                  </div>
-                  <div class="ld-field">
-                    <label for="ld-set-min-reviewers">Minimum reviewers per paper</label>
-                    <select id="ld-set-min-reviewers" class="ld-input">
-                      <option value="1">1</option>
-                      <option value="2" selected>2</option>
-                      <option value="3">3</option>
-                    </select>
-                  </div>
-                  <button type="submit" class="ld-btn">Save Preferences</button>
-                </form>
-              </div>
-
-              <!-- Auto-Assignment Policy -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Auto-Assignment Policy</h3>
-                    <p class="ld-card-desc">How <code>autoAssign()</code> picks reviewers for new papers.</p>
-                  </div>
-                </div>
-                <form id="ld-assign-form" class="ld-form">
-                  <div class="ld-field">
-                    <label for="ld-set-assign-mode">Strategy</label>
-                    <select id="ld-set-assign-mode" class="ld-input">
-                      <option value="balanced" selected>Workload-balanced</option>
-                      <option value="expertise">Expertise-focused</option>
-                      <option value="manual">Manual only</option>
-                    </select>
-                  </div>
-                  <label class="ld-toggle-row">
-                    <span>Exclude co-authors automatically (CoI)</span>
-                    <input type="checkbox" id="ld-set-assign-coi" checked />
-                  </label>
-                  <label class="ld-toggle-row">
-                    <span>Exclude advisors and lab director from own lab papers</span>
-                    <input type="checkbox" id="ld-set-assign-advisor" checked />
-                  </label>
-                  <button type="submit" class="ld-btn">Save Policy</button>
-                </form>
-              </div>
-
-              <!-- Blind Review -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Blind Review</h3>
-                    <p class="ld-card-desc">Anonymity policy for reviewers and authors.</p>
-                  </div>
-                </div>
-                <form id="ld-blind-form" class="ld-form">
-                  <div class="ld-field">
-                    <label for="ld-set-blind-mode">Mode</label>
-                    <select id="ld-set-blind-mode" class="ld-input">
-                      <option value="open">Open (no anonymization)</option>
-                      <option value="single" selected>Single-blind (authors hidden from reviewers)</option>
-                      <option value="double">Double-blind (both sides hidden)</option>
-                    </select>
-                  </div>
-                  <label class="ld-toggle-row">
-                    <span>Strip author metadata from uploaded PDFs</span>
-                    <input type="checkbox" id="ld-set-blind-strip" checked />
-                  </label>
-                  <button type="submit" class="ld-btn">Save Mode</button>
-                </form>
-              </div>
-
-              <!-- AI Assistance -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">AI Assistance</h3>
-                    <p class="ld-card-desc">Toggle <code>aiServiceEnabled</code> and recommendation features.</p>
-                  </div>
-                </div>
-                <form id="ld-ai-form" class="ld-form">
-                  <label class="ld-toggle-row">
-                    <span>Enable AI services (<code>aiServiceEnabled</code>)</span>
-                    <input type="checkbox" id="ld-set-ai-enabled" checked />
-                  </label>
-                  <label class="ld-toggle-row">
-                    <span>Show AI reviewer recommendations (<code>sAIRecommended</code>)</span>
-                    <input type="checkbox" id="ld-set-ai-reviewer" checked />
-                  </label>
-                  <label class="ld-toggle-row">
-                    <span>Use AI to flag low-quality reviews</span>
-                    <input type="checkbox" id="ld-set-ai-quality" />
-                  </label>
-                  <button type="submit" class="ld-btn">Save AI Settings</button>
-                </form>
-              </div>
-
-              <!-- Review Templates -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Review Templates</h3>
-                    <p class="ld-card-desc">Default evaluation form for new submissions.</p>
-                  </div>
-                </div>
-                <form id="ld-template-form" class="ld-form">
-                  <div class="ld-field">
-                    <label for="ld-set-template">Default template</label>
-                    <select id="ld-set-template" class="ld-input">
-                      <option value="standard" selected>Standard (score + comments + private notes)</option>
-                      <option value="conference">Conference Paper</option>
-                      <option value="journal">Journal Article</option>
-                      <option value="thesis">Thesis Defense</option>
-                    </select>
-                  </div>
-                  <button type="button" class="ld-btn secondary">Manage templates →</button>
-                </form>
-              </div>
-
-            </div>
-
-            <!-- ─────────────  CATEGORY 3: NOTIFICATIONS & WORKFLOW  ───────────── -->
-            <h3 class="ld-settings-heading">Notifications &amp; Workflow</h3>
-            <div class="ld-settings-grid">
-
-              <!-- Channel Preferences -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Notification Channels</h3>
-                    <p class="ld-card-desc">Where notifications from the <code>Notification</code> service should land.</p>
-                  </div>
-                </div>
-                <form id="ld-channels-form" class="ld-form">
-                  <label class="ld-toggle-row">
-                    <span>In-app notifications</span>
-                    <input type="checkbox" id="ld-ch-inapp" checked />
-                  </label>
-                  <label class="ld-toggle-row">
-                    <span>Email</span>
-                    <input type="checkbox" id="ld-ch-email" checked />
-                  </label>
-                  <label class="ld-toggle-row">
-                    <span>Push notifications (browser)</span>
-                    <input type="checkbox" id="ld-ch-push" />
-                  </label>
-                  <button type="submit" class="ld-btn">Save Channels</button>
-                </form>
-              </div>
-
-              <!-- Event Subscriptions -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Event Subscriptions</h3>
-                    <p class="ld-card-desc">Which events trigger notifications for you.</p>
-                  </div>
-                </div>
-                <form id="ld-notif-form" class="ld-form">
-                  <label class="ld-toggle-row">
-                    <span>New paper submitted</span>
-                    <input type="checkbox" id="ld-notif-submission" checked />
-                  </label>
-                  <label class="ld-toggle-row">
-                    <span>Review overdue</span>
-                    <input type="checkbox" id="ld-notif-overdue" checked />
-                  </label>
-                  <label class="ld-toggle-row">
-                    <span>Review completed</span>
-                    <input type="checkbox" id="ld-notif-completed" checked />
-                  </label>
-                  <label class="ld-toggle-row">
-                    <span>New message received</span>
-                    <input type="checkbox" id="ld-notif-message" checked />
-                  </label>
-                  <label class="ld-toggle-row">
-                    <span>Extension request submitted</span>
-                    <input type="checkbox" id="ld-notif-extension" checked />
-                  </label>
-                  <button type="submit" class="ld-btn">Save Events</button>
-                </form>
-              </div>
-
-              <!-- Reminder frequency -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Deadline Reminders</h3>
-                    <p class="ld-card-desc">How <code>DeadlineController</code> warns you about due dates.</p>
-                  </div>
-                </div>
-                <form id="ld-reminders-form" class="ld-form">
-                  <div class="ld-field">
-                    <label for="ld-set-reminder-freq">Reminder frequency</label>
-                    <select id="ld-set-reminder-freq" class="ld-input">
-                      <option value="instant">Instant (every change)</option>
-                      <option value="daily" selected>Daily digest</option>
-                      <option value="weekly">Weekly digest</option>
-                    </select>
-                  </div>
-                  <div class="ld-field">
-                    <label for="ld-set-reminder-lead">First reminder, days before deadline</label>
-                    <input type="number" id="ld-set-reminder-lead" class="ld-input" min="1" max="30" value="3" />
-                  </div>
-                  <button type="submit" class="ld-btn">Save Reminders</button>
-                </form>
-              </div>
-
-              <!-- Extension Request rules -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Extension Request Rules</h3>
-                    <p class="ld-card-desc">Limits applied to <code>submitExtensionRequest()</code>.</p>
-                  </div>
-                </div>
-                <form id="ld-extension-form" class="ld-form">
-                  <div class="ld-field">
-                    <label for="ld-set-ext-max">Maximum extension (days)</label>
-                    <input type="number" id="ld-set-ext-max" class="ld-input" min="1" max="60" value="14" />
-                  </div>
-                  <label class="ld-toggle-row">
-                    <span>Require a written justification</span>
-                    <input type="checkbox" id="ld-set-ext-reason" checked />
-                  </label>
-                  <label class="ld-toggle-row">
-                    <span>Allow only one extension per review</span>
-                    <input type="checkbox" id="ld-set-ext-once" checked />
-                  </label>
-                  <button type="submit" class="ld-btn">Save Rules</button>
-                </form>
-              </div>
-
-            </div>
-
-            <!-- ─────────────  CATEGORY 4: PRIVACY & SYSTEM  ───────────── -->
-            <h3 class="ld-settings-heading">Privacy &amp; System</h3>
-            <div class="ld-settings-grid">
-
-              <!-- Visibility -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Profile &amp; Score Visibility</h3>
-                    <p class="ld-card-desc">Who can see your profile and <code>ReviewerPoint</code> score.</p>
-                  </div>
-                </div>
-                <form id="ld-visibility-form" class="ld-form">
-                  <div class="ld-field">
-                    <label for="ld-set-vis-profile">Profile visibility</label>
-                    <select id="ld-set-vis-profile" class="ld-input">
-                      <option value="lab" selected>Lab members only</option>
-                      <option value="public">Public</option>
-                      <option value="private">Private (only me)</option>
-                    </select>
-                  </div>
-                  <div class="ld-field">
-                    <label for="ld-set-vis-score">Reviewer score visibility</label>
-                    <select id="ld-set-vis-score" class="ld-input">
-                      <option value="self">Only me</option>
-                      <option value="lab" selected>Lab director &amp; me</option>
-                      <option value="lab_all">Whole lab</option>
-                    </select>
-                  </div>
-                  <button type="submit" class="ld-btn">Save Visibility</button>
-                </form>
-              </div>
-
-              <!-- Data Export -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Data Export</h3>
-                    <p class="ld-card-desc">Download a portable copy of your data (KVKK / GDPR).</p>
-                  </div>
-                </div>
-                <p class="ld-card-desc" style="margin-bottom:14px">
-                  Includes your papers, reviews, messages, and audit log entries in a single archive.
-                </p>
-                <button type="button" class="ld-btn" id="ld-export-btn">Request Data Export</button>
-              </div>
-
-              <!-- Audit Log -->
-              <div class="ld-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Audit Log</h3>
-                    <p class="ld-card-desc">Track who changed critical settings (<code>modifySystemThresholds</code>).</p>
-                  </div>
-                </div>
-                <div id="ld-audit-preview" class="ld-list">
-                  <div class="ld-list-item">
-                    <div class="ld-list-item-main">
-                      <span class="ld-list-item-title">Auto-assignment strategy changed</span>
-                      <span class="ld-list-item-meta">By you · Pending backend wiring</span>
-                    </div>
-                    <span class="ld-status-badge submitted">Settings</span>
-                  </div>
-                </div>
-                <button type="button" class="ld-btn secondary" style="margin-top:14px">View full audit log →</button>
-              </div>
-
-              <!-- Danger Zone -->
-              <div class="ld-card ld-danger-card">
-                <div class="ld-card-head">
-                  <div>
-                    <h3 class="ld-card-title">Danger Zone</h3>
-                    <p class="ld-card-desc">Suspend or permanently delete this account.</p>
-                  </div>
-                </div>
-                <div class="ld-form">
-                  <div class="ld-list-item">
-                    <div class="ld-list-item-main">
-                      <span class="ld-list-item-title">Suspend account</span>
-                      <span class="ld-list-item-meta">Pause access; can be reactivated by a director.</span>
-                    </div>
-                    <button type="button" class="ld-btn secondary">Suspend</button>
-                  </div>
-                  <div class="ld-list-item">
-                    <div class="ld-list-item-main">
-                      <span class="ld-list-item-title">Delete account</span>
-                      <span class="ld-list-item-meta">Permanently removes all of your personal data.</span>
-                    </div>
-                    <button type="button" class="ld-btn ld-btn-danger">Delete</button>
-                  </div>
-                </div>
-              </div>
-
-            </div>
           </section>
 
         </main>

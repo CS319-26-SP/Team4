@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 import Chart from "chart.js/auto";
 import { clearToken } from "../services/auth.js";
+import { apiRequest } from "../services/api.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
 import { showLabManagement } from "./lab-management.js";
 import { showVenueManagement } from "./venue-management.js";
@@ -25,6 +26,16 @@ import {
   createInvitation,
   forceAssignReviewer,
 } from "../services/lab-api.js";
+
+function staggerItems(container, selector) {
+  if (!window.gsap) return;
+  const items = container.querySelectorAll(selector);
+  if (!items.length) return;
+  gsap.from(items, {
+    opacity: 0, y: 6, duration: 0.22, stagger: 0.04,
+    ease: "power2.out", clearProps: "opacity,transform",
+  });
+}
 
 const LAB_NAME_MAP = {
   bilsen: "BILSEN Lab",
@@ -76,7 +87,8 @@ export async function showLabDirectorDashboard(onLogout, onSwitchLab) {
   renderPendingAssignments(currentData.pendingAssignments);
   renderDeadlinesAndExtensions(currentData.deadlinesAndExtensions);
   renderLabPapers(currentData.papers);
-  wireSettingsForms(currentData.user, currentData.lab);
+  wireSettingsForms();
+  initProfile(currentData.user, currentData.lab);
 
   initSidebarNav();
   initLdPopStateNav();
@@ -299,8 +311,8 @@ async function loadLabDirectorData() {
 
     return {
       ...EMPTY_DATA,
-      user: user ? { name: user.full_name, email: user.email, labs: user.labs || [] } : EMPTY_DATA.user,
-      lab: lab ? { name: lab.name } : EMPTY_DATA.lab,
+      user: user ? { name: user.full_name, email: user.email, labs: user.labs || [], _raw: user } : EMPTY_DATA.user,
+      lab: lab ? { name: lab.name, _raw: lab } : EMPTY_DATA.lab,
       kpi,
       members,
       papers,
@@ -836,6 +848,8 @@ function renderLabPapers(papers) {
     })
     .join("");
 
+  staggerItems(list, ".lp-paper-item");
+
   // Toggle expand/collapse
   list.querySelectorAll(".lp-toggle").forEach((toggle) => {
     toggle.addEventListener("click", (e) => {
@@ -860,41 +874,192 @@ function renderLabPapers(papers) {
   });
 }
 
-// ── Settings ───────────────────────────────────────────────────────────────
-function wireSettingsForms(user, lab) {
-  // Prefill profile
-  const nameInput = document.getElementById("ld-set-name");
-  const emailInput = document.getElementById("ld-set-email");
-  const labInput = document.getElementById("ld-set-lab");
-  if (nameInput) nameInput.value = user?.name || "";
-  if (emailInput) emailInput.value = user?.email || "";
-  if (labInput) labInput.value = lab?.name || "";
+// ── Profile page ───────────────────────────────────────────────────────────
+const AVATAR_KEY = "r2r_avatar";
 
-  // All submits are no-ops until backend wires up settings endpoints.
-  [
-    "ld-profile-form",
-    "ld-security-form",
-    "ld-2fa-form",
-    "ld-lab-form",
-    "ld-assign-form",
-    "ld-blind-form",
-    "ld-ai-form",
-    "ld-template-form",
-    "ld-channels-form",
-    "ld-notif-form",
-    "ld-reminders-form",
-    "ld-extension-form",
-    "ld-visibility-form",
-  ].forEach((id) => {
-    const form = document.getElementById(id);
-    if (!form) return;
-    const clone = form.cloneNode(true);
-    form.parentNode.replaceChild(clone, form);
-    clone.addEventListener("submit", (e) => {
-      e.preventDefault();
-      // TODO(backend-integration): POST to the matching settings endpoint.
+function initProfile(user, lab) {
+  const raw = user?._raw || {};
+  const rawLab = lab?._raw || {};
+
+  // Populate static fields
+  _pset("prof-name",       raw.full_name);
+  _pset("prof-email",      raw.email);
+  _pset("prof-lab",        rawLab.name);
+  _pset("prof-university", rawLab.university);
+  _pset("prof-department", rawLab.department);
+  _pset("prof-area",       rawLab.research_area);
+  _pset("prof-website",    rawLab.website);
+
+  // Avatar
+  const avatarImg  = document.getElementById("prof-avatar-img");
+  const avatarInit = document.getElementById("prof-avatar-init");
+  const saved = localStorage.getItem(AVATAR_KEY);
+  if (saved) {
+    _showAvatarPhoto(saved, avatarImg, avatarInit);
+  } else {
+    if (avatarInit) avatarInit.textContent = _initials(raw.full_name || user?.name || "?");
+  }
+
+  // Upload click
+  const uploadBtn = document.getElementById("prof-avatar-upload");
+  const fileInput = document.getElementById("prof-avatar-file");
+  uploadBtn?.addEventListener("click", () => fileInput?.click());
+  fileInput?.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const dataUrl = e.target.result;
+      localStorage.setItem(AVATAR_KEY, dataUrl);
+      _showAvatarPhoto(dataUrl, avatarImg, avatarInit);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function _pset(id, val) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = val || "—";
+  if (val) el.classList.remove("prof-empty");
+  else el.classList.add("prof-empty");
+}
+
+function _initials(name) {
+  return name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+}
+
+function _showAvatarPhoto(dataUrl, imgEl, initEl) {
+  if (imgEl) { imgEl.src = dataUrl; imgEl.classList.remove("hidden"); }
+  if (initEl) initEl.classList.add("hidden");
+}
+
+// ── Settings ───────────────────────────────────────────────────────────────
+const NOTIF_KEY = "r2r_notif_prefs";
+const CB_KEY    = "r2r_colorblind";
+
+function wireSettingsForms() {
+  _wireAppearance();
+  _wireNotifications();
+  _wireChangePassword();
+  _wireDeleteAccount();
+}
+
+function _wireAppearance() {
+  // Theme toggle
+  const themeBtn = document.getElementById("st-theme-toggle");
+  if (themeBtn) {
+    _syncThemeIcons();
+    themeBtn.addEventListener("click", () => { toggleTheme(); _syncThemeIcons(); });
+  }
+  // Color blind mode
+  const cbSelect = document.getElementById("st-colorblind-select");
+  if (cbSelect) {
+    cbSelect.value = localStorage.getItem(CB_KEY) || "none";
+    _applyColorBlind(cbSelect.value);
+    cbSelect.addEventListener("change", () => {
+      const val = cbSelect.value;
+      localStorage.setItem(CB_KEY, val);
+      _applyColorBlind(val);
+    });
+  }
+}
+
+function _syncThemeIcons() {
+  const isDark = currentTheme() === "dark";
+  document.getElementById("st-icon-sun")?.classList.toggle("hidden", isDark);
+  document.getElementById("st-icon-moon")?.classList.toggle("hidden", !isDark);
+  const label = document.getElementById("st-theme-label");
+  if (label) label.textContent = isDark ? "Switch to Light" : "Switch to Dark";
+}
+
+function _applyColorBlind(mode) {
+  const body = document.body;
+  body.removeAttribute("data-colorblind");
+  if (mode && mode !== "none") body.setAttribute("data-colorblind", mode);
+}
+
+function _wireNotifications() {
+  const ids = ["st-notif-email", "st-notif-submission", "st-notif-deadline", "st-notif-status"];
+  const prefs = JSON.parse(localStorage.getItem(NOTIF_KEY) || "{}");
+  // Default all on
+  ids.forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.checked = prefs[id] !== false;
+    el.addEventListener("change", () => {
+      const current = JSON.parse(localStorage.getItem(NOTIF_KEY) || "{}");
+      current[id] = el.checked;
+      localStorage.setItem(NOTIF_KEY, JSON.stringify(current));
     });
   });
+}
+
+function _wireChangePassword() {
+  const form = document.getElementById("st-pw-form");
+  if (!form) return;
+  const msg = document.getElementById("st-pw-msg");
+  const btn = document.getElementById("st-pw-btn");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const current = document.getElementById("st-pw-current")?.value || "";
+    const newPw   = document.getElementById("st-pw-new")?.value || "";
+    const confirm = document.getElementById("st-pw-confirm")?.value || "";
+    if (!current || !newPw || !confirm) {
+      _showMsg(msg, "All fields are required.", "error"); return;
+    }
+    if (newPw.length < 8) {
+      _showMsg(msg, "New password must be at least 8 characters.", "error"); return;
+    }
+    if (newPw !== confirm) {
+      _showMsg(msg, "Passwords do not match.", "error"); return;
+    }
+    btn.disabled = true;
+    try {
+      await apiRequest("/auth/users/me/change-password", {
+        method: "POST",
+        body: JSON.stringify({ current_password: current, new_password: newPw }),
+      });
+      form.reset();
+      _showMsg(msg, "Password updated successfully.", "success");
+    } catch (err) {
+      _showMsg(msg, err.message || "Failed to update password.", "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function _wireDeleteAccount() {
+  const input  = document.getElementById("st-delete-confirm");
+  const btn    = document.getElementById("st-delete-btn");
+  const msg    = document.getElementById("st-delete-msg");
+  if (!input || !btn) return;
+
+  input.addEventListener("input", () => {
+    btn.disabled = input.value.trim() !== "DELETE";
+  });
+
+  btn.addEventListener("click", async () => {
+    if (input.value.trim() !== "DELETE") return;
+    btn.disabled = true;
+    try {
+      await apiRequest("/auth/users/me", { method: "DELETE" });
+      clearToken();
+      window.location.reload();
+    } catch (err) {
+      _showMsg(msg, err.message || "Failed to delete account.", "error");
+      btn.disabled = false;
+    }
+  });
+}
+
+function _showMsg(el, text, type) {
+  if (!el) return;
+  el.textContent = text;
+  el.className = `st-msg ${type}`;
+  el.classList.remove("hidden");
+  if (type === "success") setTimeout(() => el.classList.add("hidden"), 3000);
 }
 
 // ── Sidebar navigation ─────────────────────────────────────────────────────
@@ -998,22 +1163,10 @@ function initSidebarToggle() {
 }
 
 function initThemeToggle() {
-  const btn = document.getElementById("ld-theme-toggle");
-  if (!btn) return;
-  const clone = btn.cloneNode(true);
-  btn.parentNode.replaceChild(clone, btn);
-
-  function syncIcons() {
-    const isDark = currentTheme() === "dark";
-    document.getElementById("ld-icon-sun")?.classList.toggle("hidden", isDark);
-    document.getElementById("ld-icon-moon")?.classList.toggle("hidden", !isDark);
-  }
-  syncIcons();
-
-  clone.addEventListener("click", () => {
-    toggleTheme();
-    syncIcons();
-  });
+  // Restore color-blind mode from localStorage on page load
+  const saved = localStorage.getItem(CB_KEY);
+  if (saved && saved !== "none") document.body.setAttribute("data-colorblind", saved);
+  // Sidebar toggle (sidebar-theme-toggle) still handled by global theme.js
 }
 
 // ── Logout ─────────────────────────────────────────────────────────────────

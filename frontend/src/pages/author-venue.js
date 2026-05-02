@@ -40,7 +40,6 @@ function renderVenues(venues) {
       <tr>
         <td>${escapeHtml(v.name)}</td>
         <td>${escapeHtml(v.type || "—")}</td>
-        <td>${v.is_ai_recommended ? "Yes" : "No"}</td>
       </tr>`,
     )
     .join("");
@@ -68,9 +67,7 @@ function wireHandlers() {
     try {
       const name = document.getElementById("dash-vm-name").value.trim();
       const type = document.getElementById("dash-vm-type").value.trim() || null;
-      const is_ai_recommended = document.getElementById("dash-vm-ai").checked;
-
-      await createVenueRequest({ name, type, is_ai_recommended });
+      await createVenueRequest({ name, type });
       form.reset();
       closeModal();
       if (successMsg) {

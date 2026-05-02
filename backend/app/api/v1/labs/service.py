@@ -122,7 +122,31 @@ async def get_lab_overview(db: AsyncSession, lab: Lab) -> LabResponse:
         created_at=lab.created_at,
         member_count=member_count,
         director=director,
+        university=lab.university,
+        department=lab.department,
+        research_area=lab.research_area,
+        website=lab.website,
     )
+
+
+async def update_lab_info(
+    db: AsyncSession,
+    lab: Lab,
+    name: str | None,
+    university: str | None,
+    department: str | None,
+    research_area: str | None,
+    website: str | None,
+) -> LabResponse:
+    if name is not None:
+        lab.name = name
+    lab.university = university
+    lab.department = department
+    lab.research_area = research_area
+    lab.website = website
+    await db.commit()
+    await db.refresh(lab)
+    return await get_lab_overview(db, lab)
 
 
 async def compute_user_workloads(
@@ -155,12 +179,25 @@ async def compute_user_workloads(
 
 
 async def list_lab_members(db: AsyncSession, lab_id: uuid.UUID) -> list[LabMemberResponse]:
-    # Collect member user_ids first so we can compute global workloads
     member_id_rows = (
         await db.execute(select(LabMember.user_id).where(LabMember.lab_id == lab_id))
     ).scalars().all()
     member_ids = set(member_id_rows)
     workloads = await compute_user_workloads(db, member_ids, lab_id)
+
+    # Count published papers per author in this lab
+    pub_rows = (
+        await db.execute(
+            select(Paper.author_ids).where(
+                Paper.lab_id == lab_id, Paper.status == "published"
+            )
+        )
+    ).scalars().all()
+    published_counts: dict[uuid.UUID, int] = defaultdict(int)
+    for author_ids in pub_rows:
+        for aid in (author_ids or []):
+            if aid in member_ids:
+                published_counts[aid] += 1
 
     stmt = (
         select(User, LabMember, LabDirector.user_id.label("director_uid"))
@@ -188,11 +225,44 @@ async def list_lab_members(db: AsyncSession, lab_id: uuid.UUID) -> list[LabMembe
                 joined_at=lab_member.joined_at,
                 current_workload=wl,
                 member_type=lab_member.member_type,
+                published_papers_count=published_counts.get(user.user_id, 0),
             )
         )
 
     await db.commit()
     return result
+
+
+async def update_member_type(
+    db: AsyncSession, lab_id: uuid.UUID, user_id: uuid.UUID, member_type: str
+) -> bool:
+    row = (
+        await db.execute(
+            select(LabMember).where(
+                LabMember.lab_id == lab_id, LabMember.user_id == user_id
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        return False
+    row.member_type = member_type
+    await db.commit()
+    return True
+
+
+async def get_lab_settings(db: AsyncSession, lab_id: uuid.UUID) -> dict:
+    lab = (await db.execute(select(Lab).where(Lab.lab_id == lab_id))).scalar_one_or_none()
+    return {"max_review_count": lab.max_review_count if lab else 7}
+
+
+async def update_lab_settings(
+    db: AsyncSession, lab_id: uuid.UUID, max_review_count: int
+) -> dict:
+    lab = (await db.execute(select(Lab).where(Lab.lab_id == lab_id))).scalar_one_or_none()
+    if lab:
+        lab.max_review_count = max_review_count
+        await db.commit()
+    return {"max_review_count": lab.max_review_count if lab else max_review_count}
 
 
 async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
@@ -798,8 +868,7 @@ async def remove_member(
 async def revoke_invitation(
     db: AsyncSession, *, lab_id: uuid.UUID, invitation_id: uuid.UUID
 ) -> bool:
-    """Soft-delete by setting revoked=True. Returns False if not found in
-    this lab. Already-revoked invitations return True (idempotent)."""
+    """Hard-delete the invitation row. Returns False if not found in this lab."""
     stmt = select(LabInvitation).where(
         LabInvitation.id == invitation_id,
         LabInvitation.lab_id == lab_id,
@@ -807,7 +876,6 @@ async def revoke_invitation(
     inv = (await db.execute(stmt)).scalar_one_or_none()
     if inv is None:
         return False
-    if not inv.revoked:
-        inv.revoked = True
-        await db.commit()
+    await db.delete(inv)
+    await db.commit()
     return True
