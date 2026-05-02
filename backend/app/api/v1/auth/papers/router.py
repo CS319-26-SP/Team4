@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
-import shutil
 import os
+from pathlib import Path
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -91,6 +91,59 @@ class PaperResubmit(BaseModel):
 
 class PaperStatusUpdate(BaseModel):
     status: str
+
+
+# ---------------------------------------------------------------------------
+# Upload safety helpers
+# ---------------------------------------------------------------------------
+
+# 25 MB cap on paper / feedback uploads.
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+
+# Allowed mime types for paper / feedback uploads (PDF + Word).
+ALLOWED_UPLOAD_MIMES = {
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+
+def _safe_upload_filename(raw_name: str | None) -> str:
+    """Strip any path components from a user-supplied filename.
+
+    Without this, an attacker can upload a file named ``../../etc/passwd``
+    and write outside of ``uploads/``.
+    """
+    if not raw_name:
+        raise HTTPException(status_code=400, detail="Uploaded file is missing a filename")
+    safe = Path(raw_name).name
+    if not safe or safe in {".", ".."}:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    return safe
+
+
+async def _read_validated_upload(file: UploadFile) -> tuple[str, bytes]:
+    """Validate mime + size and return ``(safe_filename, contents)``.
+
+    Reads the whole file into memory; with a 25 MB cap that is acceptable
+    and keeps the helper simple.
+    """
+    if file.content_type and file.content_type not in ALLOWED_UPLOAD_MIMES:
+        raise HTTPException(
+            status_code=415,
+            detail="Unsupported file type. Allowed: PDF, DOC, DOCX.",
+        )
+
+    safe_name = _safe_upload_filename(file.filename)
+    contents = await file.read()
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File exceeds the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload limit.",
+        )
+    if len(contents) == 0:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    return safe_name, contents
 
 
 # ---------------------------------------------------------------------------
@@ -324,16 +377,23 @@ async def update_paper_status(
 
     await db.commit()
 
-    # Email notifications
-    author_result = await db.execute(
-        select(User).where(User.user_id == paper.author_ids[0])
-    )
-    author = author_result.scalar_one_or_none()
-    if author and old_status == "draft" and first_submission:
-        send_submission_received_email(author.email, author.full_name, paper.title)
-    elif author and payload.status in ("accepted", "rejected"):
-        send_paper_decision_email(author.email, author.full_name, paper.title, payload.status)
-    elif author and payload.status == "pending_final_decision":
+    # Notify every surviving author. paper.author_ids may contain UUIDs of
+    # deleted accounts — the IN query simply skips those rows instead of
+    # raising IndexError on an empty/orphaned list.
+    authors: list[User] = []
+    if paper.author_ids:
+        authors_result = await db.execute(
+            select(User).where(User.user_id.in_(paper.author_ids))
+        )
+        authors = list(authors_result.scalars().all())
+
+    if old_status == "draft" and first_submission:
+        for author in authors:
+            send_submission_received_email(author.email, author.full_name, paper.title)
+    elif payload.status in ("accepted", "rejected"):
+        for author in authors:
+            send_paper_decision_email(author.email, author.full_name, paper.title, payload.status)
+    elif payload.status == "pending_final_decision":
         # All reviews in — tell author a decision is pending (reuse revision email concept)
         pass
 
@@ -360,20 +420,20 @@ async def upload_paper_file(
     if current_user.user_id not in paper.author_ids:
         raise HTTPException(status_code=403, detail="Not authorized to upload for this paper")
 
-    # Simple local storage for demo purposes
+    safe_name, contents = await _read_validated_upload(file)
+
     upload_dir = "uploads/papers"
     os.makedirs(upload_dir, exist_ok=True)
-    
-    file_path = os.path.join(upload_dir, f"{paper_id}_{file.filename}")
+
+    file_path = os.path.join(upload_dir, f"{paper_id}_{safe_name}")
     with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-        
-    # Save file_path to Paper model
+        buffer.write(contents)
+
     paper.file_path = file_path
-    paper.file_name = file.filename
+    paper.file_name = safe_name
     await db.commit()
-    
-    return {"detail": "File uploaded successfully", "filename": file.filename, "file_path": file_path}
+
+    return {"detail": "File uploaded successfully", "filename": safe_name, "file_path": file_path}
 
 
 # ---------------------------------------------------------------------------
@@ -520,14 +580,16 @@ async def upload_feedback_file(
     if current_user.user_id not in (paper.author_ids or []):
         raise HTTPException(status_code=403, detail="Not authorized to upload for this paper")
 
+    safe_name, contents = await _read_validated_upload(file)
+
     upload_dir = "uploads/feedback"
     os.makedirs(upload_dir, exist_ok=True)
-    file_path = os.path.join(upload_dir, f"{paper_id}_{file.filename}")
+    file_path = os.path.join(upload_dir, f"{paper_id}_{safe_name}")
     with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+        buffer.write(contents)
 
     paper.feedback_file_path = file_path
-    paper.feedback_file_name = file.filename
+    paper.feedback_file_name = safe_name
     await db.commit()
 
-    return {"detail": "Feedback file uploaded", "filename": file.filename, "file_path": file_path}
+    return {"detail": "Feedback file uploaded", "filename": safe_name, "file_path": file_path}
