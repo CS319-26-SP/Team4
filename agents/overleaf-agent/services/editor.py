@@ -206,6 +206,18 @@ async def select_text_in_editor(page: Page, anchor_text: str, line_hint: int | N
                     scrollIntoView: true,
                 });
                 editor.view.focus();
+                // Also set the browser DOM selection so Overleaf's tooltip fires.
+                // CM6 dispatch only updates internal state; Overleaf watches selectionchange.
+                try {
+                    const from = editor.view.domAtPos(idx);
+                    const to = editor.view.domAtPos(idx + anchorText.length);
+                    const sel = window.getSelection();
+                    const range = document.createRange();
+                    range.setStart(from.node, from.offset);
+                    range.setEnd(to.node, to.offset);
+                    sel.removeAllRanges();
+                    sel.addRange(range);
+                } catch(e) {}
                 return true;
             }
 
@@ -245,12 +257,12 @@ async def post_comment_with_verification(page: Page, finding: ReviewFinding, max
             await page.wait_for_timeout(250)
             continue
 
-        # Wait for Overleaf's "Add comment" tooltip to appear after selection
+        # Wait for Overleaf's "Add comment" tooltip (triggered by selectionchange)
         try:
             await page.wait_for_selector(
                 ".review-tooltip-add-comment-button, [class*='review-tooltip'] button",
                 state="visible",
-                timeout=2_000,
+                timeout=3_000,
             )
         except Exception:
             pass
@@ -869,8 +881,9 @@ async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
         "textarea.review-panel-add-comment-textarea",
         "textarea[placeholder*='comment' i]",
         "textarea[aria-label*='comment' i]",
+        # NOTE: never use a bare [contenteditable='true'] here — it matches the CM6
+        # editor (.cm-content) and fill() would overwrite the entire LaTeX source.
         "[contenteditable='true'][aria-label*='comment' i]",
-        "[contenteditable='true']",
     ]
 
     filled = False
@@ -956,9 +969,36 @@ def _issue_terms(finding: ReviewFinding) -> list[str]:
     return [" ".join(tokens[:6]), " ".join(tokens[:3])]
 
 
+async def _wait_for_editor_ready(page: Page, timeout_ms: int = 30000) -> bool:
+    try:
+        await page.wait_for_function(
+            """
+            () => {
+                const roots = Array.from(document.querySelectorAll('.cm-editor, .cm-content, .CodeMirror, textarea'));
+                if (!roots.length) return false;
+                for (const root of roots) {
+                    let node = root;
+                    while (node) {
+                        if (node.cmView && node.cmView.rootView && node.cmView.rootView.view) return true;
+                        if (node.CodeMirror) return true;
+                        node = node.parentElement;
+                    }
+                }
+                return true;
+            }
+            """,
+            timeout=timeout_ms,
+        )
+        return True
+    except Exception:
+        return False
+
+
 async def _insert_finding_comment(page: Page, latex_text: str, finding: ReviewFinding) -> None:
-    editor_selector = ".cm-content, .CodeMirror"
-    await page.wait_for_selector(editor_selector, timeout=30000)
+    editor_ready = await _wait_for_editor_ready(page, timeout_ms=30_000)
+    if not editor_ready:
+        print("⚠️ Editor did not become ready in time; skipping comment insertion.")
+        return
 
     editor = page.locator(".cm-content").first
     if await editor.count() == 0:

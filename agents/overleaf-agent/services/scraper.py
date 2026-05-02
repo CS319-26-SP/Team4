@@ -1,9 +1,41 @@
 import json
 import os
 import re
+import time
 import httpx
 from playwright.async_api import async_playwright, Page, BrowserContext
 from core.config import settings
+
+_SESSION_MAX_AGE = 3 * 86400  # 3 days
+
+
+async def _ensure_session_fresh(session_file: str) -> None:
+    """Validate the session via HTTP every 3 days; delete it if expired so scrape_overleaf re-logs in."""
+    if not os.path.exists(session_file):
+        return
+    age = time.time() - os.path.getmtime(session_file)
+    if age < _SESSION_MAX_AGE:
+        return
+    print(f"[scraper] session is {age/3600:.1f}h old — validating...", flush=True)
+    try:
+        with open(session_file) as f:
+            state = json.load(f)
+        cookies = {c["name"]: c["value"] for c in state.get("cookies", [])}
+        async with httpx.AsyncClient(cookies=cookies, follow_redirects=False, timeout=10) as client:
+            resp = await client.get("https://www.overleaf.com/project")
+        location = resp.headers.get("location", "")
+        if resp.status_code == 200 or (resp.status_code in (301, 302) and "login" not in location):
+            os.utime(session_file)
+            print("[scraper] session still valid, clock reset", flush=True)
+        else:
+            print("[scraper] session expired — will re-login", flush=True)
+            os.remove(session_file)
+    except Exception as e:
+        print(f"[scraper] session check error ({e}) — will re-login", flush=True)
+        try:
+            os.remove(session_file)
+        except OSError:
+            pass
 
 # Persistent data directory: /app/data in Docker, <agent-root>/data locally
 _DATA_DIR = os.environ.get(
@@ -159,15 +191,21 @@ async def _login_to_overleaf(page: Page) -> None:
 
 
 def parse_file_order(root_text: str) -> list[str]:
-    pattern = re.compile(r"\\(?:input|include)\{([^}]+)\}")
     ordered: list[str] = []
-    for match in pattern.finditer(root_text or ""):
-        raw = match.group(1).strip()
-        if not raw:
-            continue
-        file_name = raw if raw.endswith(".tex") else f"{raw}.tex"
-        if file_name not in ordered:
-            ordered.append(file_name)
+    for m in re.finditer(r"\\(?:input|include)\{([^}]+)\}", root_text or ""):
+        raw = m.group(1).strip()
+        if raw:
+            f = raw if raw.endswith(".tex") else f"{raw}.tex"
+            if f not in ordered:
+                ordered.append(f)
+    for m in re.finditer(r"\\(?:sub)?import\{([^}]*)\}\{([^}]+)\}", root_text or ""):
+        folder = m.group(1).strip().rstrip("/")
+        file = m.group(2).strip()
+        if not file.endswith(".tex"):
+            file += ".tex"
+        path = f"{folder}/{file}" if folder else file
+        if path not in ordered:
+            ordered.append(path)
     return ordered
 
 
@@ -252,7 +290,7 @@ async def _read_full_editor_text(page: Page) -> str:
 
 async def _wait_for_editor_swap(page: Page, previous_text: str | None = None) -> str:
     selector = ".cm-content, .CodeMirror-code, textarea"
-    await page.wait_for_selector(selector, timeout=30000)
+    await page.wait_for_selector(selector, state="attached", timeout=30000)
 
     stable_text = ""
     stable_rounds = 0
@@ -439,8 +477,10 @@ async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None,
         ]
     )
 
-    # Try to use saved session if available
     session_file = os.path.join(_DATA_DIR, "overleaf_session.json")
+    await _ensure_session_fresh(session_file)
+
+    # Try to use saved session if available
     try:
         with open(session_file, 'r') as f:
             session_state = json.load(f)
@@ -496,9 +536,26 @@ async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None,
         if "login" in page.url.lower() or "restricted" in page.url.lower():
             raise ValueError(f"Authentication failed — still on login/restricted page: {page.url}")
 
+    # Handle "OK, join project" confirmation page (first visit via share link)
+    join_btn = page.locator('button:has-text("OK, join project"), a:has-text("OK, join project")')
+    if await join_btn.count() > 0:
+        print("DEBUG: clicking 'OK, join project'", flush=True)
+        await join_btn.first.click()
+        await page.wait_for_timeout(4000)
+        print(f"DEBUG: URL after join: {page.url}", flush=True)
+
     selector = ".cm-content, .CodeMirror-code, textarea"
-    print(f"DEBUG: Looking for editor selectors: {selector}")
-    await page.wait_for_selector(selector, timeout=30000)
+    print(f"DEBUG: URL before editor wait: {page.url}", flush=True)
+    try:
+        await page.wait_for_selector(selector, state="attached", timeout=30000)
+    except Exception:
+        shot = os.path.join(_DATA_DIR, "debug_editor_timeout.png")
+        await page.screenshot(path=shot)
+        raise ValueError(
+            f"Editor did not load — page is at '{page.url}'. "
+            f"Screenshot saved to {shot}. "
+            "Session may be invalid — re-run setup-session-docker.sh."
+        )
 
     file_map = await extract_project_files(page)
     if file_map:

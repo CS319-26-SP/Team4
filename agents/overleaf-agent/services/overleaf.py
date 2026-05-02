@@ -32,6 +32,30 @@ _DATA_DIR = os.environ.get(
 os.makedirs(_DATA_DIR, exist_ok=True)
 
 
+async def _wait_for_editor_ready(page: Page, timeout_ms: int = 30000) -> None:
+    try:
+        await page.wait_for_function(
+            """
+            () => {
+                const roots = Array.from(document.querySelectorAll('.cm-editor, .cm-content, .CodeMirror, textarea'));
+                if (!roots.length) return false;
+                for (const root of roots) {
+                    let node = root;
+                    while (node) {
+                        if (node.cmView && node.cmView.rootView && node.cmView.rootView.view) return true;
+                        if (node.CodeMirror) return true;
+                        node = node.parentElement;
+                    }
+                }
+                return true;
+            }
+            """,
+            timeout=timeout_ms,
+        )
+    except Exception:
+        pass
+
+
 # ============================================================
 # AUTH SECTION — PRESERVED VERBATIM, DO NOT MODIFY
 # ============================================================
@@ -184,7 +208,7 @@ async def launch_authenticated_session(url: str) -> BrowserSession:
         if "login" in page.url.lower() or "restricted" in page.url.lower():
             raise ValueError(f"Authentication failed — still on {page.url}")
 
-    await page.wait_for_selector(".cm-content, .CodeMirror-code, textarea", timeout=30_000)
+    await _wait_for_editor_ready(page, timeout_ms=30_000)
     return BrowserSession(playwright=pw, browser=browser, context=context, page=page)
 
 
