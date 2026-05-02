@@ -299,7 +299,7 @@ async def check_references(latex_text: str, bib_text: str = "") -> list[Referenc
                 reason="Crossref returned no match or a weak match.",
             )
 
-    async with httpx.AsyncClient(timeout=15.0, headers={"User-Agent": "r2r-agent/1.0 (mailto:azizayan52@gmail.com)"}) as client:
+    async with httpx.AsyncClient(timeout=15.0, headers={"User-Agent": "r2r-agent/1.0"}) as client:
         await asyncio.gather(
             *(_check_one(i, citation_key, raw_entry) for i, (citation_key, raw_entry) in enumerate(entries))
         )

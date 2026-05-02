@@ -12,7 +12,6 @@ PAPER_INFO_FILE = _DATA_DIR / "paper_info.json"
 def save_paper_info(metadata: DocumentMetadata) -> None:
     payload = {
         "title": metadata.title,
-        "authors": [a.model_dump() for a in metadata.authors],
         "abstract": metadata.abstract,
     }
 

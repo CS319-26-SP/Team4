@@ -94,7 +94,7 @@ services:
       - OVERLEAF_EMAIL
       - OVERLEAF_PASSWORD
     volumes:
-      - ./agents/overleaf-agent/data:/app/data
+      - overleaf_agent_data:/app/data
     ports:
       - "8001:8001"
     healthcheck:
@@ -107,3 +107,4 @@ services:
 
 volumes:
   postgres_data:
+  overleaf_agent_data:
