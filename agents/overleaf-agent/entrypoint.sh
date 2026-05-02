@@ -8,7 +8,7 @@ rm -f /tmp/.X99-lock
 
 Xvfb :99 -screen 0 1920x1080x24 -ac &
 
-# Poll for the X socket instead of a fixed sleep — succeeds as soon as Xvfb is ready.
+# Poll for the X socket instead of a fixed sleep â€” succeeds as soon as Xvfb is ready.
 i=0
 while [ ! -S /tmp/.X11-unix/X99 ]; do
     i=$((i + 1))

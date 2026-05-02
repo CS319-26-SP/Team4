@@ -251,8 +251,8 @@ async def _read_full_editor_text(page: Page) -> str:
 
 
 async def _wait_for_editor_swap(page: Page, previous_text: str | None = None) -> str:
-    selector = ".cm-content, .CodeMirror-code, textarea"
-    await page.wait_for_selector(selector, timeout=30000)
+    selector = ".cm-content, .CodeMirror-code, textarea:not([id*='contact']):not([class*='contact']):not([name*='contact'])"
+    await page.wait_for_selector(selector, state="visible", timeout=30000)
 
     stable_text = ""
     stable_rounds = 0
@@ -496,9 +496,15 @@ async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None,
         if "login" in page.url.lower() or "restricted" in page.url.lower():
             raise ValueError(f"Authentication failed — still on login/restricted page: {page.url}")
 
-    selector = ".cm-content, .CodeMirror-code, textarea"
+    selector = ".cm-content, .CodeMirror-code, textarea:not([id*='contact']):not([class*='contact']):not([name*='contact'])"
     print(f"DEBUG: Looking for editor selectors: {selector}")
-    await page.wait_for_selector(selector, timeout=30000)
+    try:
+        await page.wait_for_selector(selector, state="visible", timeout=30000)
+    except Exception:
+        # Save screenshot so we can see what the page looks like
+        await page.screenshot(path=os.path.join(_DATA_DIR, "debug_editor_not_found.png"))
+        print(f"DEBUG: Editor not found. URL={page.url}. Screenshot saved.")
+        raise ValueError(f"Editor did not load on page: {page.url}. Check debug_editor_not_found.png")
 
     file_map = await extract_project_files(page)
     if file_map:
