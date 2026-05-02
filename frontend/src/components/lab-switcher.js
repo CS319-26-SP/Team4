@@ -18,14 +18,18 @@ export function mountLabSwitcher(btnId, { onLabSelected, onLogout, showJoin = tr
     dropdown.className = "lab-switcher-dropdown hidden";
     dropdown.innerHTML = `
       <div class="lsd-labs"></div>
-      ${showJoin ? `
+      ${
+        showJoin
+          ? `
       <div class="lsd-divider"></div>
       <div class="lsd-join">
         <span class="lsd-heading">Join a Lab</span>
         <input type="text" class="lsd-input" placeholder="Enter code or paste invite link" />
         <button type="button" class="btn btn-primary btn-sm lsd-join-btn">Join</button>
         <div class="lsd-error hidden"></div>
-      </div>` : ""}
+      </div>`
+          : ""
+      }
     `;
     btn.parentElement.style.position = "relative";
     btn.parentElement.appendChild(dropdown);
@@ -135,5 +139,7 @@ function escapeHtml(s) {
   return d.innerHTML;
 }
 function escapeAttr(s) {
-  return String(s ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  return String(s ?? "")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;");
 }

@@ -379,7 +379,9 @@ async function handleSave() {
         }
       }
       // Resubmit endpoint already sets status to awaiting_assignment — no extra PATCH needed.
-      showSuccess(`Paper resubmitted as ${updated.version}. Coordinator will assign new reviewers.`);
+      showSuccess(
+        `Paper resubmitted as ${updated.version}. Coordinator will assign new reviewers.`
+      );
       exitResubmitMode();
       updateResubmitChrome();
     } else {

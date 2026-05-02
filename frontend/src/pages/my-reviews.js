@@ -95,24 +95,25 @@ async function loadMyAssignments() {
       return;
     }
 
-    list.innerHTML = assignments.map((a) => {
-      const deadline = a.deadline ? new Date(a.deadline).toLocaleDateString() : "No deadline";
-      const actions = buildActions(a);
+    list.innerHTML = assignments
+      .map((a) => {
+        const deadline = a.deadline ? new Date(a.deadline).toLocaleDateString() : "No deadline";
+        const actions = buildActions(a);
 
-      // Extra badges for pending state
-      let extraBadges = "";
-      if (a.status === "pending") {
-        if (a.is_force_assigned) {
-          extraBadges += `<span class="mr-force-badge">Force Assigned</span>`;
+        // Extra badges for pending state
+        let extraBadges = "";
+        if (a.status === "pending") {
+          if (a.is_force_assigned) {
+            extraBadges += `<span class="mr-force-badge">Force Assigned</span>`;
+          }
+          if (a.extension_requested) {
+            extraBadges += `<span class="mr-ext-pending-badge">Extension pending review</span>`;
+          } else if (a.extension_approved === false) {
+            extraBadges += `<span class="mr-ext-denied-badge">Extension denied</span>`;
+          }
         }
-        if (a.extension_requested) {
-          extraBadges += `<span class="mr-ext-pending-badge">Extension pending review</span>`;
-        } else if (a.extension_approved === false) {
-          extraBadges += `<span class="mr-ext-denied-badge">Extension denied</span>`;
-        }
-      }
 
-      return `
+        return `
         <div class="mr-card" data-id="${a.assignment_id}">
           <div class="mr-card-top">
             <div class="mr-card-info">
@@ -129,7 +130,8 @@ async function loadMyAssignments() {
             ${actions}
           </div>
         </div>`;
-    }).join("");
+      })
+      .join("");
 
     wireCardActions(assignments);
   } catch {
@@ -143,7 +145,9 @@ function buildActions(a) {
     const extensionRejected = a.extension_approved === false && !a.extension_requested;
     const extensionPending = !!a.extension_requested;
 
-    const declineBtn = isForceAssigned ? "" : `
+    const declineBtn = isForceAssigned
+      ? ""
+      : `
       <button class="btn btn-secondary btn-sm mr-decline" data-id="${a.assignment_id}">Decline</button>`;
 
     let extensionSection = "";
@@ -153,7 +157,7 @@ function buildActions(a) {
       extensionSection = `
         <button class="btn btn-ghost btn-sm mr-extension"
           data-id="${a.assignment_id}"
-          data-deadline="${a.deadline || ''}"
+          data-deadline="${a.deadline || ""}"
           data-pending="1"
           data-ext-reason="${(a.extension_reason || "").replace(/"/g, "&quot;")}"
           data-ext-days="${a.extension_days || ""}">Edit Extension Request</button>`;
@@ -161,7 +165,7 @@ function buildActions(a) {
       extensionSection = `
         <button class="btn btn-ghost btn-sm mr-extension"
           data-id="${a.assignment_id}"
-          data-deadline="${a.deadline || ''}"
+          data-deadline="${a.deadline || ""}"
           data-pending="0"
           data-ext-reason=""
           data-ext-days="">Request Extension</button>`;
@@ -298,10 +302,14 @@ function showMrExtInfoPopup(btn) {
   document.getElementById("mr-ext-info-close")?.addEventListener("click", close, { once: true });
   document.getElementById("mr-ext-info-close2")?.addEventListener("click", close, { once: true });
   popup.querySelector(".lm-modal-backdrop")?.addEventListener("click", close, { once: true });
-  document.getElementById("mr-ext-info-edit")?.addEventListener("click", () => {
-    close();
-    openMrExtModal(btn);
-  }, { once: true });
+  document.getElementById("mr-ext-info-edit")?.addEventListener(
+    "click",
+    () => {
+      close();
+      openMrExtModal(btn);
+    },
+    { once: true }
+  );
 }
 
 function openMrExtModal(btn) {
@@ -321,12 +329,19 @@ function openMrExtModal(btn) {
     if (deadlineInput) {
       deadlineInput.min = minDate.toISOString().split("T")[0];
       deadlineInput.value = btn.dataset.extDays
-        ? (() => { const d = new Date(currentDl); d.setDate(d.getDate() + parseInt(btn.dataset.extDays)); return d.toISOString().split("T")[0]; })()
+        ? (() => {
+            const d = new Date(currentDl);
+            d.setDate(d.getDate() + parseInt(btn.dataset.extDays));
+            return d.toISOString().split("T")[0];
+          })()
         : "";
     }
     if (descEl) descEl.textContent = `Current deadline: ${currentDl.toLocaleDateString()}`;
   } else {
-    if (deadlineInput) { deadlineInput.min = ""; deadlineInput.value = ""; }
+    if (deadlineInput) {
+      deadlineInput.min = "";
+      deadlineInput.value = "";
+    }
     if (descEl) descEl.textContent = "";
   }
   modal?.classList.remove("hidden");
@@ -359,7 +374,10 @@ function wireDeclineModal() {
       close();
       await loadMyAssignments();
     } catch (err) {
-      if (errorEl) { errorEl.textContent = err.message; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = err.message;
+        errorEl.classList.remove("hidden");
+      }
     } finally {
       btn.disabled = false;
     }
@@ -381,23 +399,32 @@ function wireExtensionModal() {
     errorEl?.classList.add("hidden");
 
     if (!newDeadlineStr) {
-      if (errorEl) { errorEl.textContent = "Please select a new deadline."; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = "Please select a new deadline.";
+        errorEl.classList.remove("hidden");
+      }
       return;
     }
     if (!reason.trim()) {
-      if (errorEl) { errorEl.textContent = "Please provide a reason."; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = "Please provide a reason.";
+        errorEl.classList.remove("hidden");
+      }
       return;
     }
 
     // Normalize both to local midnight to avoid timezone off-by-one
-    const [ey, em, ed] = newDeadlineStr.split('-').map(Number);
+    const [ey, em, ed] = newDeadlineStr.split("-").map(Number);
     const newDateLocal = new Date(ey, em - 1, ed);
     const base = currentExtensionDeadline ? new Date(currentExtensionDeadline) : new Date();
     const baseLocal = new Date(base.getFullYear(), base.getMonth(), base.getDate());
     const days = Math.round((newDateLocal - baseLocal) / (1000 * 60 * 60 * 24));
 
     if (days <= 0) {
-      if (errorEl) { errorEl.textContent = "New deadline must be after the current deadline."; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = "New deadline must be after the current deadline.";
+        errorEl.classList.remove("hidden");
+      }
       return;
     }
 
@@ -407,7 +434,10 @@ function wireExtensionModal() {
       close();
       await loadMyAssignments();
     } catch (err) {
-      if (errorEl) { errorEl.textContent = err.message; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = err.message;
+        errorEl.classList.remove("hidden");
+      }
     } finally {
       btn.disabled = false;
     }
@@ -436,7 +466,10 @@ function wireReviewModal() {
       close();
       await loadMyAssignments();
     } catch (err) {
-      if (errorEl) { errorEl.textContent = err.message; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = err.message;
+        errorEl.classList.remove("hidden");
+      }
     } finally {
       btn.disabled = false;
     }

@@ -1,743 +1,1509 @@
 <!doctype html>
 <html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="R2R — submit, review, and manage academic papers" />
+    <title>R2R — Review Automation System</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
 
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="R2R — submit, review, and manage academic papers" />
-  <title>R2R — Review Automation System</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <!-- Animations -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+  </head>
 
-  <!-- Animations -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
-</head>
-
-<body>
-
-  <!-- ===== LOADING SCREEN ===== -->
-  <div id="loading-screen">
-    <div class="ls-orb ls-orb-1"></div>
-    <div class="ls-orb ls-orb-2"></div>
-    <div class="ls-orb ls-orb-3"></div>
-    <div class="ls-grid"></div>
-    <div class="ls-noise"></div>
-    <div class="ls-content">
-      <div class="ls-logo-wrap">
-        <div class="ls-logo-ring"></div>
-        <img id="ls-logo" src="/logo/lightLogoWithExp.png" alt="R2R" class="loading-logo" />
+  <body>
+    <!-- ===== LOADING SCREEN ===== -->
+    <div id="loading-screen">
+      <div class="ls-orb ls-orb-1"></div>
+      <div class="ls-orb ls-orb-2"></div>
+      <div class="ls-orb ls-orb-3"></div>
+      <div class="ls-grid"></div>
+      <div class="ls-noise"></div>
+      <div class="ls-content">
+        <div class="ls-logo-wrap">
+          <div class="ls-logo-ring"></div>
+          <img id="ls-logo" src="/logo/lightLogoWithExp.png" alt="R2R" class="loading-logo" />
+        </div>
+        <div class="ls-tagline">Academic Review Infrastructure</div>
+        <div class="ls-progress-wrap">
+          <div id="ls-progress-bar" class="ls-progress-bar"></div>
+        </div>
       </div>
-      <div class="ls-tagline">Academic Review Infrastructure</div>
-      <div class="ls-progress-wrap">
-        <div id="ls-progress-bar" class="ls-progress-bar"></div>
-      </div>
+      <div class="ls-curtain ls-curtain-top"></div>
+      <div class="ls-curtain ls-curtain-bottom"></div>
     </div>
-    <div class="ls-curtain ls-curtain-top"></div>
-    <div class="ls-curtain ls-curtain-bottom"></div>
-  </div>
 
-  <!-- ===== WELCOME PAGE ===== -->
-  <div id="welcome-page" class="welcome-page">
-    <div class="bg-orb"></div>
-    <div class="bg-noise"></div>
+    <!-- ===== WELCOME PAGE ===== -->
+    <div id="welcome-page" class="welcome-page">
+      <div class="bg-orb"></div>
+      <div class="bg-noise"></div>
 
-    <div class="welcome-content">
-      <header class="welcome-header gsap-fade">
-        <div class="welcome-logo">
-          <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="100" />
-          <img class="r2r-logo r2r-logo-dark"  src="/logo/lightLogo.png" alt="R2R" height="100" />
-        </div>
-        <div class="welcome-nav-links">
-          <a href="#features" class="nav-link">Features</a>
-          <button id="btn-auth-reviewer" class="ghost-btn">Author / Reviewer</button>
-          <button id="btn-auth-coordinator" class="ghost-btn primary-ghost">Lab Coordinator</button>
-        </div>
-      </header>
-
-      <main class="welcome-main">
-        <div class="hero-section gsap-fade">
-          <div class="eyebrow">ACADEMIC REVIEW INFRASTRUCTURE</div>
-          <h1 class="hero-title">Review <br />Automation <br />Platform<span class="accent">.</span></h1>
-          <p class="hero-subtitle">
-            A comprehensive system designed to streamline paper submissions, evaluate peer reviews, and unify laboratory
-            coordination.
-          </p>
-          <ul class="hero-features">
-            <li><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg> Manage submissions cleanly</li>
-            <li><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg> Assign and track peer reviews</li>
-            <li><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg> Coordinate lab workflows seamlessly</li>
-          </ul>
-        </div>
-
-        <div class="request-form-section gsap-fade">
-          <div class="form-glow-blur"></div>
-          <div class="form-glass-card">
-            <h3>Lab Request</h3>
-            <p>Register as a Lab Coordinator and request a new lab instance. An administrator will review your submission before activation.</p>
-
-            <div id="welcome-form-alert" class="hidden"></div>
-
-            <form id="lab-request-form" novalidate>
-              <div class="form-section-label">Coordinator Account</div>
-
-              <div class="form-row-2col">
-                <div class="form-group">
-                  <label>Full Name</label>
-                  <input type="text" id="req-name" placeholder="Dr. Jane Doe" required autocomplete="name" />
-                </div>
-                <div class="form-group">
-                  <label>Title</label>
-                  <select id="req-title" required>
-                    <option value="">Select</option>
-                    <option value="prof">Prof.</option>
-                    <option value="assoc_prof">Assoc. Prof.</option>
-                    <option value="asst_prof">Asst. Prof.</option>
-                    <option value="dr">Dr.</option>
-                    <option value="other">Other</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="form-group">
-                <label>Institutional Email</label>
-                <input type="email" id="req-email" placeholder="coordinator@university.edu" required autocomplete="email" />
-              </div>
-
-              <div class="form-row-2col">
-                <div class="form-group">
-                  <label>Password</label>
-                  <input type="password" id="req-password" placeholder="Min. 8 chars" required minlength="8" autocomplete="new-password" />
-                </div>
-                <div class="form-group">
-                  <label>Confirm Password</label>
-                  <input type="password" id="req-confirm" placeholder="••••••••" required minlength="8" autocomplete="new-password" />
-                </div>
-              </div>
-
-              <div class="form-section-label">Lab Details</div>
-
-              <div class="form-group">
-                <label>University / Institution</label>
-                <input type="text" id="req-uni" placeholder="e.g. Bilkent University" required />
-              </div>
-
-              <div class="form-row-2col">
-                <div class="form-group">
-                  <label>Department / Faculty</label>
-                  <input type="text" id="req-department" placeholder="e.g. Computer Engineering" required />
-                </div>
-                <div class="form-group">
-                  <label>Lab Name</label>
-                  <input type="text" id="req-lab" placeholder="e.g. Quantum Computing Lab" required />
-                </div>
-              </div>
-
-              <div class="form-group">
-                <label>Primary Research Area</label>
-                <input type="text" id="req-area" placeholder="e.g. Distributed Systems, NLP, Photonics" required />
-              </div>
-
-              <div class="form-group">
-                <label>Lab Website <span class="optional">(optional)</span></label>
-                <input type="url" id="req-website" placeholder="https://lab.university.edu" />
-              </div>
-
-              <div class="form-group">
-                <label>Notes for Administrator <span class="optional">(optional)</span></label>
-                <textarea id="req-notes" rows="3" placeholder="Anything the admin should know — timeline, funding source, affiliations…"></textarea>
-              </div>
-
-              <button type="submit" class="solid-btn">
-                <span>Submit Lab Request</span>
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="5" y1="12" x2="19" y2="12" />
-                  <polyline points="12 5 19 12 12 19" />
-                </svg>
-              </button>
-            </form>
+      <div class="welcome-content">
+        <header class="welcome-header gsap-fade">
+          <div class="welcome-logo">
+            <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="100" />
+            <img class="r2r-logo r2r-logo-dark" src="/logo/lightLogo.png" alt="R2R" height="100" />
           </div>
-        </div>
-      </main>
-
-      <!-- ===== NEW SCROLL SECTIONS ===== -->
-      <section id="features" class="feature-section">
-        <h2 class="section-title scroll-fade">Complete Workflow Control</h2>
-        <div class="feature-grid">
-          <div class="feature-card scroll-fade">
-            <div class="f-icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-              </svg>
-            </div>
-            <h3>Submission Management</h3>
-            <p>Automate the intake of academic papers with clean metadata parsing, version control, and plagiarism
-              checks.</p>
-          </div>
-          <div class="feature-card scroll-fade">
-            <div class="f-icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m18 16 4-4-4-4" />
-                <path d="m6 8-4 4 4 4" />
-                <path d="m14.5 4-5 16" />
-              </svg>
-            </div>
-            <h3>Peer Review Tracking</h3>
-            <p>Assign reviewers intelligently, track deadlines with automated alerts, and enforce double-blind standards
-              effortlessly.</p>
-          </div>
-          <div class="feature-card scroll-fade">
-            <div class="f-icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 3v18h18" />
-                <rect width="4" height="7" x="7" y="10" rx="1" />
-                <rect width="4" height="12" x="15" y="5" rx="1" />
-              </svg>
-            </div>
-            <h3>Institutional Analytics</h3>
-            <p>Gain comprehensive insights into lab performance, publication output rates, and reviewer engagement
-              metrics over time.</p>
-          </div>
-        </div>
-      </section>
-
-      <footer class="welcome-footer">
-        <p>&copy; 2026 R2R Academic Review. Developed for Bilkent University.</p>
-      </footer>
-    </div>
-  </div>
-
-  <!-- ===== AUTH PAGE ===== -->
-  <div id="auth-page" class="auth-page hidden" data-auth-mode="reviewer">
-    <div class="auth-card">
-
-      <!-- Logo -->
-      <div class="auth-logo">
-        <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="180" />
-        <img class="r2r-logo r2r-logo-dark"  src="/logo/lightLogo.png" alt="R2R" height="180" />
-      </div>
-
-      <button type="button" id="auth-back-btn" class="auth-back-btn" aria-label="Back to welcome">
-        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-        <span>Back</span>
-      </button>
-
-      <h1 id="auth-heading" class="auth-heading">Welcome Back</h1>
-      <p id="auth-subheading" class="auth-subheading">Sign in to access your papers and reviews</p>
-
-      <!-- Tabs -->
-      <div class="auth-tabs">
-        <button id="tab-login" class="auth-tab active" data-tab="login">Login</button>
-        <button id="tab-register" class="auth-tab" data-tab="register">Register</button>
-      </div>
-
-      <!-- Banners -->
-      <div id="auth-error" class="auth-error hidden" role="alert"></div>
-      <div id="auth-success" class="auth-success hidden" role="status"></div>
-
-      <!-- ======= LOGIN FORM ======= -->
-      <form id="login-form" class="auth-form" novalidate>
-        <!-- Email -->
-        <div class="form-group">
-          <label for="login-email">Email Address</label>
-          <div class="input-wrapper">
-            <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="20" height="16" x="2" y="4" rx="2" />
-              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-            </svg>
-            <input type="email" id="login-email" placeholder="you@university.edu" required autocomplete="email" />
-          </div>
-        </div>
-        <!-- Password -->
-        <div class="form-group">
-          <div class="label-row">
-            <label for="login-password">Password</label>
-            <a href="#" class="forgot-link" tabindex="-1">Forgot Password?</a>
-          </div>
-          <div class="input-wrapper">
-            <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
-            <input type="password" id="login-password" placeholder="••••••••" required
-              autocomplete="current-password" />
-            <button type="button" class="toggle-pw" data-target="login-password" aria-label="Show password">
-              <svg class="eye-open" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                <circle cx="12" cy="12" r="3" />
-              </svg>
-              <svg class="eye-closed hidden" xmlns="http://www.w3.org/2000/svg" width="16" height="16"
-                viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                stroke-linejoin="round">
-                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-                <line x1="1" y1="1" x2="23" y2="23" />
-              </svg>
+          <div class="welcome-nav-links">
+            <a href="#features" class="nav-link">Features</a>
+            <button id="btn-auth-reviewer" class="ghost-btn">Author / Reviewer</button>
+            <button id="btn-auth-coordinator" class="ghost-btn primary-ghost">
+              Lab Coordinator
             </button>
           </div>
+        </header>
+
+        <main class="welcome-main">
+          <div class="hero-section gsap-fade">
+            <div class="eyebrow">ACADEMIC REVIEW INFRASTRUCTURE</div>
+            <h1 class="hero-title">
+              Review <br />Automation <br />Platform<span class="accent">.</span>
+            </h1>
+            <p class="hero-subtitle">
+              A comprehensive system designed to streamline paper submissions, evaluate peer
+              reviews, and unify laboratory coordination.
+            </p>
+            <ul class="hero-features">
+              <li>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                Manage submissions cleanly
+              </li>
+              <li>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                Assign and track peer reviews
+              </li>
+              <li>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                Coordinate lab workflows seamlessly
+              </li>
+            </ul>
+          </div>
+
+          <div class="request-form-section gsap-fade">
+            <div class="form-glow-blur"></div>
+            <div class="form-glass-card">
+              <h3>Lab Request</h3>
+              <p>
+                Register as a Lab Coordinator and request a new lab instance. An administrator will
+                review your submission before activation.
+              </p>
+
+              <div id="welcome-form-alert" class="hidden"></div>
+
+              <form id="lab-request-form" novalidate>
+                <div class="form-section-label">Coordinator Account</div>
+
+                <div class="form-row-2col">
+                  <div class="form-group">
+                    <label>Full Name</label>
+                    <input
+                      type="text"
+                      id="req-name"
+                      placeholder="Dr. Jane Doe"
+                      required
+                      autocomplete="name"
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label>Title</label>
+                    <select id="req-title" required>
+                      <option value="">Select</option>
+                      <option value="prof">Prof.</option>
+                      <option value="assoc_prof">Assoc. Prof.</option>
+                      <option value="asst_prof">Asst. Prof.</option>
+                      <option value="dr">Dr.</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label>Institutional Email</label>
+                  <input
+                    type="email"
+                    id="req-email"
+                    placeholder="coordinator@university.edu"
+                    required
+                    autocomplete="email"
+                  />
+                </div>
+
+                <div class="form-row-2col">
+                  <div class="form-group">
+                    <label>Password</label>
+                    <input
+                      type="password"
+                      id="req-password"
+                      placeholder="Min. 8 chars"
+                      required
+                      minlength="8"
+                      autocomplete="new-password"
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label>Confirm Password</label>
+                    <input
+                      type="password"
+                      id="req-confirm"
+                      placeholder="••••••••"
+                      required
+                      minlength="8"
+                      autocomplete="new-password"
+                    />
+                  </div>
+                </div>
+
+                <div class="form-section-label">Lab Details</div>
+
+                <div class="form-group">
+                  <label for="req-uni">University / Institution</label>
+                  <div class="uni-combo" id="req-uni-combo-wrap">
+                    <input
+                      type="text"
+                      id="req-uni"
+                      placeholder="Search or type your institution…"
+                      autocomplete="off"
+                      required
+                      minlength="4"
+                    />
+                    <ul
+                      class="uni-dropdown hidden"
+                      id="req-uni-dropdown"
+                      role="listbox"
+                      aria-label="University suggestions"
+                    ></ul>
+                  </div>
+                </div>
+
+                <div class="form-row-2col">
+                  <div class="form-group">
+                    <label>Department / Faculty</label>
+                    <input
+                      type="text"
+                      id="req-department"
+                      placeholder="e.g. Computer Engineering"
+                      required
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label>Lab Name</label>
+                    <input
+                      type="text"
+                      id="req-lab"
+                      placeholder="e.g. Quantum Computing Lab"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label>Primary Research Area</label>
+                  <input
+                    type="text"
+                    id="req-area"
+                    placeholder="e.g. Distributed Systems, NLP, Photonics"
+                    required
+                  />
+                </div>
+
+                <div class="form-group">
+                  <label>Lab Website <span class="optional">(optional)</span></label>
+                  <input type="url" id="req-website" placeholder="https://lab.university.edu" />
+                </div>
+
+                <div class="form-group">
+                  <label>Notes for Administrator <span class="optional">(optional)</span></label>
+                  <textarea
+                    id="req-notes"
+                    rows="3"
+                    placeholder="Anything the admin should know — timeline, funding source, affiliations…"
+                  ></textarea>
+                </div>
+
+                <button type="submit" class="solid-btn">
+                  <span>Submit Lab Request</span>
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                    <polyline points="12 5 19 12 12 19" />
+                  </svg>
+                </button>
+              </form>
+            </div>
+          </div>
+        </main>
+
+        <!-- ===== FEATURES SECTION ===== -->
+        <section id="features" class="feature-section">
+          <h2 class="section-title scroll-fade">What R2R Does</h2>
+          <div class="feature-grid">
+            <div class="feature-card scroll-fade">
+              <div class="f-icon">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="16" y1="13" x2="8" y2="13" />
+                  <line x1="16" y1="17" x2="8" y2="17" />
+                  <polyline points="10 9 9 9 8 9" />
+                </svg>
+              </div>
+              <h3>Paper Submissions</h3>
+              <p>
+                Authors submit papers with co-author selection, target venue, and file upload.
+                Papers move through a clear status pipeline — submitted, under review, accepted, or
+                rejected — with full version history.
+              </p>
+            </div>
+            <div class="feature-card scroll-fade">
+              <div class="f-icon">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+              </div>
+              <h3>Reviewer Assignment</h3>
+              <p>
+                Lab coordinators assign reviewers to submitted papers, monitor workload per member,
+                and track review progress. Reviewers score and comment on papers; coordinators see
+                everything in one place.
+              </p>
+            </div>
+            <div class="feature-card scroll-fade">
+              <div class="f-icon">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="3" y="3" width="7" height="7" rx="1" />
+                  <rect x="14" y="3" width="7" height="7" rx="1" />
+                  <rect x="3" y="14" width="7" height="7" rx="1" />
+                  <rect x="14" y="14" width="7" height="7" rx="1" />
+                </svg>
+              </div>
+              <h3>Lab Management</h3>
+              <p>
+                Coordinators manage members, set roles, and send invitation links. Lab information,
+                review settings, and member workload are all visible and configurable from a single
+                dashboard.
+              </p>
+            </div>
+            <div class="feature-card scroll-fade">
+              <div class="f-icon">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="2" y1="12" x2="22" y2="12" />
+                  <path
+                    d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"
+                  />
+                </svg>
+              </div>
+              <h3>Venue Coordination</h3>
+              <p>
+                Authors request new venues; lab coordinators approve or reject them. A curated list
+                of conferences, journals, and workshops is maintained per lab for accurate
+                submission targeting.
+              </p>
+            </div>
+            <div class="feature-card scroll-fade">
+              <div class="f-icon">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+                </svg>
+              </div>
+              <h3>AI-Assisted Review</h3>
+              <p>
+                An Overleaf-connected agent fetches paper content, runs reference checks, and
+                applies SIGSOFT empirical standards — posting structured findings directly as
+                comments inside the Overleaf editor.
+              </p>
+            </div>
+            <div class="feature-card scroll-fade">
+              <div class="f-icon">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+              </div>
+              <h3>Admin Oversight</h3>
+              <p>
+                System admins approve lab creation requests, manage all labs and users from a
+                dedicated panel, and maintain platform health across the entire R2R instance.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <footer class="welcome-footer">
+          <p>&copy; 2026 R2R Academic Review. Developed for Bilkent University.</p>
+        </footer>
+      </div>
+    </div>
+
+    <!-- ===== AUTH PAGE ===== -->
+    <div id="auth-page" class="auth-page hidden" data-auth-mode="reviewer">
+      <div class="auth-card">
+        <!-- Logo -->
+        <div class="auth-logo">
+          <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="180" />
+          <img class="r2r-logo r2r-logo-dark" src="/logo/lightLogo.png" alt="R2R" height="180" />
         </div>
-        <!-- Remember me -->
-        <div class="form-group form-options">
-          <label class="remember-me">
-            <input type="checkbox" id="login-remember" />
-            <span>Remember me</span>
-          </label>
-        </div>
-        <!-- Submit -->
-        <button type="submit" id="login-btn" class="auth-btn">
-          <span class="btn-text">Sign in securely</span>
-          <svg class="btn-arrow" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
-            fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="5" y1="12" x2="19" y2="12" />
-            <polyline points="12 5 19 12 12 19" />
+
+        <button type="button" id="auth-back-btn" class="auth-back-btn" aria-label="Back to welcome">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <polyline points="15 18 9 12 15 6" />
           </svg>
-          <span class="btn-spinner hidden"></span>
+          <span>Back</span>
         </button>
 
-        <!-- SSO divider -->
-        <div class="auth-divider"><span>or</span></div>
+        <h1 id="auth-heading" class="auth-heading">Welcome Back</h1>
+        <p id="auth-subheading" class="auth-subheading">
+          Sign in to access your papers and reviews
+        </p>
 
-        <!-- SSO button -->
-        <button type="button" id="login-sso-btn" class="auth-btn sso-btn">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-            <path d="m9 12 2 2 4-4" />
-          </svg>
-          <span>Sign in with SSO</span>
-        </button>
-      </form>
+        <!-- Tabs -->
+        <div class="auth-tabs">
+          <button id="tab-login" class="auth-tab active" data-tab="login">Login</button>
+          <button id="tab-register" class="auth-tab" data-tab="register">Register</button>
+        </div>
 
-      <!-- ======= REGISTER FORM ======= -->
-      <form id="register-form" class="auth-form hidden" novalidate>
-        <!-- Shared fields: name, email, password, confirm -->
-        <div class="reg-shared-fields reg-panel">
-        <h4 class="reg-panel-title">
-          <span class="title-reviewer">Account Info</span>
-          <span class="title-coordinator">Lab Coordinator Info</span>
-        </h4>
-        <!-- Full Name -->
-        <div class="form-group">
-          <label for="reg-name">Full Name</label>
-          <div class="input-wrapper">
-            <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-              <circle cx="12" cy="7" r="4" />
-            </svg>
-            <input type="text" id="reg-name" placeholder="Dr. Jane Doe" required autocomplete="name" />
-          </div>
-        </div>
-        <!-- Email -->
-        <div class="form-group">
-          <label for="reg-email">Institutional Email</label>
-          <div class="input-wrapper">
-            <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="20" height="16" x="2" y="4" rx="2" />
-              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-            </svg>
-            <input type="email" id="reg-email" placeholder="you@university.edu" required autocomplete="email" />
-          </div>
-        </div>
-        <!-- Password + Confirm (side by side) -->
-        <div class="form-row-2col">
+        <!-- Banners -->
+        <div id="auth-error" class="auth-error hidden" role="alert"></div>
+        <div id="auth-success" class="auth-success hidden" role="status"></div>
+
+        <!-- ======= LOGIN FORM ======= -->
+        <form id="login-form" class="auth-form" novalidate>
+          <!-- Email -->
           <div class="form-group">
-            <label for="reg-password">Password</label>
+            <label for="login-email">Email Address</label>
             <div class="input-wrapper">
-              <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg
+                class="input-icon"
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect width="20" height="16" x="2" y="4" rx="2" />
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+              </svg>
+              <input
+                type="email"
+                id="login-email"
+                placeholder="you@university.edu"
+                required
+                autocomplete="email"
+              />
+            </div>
+          </div>
+          <!-- Password -->
+          <div class="form-group">
+            <div class="label-row">
+              <label for="login-password">Password</label>
+              <a href="#" class="forgot-link" tabindex="-1">Forgot Password?</a>
+            </div>
+            <div class="input-wrapper">
+              <svg
+                class="input-icon"
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
                 <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
                 <path d="M7 11V7a5 5 0 0 1 10 0v4" />
               </svg>
-              <input type="password" id="reg-password" placeholder="Min. 8 chars" required minlength="8"
-                autocomplete="new-password" />
-              <button type="button" class="toggle-pw" data-target="reg-password" aria-label="Show password">
-                <svg class="eye-open" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                  fill="none" stroke="currentColor" stroke-width="2">
+              <input
+                type="password"
+                id="login-password"
+                placeholder="••••••••"
+                required
+                autocomplete="current-password"
+              />
+              <button
+                type="button"
+                class="toggle-pw"
+                data-target="login-password"
+                aria-label="Show password"
+              >
+                <svg
+                  class="eye-open"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
                   <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
                   <circle cx="12" cy="12" r="3" />
                 </svg>
-                <svg class="eye-closed hidden" xmlns="http://www.w3.org/2000/svg" width="16" height="16"
-                  viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                <svg
+                  class="eye-closed hidden"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"
+                  />
+                  <path
+                    d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"
+                  />
+                  <line x1="1" y1="1" x2="23" y2="23" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <!-- Remember me -->
+          <div class="form-group form-options">
+            <label class="remember-me">
+              <input type="checkbox" id="login-remember" />
+              <span>Remember me</span>
+            </label>
+          </div>
+          <!-- Submit -->
+          <button type="submit" id="login-btn" class="auth-btn">
+            <span class="btn-text">Sign in securely</span>
+            <svg
+              class="btn-arrow"
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <line x1="5" y1="12" x2="19" y2="12" />
+              <polyline points="12 5 19 12 12 19" />
+            </svg>
+            <span class="btn-spinner hidden"></span>
+          </button>
+
+          <!-- SSO divider -->
+          <div class="auth-divider"><span>or</span></div>
+
+          <!-- SSO button -->
+          <button type="button" id="login-sso-btn" class="auth-btn sso-btn">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+            <span>Sign in with SSO</span>
+          </button>
+        </form>
+
+        <!-- ======= REGISTER FORM ======= -->
+        <form id="register-form" class="auth-form hidden" novalidate>
+          <!-- Shared fields: name, email, password, confirm -->
+          <div class="reg-shared-fields reg-panel">
+            <h4 class="reg-panel-title">
+              <span class="title-reviewer">Account Info</span>
+              <span class="title-coordinator">Lab Coordinator Info</span>
+            </h4>
+            <!-- Full Name -->
+            <div class="form-group">
+              <label for="reg-name">Full Name</label>
+              <div class="input-wrapper">
+                <svg
+                  class="input-icon"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+                <input
+                  type="text"
+                  id="reg-name"
+                  placeholder="Dr. Jane Doe"
+                  required
+                  autocomplete="name"
+                />
+              </div>
+            </div>
+            <!-- Email -->
+            <div class="form-group">
+              <label for="reg-email">Institutional Email</label>
+              <div class="input-wrapper">
+                <svg
+                  class="input-icon"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect width="20" height="16" x="2" y="4" rx="2" />
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                </svg>
+                <input
+                  type="email"
+                  id="reg-email"
+                  placeholder="you@university.edu"
+                  required
+                  autocomplete="email"
+                />
+              </div>
+            </div>
+            <!-- Password + Confirm (side by side) -->
+            <div class="form-row-2col">
+              <div class="form-group">
+                <label for="reg-password">Password</label>
+                <div class="input-wrapper">
+                  <svg
+                    class="input-icon"
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                  <input
+                    type="password"
+                    id="reg-password"
+                    placeholder="Min. 8 chars"
+                    required
+                    minlength="8"
+                    autocomplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    class="toggle-pw"
+                    data-target="reg-password"
+                    aria-label="Show password"
+                  >
+                    <svg
+                      class="eye-open"
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                    <svg
+                      class="eye-closed hidden"
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path
+                        d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"
+                      />
+                      <path
+                        d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"
+                      />
+                      <line x1="1" y1="1" x2="23" y2="23" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="reg-confirm-password">Confirm Password</label>
+                <div class="input-wrapper">
+                  <svg
+                    class="input-icon"
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  </svg>
+                  <input
+                    type="password"
+                    id="reg-confirm-password"
+                    placeholder="••••••••"
+                    required
+                    minlength="8"
+                    autocomplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    class="toggle-pw"
+                    data-target="reg-confirm-password"
+                    aria-label="Show password"
+                  >
+                    <svg
+                      class="eye-open"
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                    <svg
+                      class="eye-closed hidden"
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    >
+                      <path
+                        d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"
+                      />
+                      <path
+                        d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"
+                      />
+                      <line x1="1" y1="1" x2="23" y2="23" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p class="coord-note">
+              Submitting this form creates a Lab Request. An administrator must approve it before
+              your coordinator account is activated.
+            </p>
+          </div>
+          <!-- /reg-shared-fields -->
+
+          <!-- Coordinator-only fields -->
+          <div class="reg-coordinator-fields reg-panel">
+            <h4 class="reg-panel-title">Lab Info</h4>
+            <div class="form-group">
+              <label for="reg-title">Title</label>
+              <div class="select-wrapper">
+                <select id="reg-title">
+                  <option value="">Select</option>
+                  <option value="prof">Prof.</option>
+                  <option value="assoc_prof">Assoc. Prof.</option>
+                  <option value="asst_prof">Asst. Prof.</option>
+                  <option value="dr">Dr.</option>
+                  <option value="other">Other</option>
+                </select>
+                <svg
+                  class="select-chevron"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="reg-uni">University / Institution</label>
+              <div class="uni-combo" id="uni-combo-wrap">
+                <div class="input-wrapper">
+                  <input
+                    type="text"
+                    id="reg-uni"
+                    placeholder="Search or type your institution…"
+                    autocomplete="off"
+                    minlength="4"
+                  />
+                </div>
+                <ul
+                  class="uni-dropdown hidden"
+                  id="uni-dropdown"
+                  role="listbox"
+                  aria-label="University suggestions"
+                ></ul>
+              </div>
+            </div>
+            <div class="form-row-2col">
+              <div class="form-group">
+                <label for="reg-coord-department">Department / Faculty</label>
+                <div class="input-wrapper">
+                  <input
+                    type="text"
+                    id="reg-coord-department"
+                    placeholder="e.g. Computer Engineering"
+                  />
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="reg-lab-name">Lab Name</label>
+                <div class="input-wrapper">
+                  <input type="text" id="reg-lab-name" placeholder="e.g. Quantum Computing Lab" />
+                </div>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="reg-area">Primary Research Area</label>
+              <div class="input-wrapper">
+                <input type="text" id="reg-area" placeholder="e.g. Distributed Systems, NLP" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Submit -->
+          <button type="submit" id="register-btn" class="auth-btn">
+            <span class="btn-text">Create Account</span>
+            <svg
+              class="btn-icon"
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+              <circle cx="8.5" cy="7" r="4" />
+              <line x1="20" y1="8" x2="20" y2="14" />
+              <line x1="23" y1="11" x2="17" y2="11" />
+            </svg>
+            <span class="btn-spinner hidden"></span>
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- ===== FORGOT PASSWORD PAGE ===== -->
+    <div id="forgot-pw-page" class="auth-page hidden">
+      <div class="auth-card" style="max-width: 440px">
+        <div class="auth-logo">
+          <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="110" />
+          <img class="r2r-logo r2r-logo-dark" src="/logo/lightLogo.png" alt="R2R" height="110" />
+        </div>
+
+        <button type="button" id="forgot-pw-back" class="auth-back-btn" aria-label="Back to login">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+          <span>Back to login</span>
+        </button>
+
+        <h1 class="auth-heading">Reset your password</h1>
+        <p class="auth-subheading">Enter your email and we'll send you a reset link</p>
+
+        <div id="forgot-pw-alert" class="hidden" role="alert"></div>
+
+        <form id="forgot-pw-form" class="auth-form" novalidate>
+          <div class="form-group">
+            <label for="forgot-pw-email">Email Address</label>
+            <div class="input-wrapper">
+              <svg
+                class="input-icon"
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect width="20" height="16" x="2" y="4" rx="2" />
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+              </svg>
+              <input
+                type="email"
+                id="forgot-pw-email"
+                placeholder="you@university.edu"
+                required
+                autocomplete="email"
+              />
+            </div>
+          </div>
+          <button type="submit" class="auth-btn" style="margin-top: 8px">
+            <span class="btn-text">Send reset link</span>
+            <svg
+              class="btn-arrow"
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <line x1="5" y1="12" x2="19" y2="12" />
+              <polyline points="12 5 19 12 12 19" />
+            </svg>
+            <span class="btn-spinner hidden"></span>
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- ===== RESET PASSWORD PAGE ===== -->
+    <div id="reset-pw-page" class="auth-page hidden">
+      <div class="auth-card" style="max-width: 440px">
+        <div class="auth-logo">
+          <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="110" />
+          <img class="r2r-logo r2r-logo-dark" src="/logo/lightLogo.png" alt="R2R" height="110" />
+        </div>
+
+        <h1 class="auth-heading">Choose a new password</h1>
+        <p class="auth-subheading">Your reset link is valid. Enter a new password below.</p>
+
+        <div id="reset-pw-alert" class="hidden" role="alert"></div>
+
+        <form id="reset-pw-form" class="auth-form" novalidate>
+          <div class="form-group">
+            <label for="reset-pw-new">New Password</label>
+            <div class="input-wrapper">
+              <svg
+                class="input-icon"
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+              <input
+                type="password"
+                id="reset-pw-new"
+                placeholder="Min. 8 characters"
+                required
+                minlength="8"
+              />
+              <button
+                type="button"
+                class="toggle-pw"
+                data-target="reset-pw-new"
+                aria-label="Show password"
+              >
+                <svg
+                  class="eye-open"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <svg
+                  class="eye-closed hidden"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"
+                  />
+                  <path
+                    d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"
+                  />
                   <line x1="1" y1="1" x2="23" y2="23" />
                 </svg>
               </button>
             </div>
           </div>
           <div class="form-group">
-            <label for="reg-confirm-password">Confirm Password</label>
+            <label for="reset-pw-confirm">Confirm New Password</label>
             <div class="input-wrapper">
-              <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <svg
+                class="input-icon"
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
               </svg>
-              <input type="password" id="reg-confirm-password" placeholder="••••••••" required minlength="8"
-                autocomplete="new-password" />
-              <button type="button" class="toggle-pw" data-target="reg-confirm-password" aria-label="Show password">
-                <svg class="eye-open" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                  fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <svg class="eye-closed hidden" xmlns="http://www.w3.org/2000/svg" width="16" height="16"
-                  viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-                  <line x1="1" y1="1" x2="23" y2="23" />
-                </svg>
-              </button>
+              <input
+                type="password"
+                id="reset-pw-confirm"
+                placeholder="Repeat password"
+                required
+                minlength="8"
+              />
             </div>
           </div>
-        </div>
-        </div><!-- /reg-shared-fields -->
-
-        <!-- Coordinator-only fields -->
-        <div class="reg-coordinator-fields reg-panel">
-          <h4 class="reg-panel-title">Lab Info</h4>
-          <div class="form-group">
-            <label for="reg-title">Title</label>
-            <div class="select-wrapper">
-              <select id="reg-title">
-                <option value="">Select</option>
-                <option value="prof">Prof.</option>
-                <option value="assoc_prof">Assoc. Prof.</option>
-                <option value="asst_prof">Asst. Prof.</option>
-                <option value="dr">Dr.</option>
-                <option value="other">Other</option>
-              </select>
-              <svg class="select-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </div>
-          </div>
-          <div class="form-group">
-            <label for="reg-uni">University / Institution</label>
-            <div class="input-wrapper">
-              <input type="text" id="reg-uni" placeholder="e.g. Bilkent University" />
-            </div>
-          </div>
-          <div class="form-row-2col">
-            <div class="form-group">
-              <label for="reg-coord-department">Department / Faculty</label>
-              <div class="input-wrapper">
-                <input type="text" id="reg-coord-department" placeholder="e.g. Computer Engineering" />
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="reg-lab-name">Lab Name</label>
-              <div class="input-wrapper">
-                <input type="text" id="reg-lab-name" placeholder="e.g. Quantum Computing Lab" />
-              </div>
-            </div>
-          </div>
-          <div class="form-group">
-            <label for="reg-area">Primary Research Area</label>
-            <div class="input-wrapper">
-              <input type="text" id="reg-area" placeholder="e.g. Distributed Systems, NLP" />
-            </div>
-          </div>
-          <p class="coord-note">Submitting this form creates a Lab Request. An administrator must approve it before your coordinator account is activated.</p>
-        </div>
-
-        <!-- Submit -->
-        <button type="submit" id="register-btn" class="auth-btn">
-          <span class="btn-text">Create Account</span>
-          <svg class="btn-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
-            fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-            <circle cx="8.5" cy="7" r="4" />
-            <line x1="20" y1="8" x2="20" y2="14" />
-            <line x1="23" y1="11" x2="17" y2="11" />
-          </svg>
-          <span class="btn-spinner hidden"></span>
-        </button>
-      </form>
-
-    </div>
-  </div>
-
-  <!-- ===== FORGOT PASSWORD PAGE ===== -->
-  <div id="forgot-pw-page" class="auth-page hidden">
-    <div class="auth-card" style="max-width:440px;">
-
-      <div class="auth-logo">
-        <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="110" />
-        <img class="r2r-logo r2r-logo-dark"  src="/logo/lightLogo.png" alt="R2R" height="110" />
-      </div>
-
-      <button type="button" id="forgot-pw-back" class="auth-back-btn" aria-label="Back to login">
-        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-        <span>Back to login</span>
-      </button>
-
-      <h1 class="auth-heading">Reset your password</h1>
-      <p class="auth-subheading">Enter your email and we'll send you a reset link</p>
-
-      <div id="forgot-pw-alert" class="hidden" role="alert"></div>
-
-      <form id="forgot-pw-form" class="auth-form" novalidate>
-        <div class="form-group">
-          <label for="forgot-pw-email">Email Address</label>
-          <div class="input-wrapper">
-            <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="20" height="16" x="2" y="4" rx="2" />
-              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+          <button type="submit" class="auth-btn" style="margin-top: 8px">
+            <span class="btn-text">Update password</span>
+            <svg
+              class="btn-arrow"
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <line x1="5" y1="12" x2="19" y2="12" />
+              <polyline points="12 5 19 12 12 19" />
             </svg>
-            <input type="email" id="forgot-pw-email" placeholder="you@university.edu" required autocomplete="email" />
-          </div>
-        </div>
-        <button type="submit" class="auth-btn" style="margin-top:8px;">
-          <span class="btn-text">Send reset link</span>
-          <svg class="btn-arrow" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
-            fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="5" y1="12" x2="19" y2="12" />
-            <polyline points="12 5 19 12 12 19" />
-          </svg>
-          <span class="btn-spinner hidden"></span>
-        </button>
-      </form>
-
-    </div>
-  </div>
-
-  <!-- ===== RESET PASSWORD PAGE ===== -->
-  <div id="reset-pw-page" class="auth-page hidden">
-    <div class="auth-card" style="max-width:440px;">
-
-      <div class="auth-logo">
-        <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="110" />
-        <img class="r2r-logo r2r-logo-dark"  src="/logo/lightLogo.png" alt="R2R" height="110" />
+            <span class="btn-spinner hidden"></span>
+          </button>
+        </form>
       </div>
-
-      <h1 class="auth-heading">Choose a new password</h1>
-      <p class="auth-subheading">Your reset link is valid. Enter a new password below.</p>
-
-      <div id="reset-pw-alert" class="hidden" role="alert"></div>
-
-      <form id="reset-pw-form" class="auth-form" novalidate>
-        <div class="form-group">
-          <label for="reset-pw-new">New Password</label>
-          <div class="input-wrapper">
-            <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
-            <input type="password" id="reset-pw-new" placeholder="Min. 8 characters" required minlength="8" />
-            <button type="button" class="toggle-pw" data-target="reset-pw-new" aria-label="Show password">
-              <svg class="eye-open" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                <circle cx="12" cy="12" r="3" />
-              </svg>
-              <svg class="eye-closed hidden" xmlns="http://www.w3.org/2000/svg" width="16" height="16"
-                viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                stroke-linejoin="round">
-                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-                <line x1="1" y1="1" x2="23" y2="23" />
-              </svg>
-            </button>
-          </div>
-        </div>
-        <div class="form-group">
-          <label for="reset-pw-confirm">Confirm New Password</label>
-          <div class="input-wrapper">
-            <svg class="input-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
-            <input type="password" id="reset-pw-confirm" placeholder="Repeat password" required minlength="8" />
-          </div>
-        </div>
-        <button type="submit" class="auth-btn" style="margin-top:8px;">
-          <span class="btn-text">Update password</span>
-          <svg class="btn-arrow" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
-            fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="5" y1="12" x2="19" y2="12" />
-            <polyline points="12 5 19 12 12 19" />
-          </svg>
-          <span class="btn-spinner hidden"></span>
-        </button>
-      </form>
-
-    </div>
-  </div>
-
-  <!-- ===== SELECT LAB PAGE ===== -->
-  <div id="select-lab-page" class="auth-page hidden">
-    <div class="auth-card select-lab-card">
-      <div class="auth-logo">
-        <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="180" />
-        <img class="r2r-logo r2r-logo-dark"  src="/logo/lightLogo.png" alt="R2R" height="180" />
-      </div>
-
-      <h2 class="auth-heading">Select a Lab</h2>
-      <p class="auth-subheading" id="select-lab-subheading">
-        You belong to multiple labs. Pick the one you want to work in.
-      </p>
-
-      <div id="select-lab-list" class="select-lab-list"><!-- filled dynamically --></div>
-
-      <button id="select-lab-logout" class="auth-btn sso-btn" type="button" style="margin-top:20px;">
-        Sign out
-      </button>
-    </div>
-  </div>
-
-  <!-- ===== ADMIN PAGE (hidden — only reachable by visiting /admin) ===== -->
-  <div id="admin-page" class="auth-page hidden">
-    <!-- Login card -->
-    <div id="admin-login-card" class="auth-card">
-      <div class="auth-logo">
-        <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="120" />
-        <img class="r2r-logo r2r-logo-dark"  src="/logo/lightLogo.png" alt="R2R" height="120" />
-      </div>
-      <h2 class="auth-heading">Administrator</h2>
-      <p class="auth-subheading">Enter the admin password to continue.</p>
-
-      <div id="admin-login-error" class="auth-error hidden" style="margin-bottom:12px;"></div>
-
-      <form id="admin-login-form" autocomplete="off">
-        <div class="form-group">
-          <label for="admin-password">Password</label>
-          <input id="admin-password" name="password" type="password" autocomplete="current-password" required />
-        </div>
-        <button type="submit" class="auth-btn" id="admin-login-btn" style="margin-top:8px;">
-          <span class="btn-text">Sign in</span>
-          <span class="btn-spinner hidden"></span>
-        </button>
-      </form>
     </div>
 
-    <!-- Dashboard card -->
-    <div id="admin-dashboard-card" class="auth-card hidden" style="max-width: 960px; width: 100%;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-        <h2 class="auth-heading" style="margin:0;">Administrator</h2>
-        <button id="admin-logout-btn" class="auth-btn sso-btn" type="button" style="width:auto; padding:8px 16px;">
+    <!-- ===== SELECT LAB PAGE ===== -->
+    <div id="select-lab-page" class="auth-page hidden">
+      <div class="auth-card select-lab-card">
+        <div class="auth-logo">
+          <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="180" />
+          <img class="r2r-logo r2r-logo-dark" src="/logo/lightLogo.png" alt="R2R" height="180" />
+        </div>
+
+        <h2 class="auth-heading">Select a Lab</h2>
+        <p class="auth-subheading" id="select-lab-subheading">
+          You belong to multiple labs. Pick the one you want to work in.
+        </p>
+
+        <div id="select-lab-list" class="select-lab-list"><!-- filled dynamically --></div>
+
+        <button
+          id="select-lab-logout"
+          class="auth-btn sso-btn"
+          type="button"
+          style="margin-top: 20px"
+        >
           Sign out
         </button>
       </div>
+    </div>
 
-      <!-- Tabs -->
-      <div class="auth-tabs" style="margin-bottom:16px;">
-        <button id="admin-tab-requests" class="auth-tab active" type="button" data-tab="requests">
-          Lab Requests
-        </button>
-        <button id="admin-tab-labs" class="auth-tab" type="button" data-tab="labs">
-          All Labs
-        </button>
-      </div>
-
-      <div id="admin-dashboard-error" class="auth-error hidden" style="margin-bottom:12px;"></div>
-      <div id="admin-dashboard-success" class="auth-success hidden" style="margin-bottom:12px;"></div>
-
-      <!-- Requests panel -->
-      <div id="admin-panel-requests" style="display:flex; flex-direction:column; gap:12px;">
-        <div id="admin-requests-list" style="display:flex; flex-direction:column; gap:12px;">
-          <p id="admin-requests-empty" class="auth-subheading">Loading…</p>
+    <!-- ===== ADMIN PAGE (hidden — only reachable by visiting /admin) ===== -->
+    <div id="admin-page" class="auth-page hidden">
+      <!-- Login card -->
+      <div id="admin-login-card" class="auth-card">
+        <div class="auth-logo">
+          <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="120" />
+          <img class="r2r-logo r2r-logo-dark" src="/logo/lightLogo.png" alt="R2R" height="120" />
         </div>
+        <h2 class="auth-heading">Administrator</h2>
+        <p class="auth-subheading">Enter the admin password to continue.</p>
+
+        <div id="admin-login-error" class="auth-error hidden" style="margin-bottom: 12px"></div>
+
+        <form id="admin-login-form" autocomplete="off">
+          <div class="form-group">
+            <label for="admin-password">Password</label>
+            <input
+              id="admin-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <button type="submit" class="auth-btn" id="admin-login-btn" style="margin-top: 8px">
+            <span class="btn-text">Sign in</span>
+            <span class="btn-spinner hidden"></span>
+          </button>
+        </form>
       </div>
 
-      <!-- Labs panel -->
-      <div id="admin-panel-labs" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
-        <div id="admin-labs-list" style="display:flex; flex-direction:column; gap:12px;">
-          <p id="admin-labs-empty" class="auth-subheading">Loading…</p>
+      <!-- Dashboard card -->
+      <div id="admin-dashboard-card" class="auth-card hidden" style="max-width: 960px; width: 100%">
+        <div
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+          "
+        >
+          <h2 class="auth-heading" style="margin: 0">Administrator</h2>
+          <button
+            id="admin-logout-btn"
+            class="auth-btn sso-btn"
+            type="button"
+            style="width: auto; padding: 8px 16px"
+          >
+            Sign out
+          </button>
+        </div>
+
+        <!-- Tabs -->
+        <div class="auth-tabs" style="margin-bottom: 16px">
+          <button id="admin-tab-requests" class="auth-tab active" type="button" data-tab="requests">
+            Lab Requests
+          </button>
+          <button id="admin-tab-labs" class="auth-tab" type="button" data-tab="labs">
+            All Labs
+          </button>
+        </div>
+
+        <div id="admin-dashboard-error" class="auth-error hidden" style="margin-bottom: 12px"></div>
+        <div
+          id="admin-dashboard-success"
+          class="auth-success hidden"
+          style="margin-bottom: 12px"
+        ></div>
+
+        <!-- Requests panel -->
+        <div id="admin-panel-requests" style="display: flex; flex-direction: column; gap: 12px">
+          <div id="admin-requests-list" style="display: flex; flex-direction: column; gap: 12px">
+            <p id="admin-requests-empty" class="auth-subheading">Loading…</p>
+          </div>
+        </div>
+
+        <!-- Labs panel -->
+        <div
+          id="admin-panel-labs"
+          class="hidden"
+          style="display: flex; flex-direction: column; gap: 12px"
+        >
+          <div id="admin-labs-list" style="display: flex; flex-direction: column; gap: 12px">
+            <p id="admin-labs-empty" class="auth-subheading">Loading…</p>
+          </div>
         </div>
       </div>
     </div>
-  </div>
 
     <!-- ===== DASHBOARD ===== -->
     <div id="dashboard-page" class="dashboard-page hidden">
-
       <!-- ── Sidebar ── -->
       <aside id="dash-sidebar" class="dash-sidebar">
         <div class="sidebar-logo">
           <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="100" />
-          <img class="r2r-logo r2r-logo-dark"  src="/logo/lightLogo.png" alt="R2R" height="100" />
+          <img class="r2r-logo r2r-logo-dark" src="/logo/lightLogo.png" alt="R2R" height="100" />
         </div>
         <nav class="sidebar-nav">
           <button class="sidebar-link active" data-section="overview">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect width="7" height="7" x="3" y="3" rx="1" />
+              <rect width="7" height="7" x="14" y="3" rx="1" />
+              <rect width="7" height="7" x="3" y="14" rx="1" />
+              <rect width="7" height="7" x="14" y="14" rx="1" />
+            </svg>
             <span>Overview</span>
           </button>
           <button class="sidebar-link" data-section="papers">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+              <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+            </svg>
             <span>My Papers</span>
           </button>
           <button class="sidebar-link" data-section="submit-paper">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
             <span>Submit Paper</span>
           </button>
           <button class="sidebar-link" data-section="venues">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+            </svg>
             <span>Venues</span>
           </button>
           <button class="sidebar-link" data-section="game">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15" cy="13" r="1"/><circle cx="18" cy="11" r="1"/><rect x="2" y="6" width="20" height="12" rx="2"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <line x1="6" y1="12" x2="10" y2="12" />
+              <line x1="8" y1="10" x2="8" y2="14" />
+              <circle cx="15" cy="13" r="1" />
+              <circle cx="18" cy="11" r="1" />
+              <rect x="2" y="6" width="20" height="12" rx="2" />
+            </svg>
             <span>Games 🎮</span>
           </button>
           <button class="sidebar-link" data-section="settings">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <line x1="4" y1="21" x2="4" y2="14" />
+              <line x1="4" y1="10" x2="4" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="12" />
+              <line x1="12" y1="8" x2="12" y2="3" />
+              <line x1="20" y1="21" x2="20" y2="16" />
+              <line x1="20" y1="12" x2="20" y2="3" />
+              <line x1="1" y1="14" x2="7" y2="14" />
+              <line x1="9" y1="8" x2="15" y2="8" />
+              <line x1="17" y1="16" x2="23" y2="16" />
+            </svg>
             <span>Settings</span>
           </button>
           <!-- Lab Director only -->
-          <button class="sidebar-link sidebar-role-lab_director hidden" data-section="lab-management">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <button
+            class="sidebar-link sidebar-role-lab_director hidden"
+            data-section="lab-management"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
             <span>Lab Management</span>
           </button>
           <!-- Admin only -->
           <button class="sidebar-link sidebar-role-system_admin hidden" data-section="admin-panel">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
+              />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
             <span>Admin Panel</span>
           </button>
         </nav>
         <div class="sidebar-footer">
           <button id="sidebar-theme-toggle" class="sidebar-link" title="Toggle theme">
-            <svg id="dash-icon-sun" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
-              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-              <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
-              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+            <svg
+              id="dash-icon-sun"
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="12" r="5" />
+              <line x1="12" y1="1" x2="12" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="23" />
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+              <line x1="1" y1="12" x2="3" y2="12" />
+              <line x1="21" y1="12" x2="23" y2="12" />
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
             </svg>
-            <svg id="dash-icon-moon" class="hidden" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            <svg
+              id="dash-icon-moon"
+              class="hidden"
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
             </svg>
             <span>Toggle Theme</span>
           </button>
           <button id="logout-btn" class="sidebar-link sidebar-logout">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
             <span>Sign Out</span>
           </button>
         </div>
@@ -745,16 +1511,34 @@
 
       <!-- ── Main wrapper ── -->
       <div class="dash-main-wrapper">
-
         <!-- Top bar -->
         <header class="dash-topbar">
           <button id="sidebar-toggle" class="topbar-burger" aria-label="Toggle sidebar">
-            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <line x1="4" y1="6" x2="20" y2="6" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="18" x2="20" y2="18" />
+            </svg>
           </button>
           <h2 id="topbar-title" class="topbar-title">Overview</h2>
           <div class="topbar-right">
             <div class="profile-card-wrap">
-              <button id="dash-profile-btn" class="profile-card-btn" type="button" aria-label="Open profile panel">
+              <button
+                id="dash-profile-btn"
+                class="profile-card-btn"
+                type="button"
+                aria-label="Open profile panel"
+              >
                 <div class="topbar-avatar" id="dash-avatar">U</div>
                 <div class="profile-card-info">
                   <span id="dash-user-name" class="topbar-name"></span>
@@ -764,7 +1548,20 @@
                     <span id="dash-topbar-lab" class="topbar-lab-name"></span>
                   </span>
                 </div>
-                <svg class="profile-card-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                <svg
+                  class="profile-card-chevron"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
               </button>
               <div id="dash-profile-dropdown" class="profile-dropdown hidden"></div>
             </div>
@@ -773,13 +1570,23 @@
 
         <!-- Main content -->
         <main class="dash-content" id="dash-content">
-
           <!-- ===== JOIN LAB BANNER (shown when user is not in any lab) ===== -->
           <div id="join-lab-banner" class="join-lab-banner hidden">
             <div class="join-lab-banner-icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 2 2 7l10 5 10-5-10-5Z" />
+                <path d="m2 17 10 5 10-5" />
+                <path d="m2 12 10 5 10-5" />
               </svg>
             </div>
             <div class="join-lab-banner-text">
@@ -791,7 +1598,6 @@
 
           <!-- ===== OVERVIEW SECTION ===== -->
           <section id="section-overview" class="dash-section">
-
             <!-- Greeting + Badge -->
             <div class="greeting-row">
               <div class="greeting-text">
@@ -825,7 +1631,6 @@
                 <div class="activity-empty">No recent activity yet.</div>
               </div>
             </div>
-
           </section>
 
           <!-- ===== PAPERS SECTION ===== -->
@@ -838,17 +1643,25 @@
             <div class="section-header">
               <h2>Submit a Paper</h2>
             </div>
-            <p class="section-desc">Fill in your paper details and submit it for coordinator review.</p>
+            <p class="section-desc">
+              Fill in your paper details and submit it for coordinator review.
+            </p>
 
             <div id="submit-paper-error" class="form-error hidden"></div>
             <div id="submit-paper-success" class="form-success hidden"></div>
 
             <form id="submit-paper-form" class="paper-form" novalidate>
               <!-- Row 1: Title (2/3) + Venue (1/3) -->
-              <div class="form-row" style="grid-template-columns: 2fr 1fr;">
+              <div class="form-row" style="grid-template-columns: 2fr 1fr">
                 <label class="form-field">
                   <span class="form-label">Title *</span>
-                  <input type="text" id="sp-title" required maxlength="500" placeholder="Paper title" />
+                  <input
+                    type="text"
+                    id="sp-title"
+                    required
+                    maxlength="500"
+                    placeholder="Paper title"
+                  />
                 </label>
                 <label class="form-field">
                   <span class="form-label">Venue</span>
@@ -867,7 +1680,7 @@
               </div>
 
               <!-- Row 3: Subject | Keywords | Overleaf -->
-              <div class="form-row" style="grid-template-columns: 1fr 1fr 1fr;">
+              <div class="form-row" style="grid-template-columns: 1fr 1fr 1fr">
                 <label class="form-field">
                   <span class="form-label">Subject area</span>
                   <input type="text" id="sp-subject" placeholder="e.g. Computer Vision" />
@@ -877,91 +1690,180 @@
                   <input type="text" id="sp-keywords" placeholder="vision, transformers, NeRF" />
                 </label>
                 <label class="form-field">
-                  <span class="form-label">Overleaf link <span style="color:var(--color-error,#e53)">*</span></span>
-                  <input type="url" id="sp-overleaf" placeholder="https://www.overleaf.com/..." required />
+                  <span class="form-label"
+                    >Overleaf link <span style="color: var(--color-error, #e53)">*</span></span
+                  >
+                  <input
+                    type="url"
+                    id="sp-overleaf"
+                    placeholder="https://www.overleaf.com/..."
+                    required
+                  />
                 </label>
               </div>
 
               <!-- Row 4: Co-authors -->
               <div class="form-row">
                 <div class="form-field">
-                  <span class="form-label" style="display:block;margin-bottom:6px;">Co-authors <span style="font-size:.75rem;color:var(--text-secondary);font-weight:400;">(from your lab)</span></span>
+                  <span class="form-label" style="display: block; margin-bottom: 6px"
+                    >Co-authors
+                    <span style="font-size: 0.75rem; color: var(--text-secondary); font-weight: 400"
+                      >(from your lab)</span
+                    ></span
+                  >
                   <!-- #sp-member-picker-wrap injected here by paper-submission.js -->
-                  <div id="sp-coauthors" class="coauthor-list" style="margin-bottom:0;"></div>
+                  <div id="sp-coauthors" class="coauthor-list" style="margin-bottom: 0"></div>
                 </div>
               </div>
 
-              <div class="form-actions" style="margin-top: 8px; border-top: 1px solid var(--gray-200); padding-top: 16px;">
-                <button type="submit" id="sp-submit" class="btn btn-primary">Submit for Review</button>
+              <div
+                class="form-actions"
+                style="margin-top: 8px; border-top: 1px solid var(--gray-200); padding-top: 16px"
+              >
+                <button type="submit" id="sp-submit" class="btn btn-primary">
+                  Submit for Review
+                </button>
               </div>
             </form>
           </section>
 
           <!-- ===== PAPER DETAILS SECTION ===== -->
           <section id="section-paper-details" class="dash-section hidden">
-            <div class="section-header" style="display:flex; justify-content:space-between; align-items:flex-start;">
+            <div
+              class="section-header"
+              style="display: flex; justify-content: space-between; align-items: flex-start"
+            >
               <div>
-                <button type="button" class="btn btn-ghost btn-sm" id="pd-back-btn" style="margin-bottom: 12px; padding-left: 0;">&larr; Back</button>
-                <h2 id="pd-title" style="margin-bottom: 8px;">Paper Title</h2>
-                <div style="display:flex; gap:8px; align-items:center;">
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  id="pd-back-btn"
+                  style="margin-bottom: 12px; padding-left: 0"
+                >
+                  &larr; Back
+                </button>
+                <h2 id="pd-title" style="margin-bottom: 8px">Paper Title</h2>
+                <div style="display: flex; gap: 8px; align-items: center">
                   <span id="pd-status" class="am-status pending">Status</span>
-                  <span id="pd-version" style="font-size:.85rem; color:var(--text-secondary);">Version</span>
-                  <span id="pd-submitted" style="font-size:.85rem; color:var(--text-secondary);"></span>
+                  <span id="pd-version" style="font-size: 0.85rem; color: var(--text-secondary)"
+                    >Version</span
+                  >
+                  <span
+                    id="pd-submitted"
+                    style="font-size: 0.85rem; color: var(--text-secondary)"
+                  ></span>
                 </div>
               </div>
             </div>
 
-            <div class="ld-card" style="margin-bottom: 24px;">
-              <h3 class="ld-card-title" style="margin-bottom: 12px;">Paper Details</h3>
-              <p id="pd-desc" style="font-size:.9rem; color:var(--text-secondary); margin-bottom: 20px;">No description provided.</p>
-              
-              <div class="lm-stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+            <div class="ld-card" style="margin-bottom: 24px">
+              <h3 class="ld-card-title" style="margin-bottom: 12px">Paper Details</h3>
+              <p
+                id="pd-desc"
+                style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 20px"
+              >
+                No description provided.
+              </p>
+
+              <div
+                class="lm-stats-grid"
+                style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr))"
+              >
                 <div class="lm-stat-card">
                   <span class="lm-stat-label">Subject Area</span>
-                  <span class="lm-stat-value" id="pd-subject" style="font-size:1rem; font-weight:500;">—</span>
+                  <span
+                    class="lm-stat-value"
+                    id="pd-subject"
+                    style="font-size: 1rem; font-weight: 500"
+                    >—</span
+                  >
                 </div>
                 <div class="lm-stat-card">
                   <span class="lm-stat-label">Keywords</span>
-                  <span class="lm-stat-value" id="pd-keywords" style="font-size:1rem; font-weight:500;">—</span>
+                  <span
+                    class="lm-stat-value"
+                    id="pd-keywords"
+                    style="font-size: 1rem; font-weight: 500"
+                    >—</span
+                  >
                 </div>
                 <div class="lm-stat-card">
                   <span class="lm-stat-label">Venue</span>
-                  <span class="lm-stat-value" id="pd-venue" style="font-size:1rem; font-weight:500;">—</span>
+                  <span
+                    class="lm-stat-value"
+                    id="pd-venue"
+                    style="font-size: 1rem; font-weight: 500"
+                    >—</span
+                  >
                 </div>
                 <div class="lm-stat-card">
                   <span class="lm-stat-label">Co-authors</span>
-                  <span class="lm-stat-value" id="pd-authors" style="font-size:1rem; font-weight:500;">—</span>
+                  <span
+                    class="lm-stat-value"
+                    id="pd-authors"
+                    style="font-size: 1rem; font-weight: 500"
+                    >—</span
+                  >
                 </div>
               </div>
             </div>
 
-            <div class="ld-card" id="pd-overleaf-card" style="margin-bottom: 24px; display: none;">
-              <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div class="ld-card" id="pd-overleaf-card" style="margin-bottom: 24px; display: none">
+              <div style="display: flex; justify-content: space-between; align-items: center">
                 <div>
                   <h3 class="ld-card-title">Overleaf Source</h3>
-                  <p class="ld-card-desc">The author has provided an Overleaf link for this paper.</p>
+                  <p class="ld-card-desc">
+                    The author has provided an Overleaf link for this paper.
+                  </p>
                 </div>
-                <div style="display:flex; gap:8px; align-items:center;">
-                  <a id="pd-overleaf-link" href="#" target="_blank" class="btn btn-secondary">Open Overleaf</a>
-                  <button id="pd-ai-review-btn" type="button" class="btn btn-primary">AI Review</button>
+                <div style="display: flex; gap: 8px; align-items: center">
+                  <a id="pd-overleaf-link" href="#" target="_blank" class="btn btn-secondary"
+                    >Open Overleaf</a
+                  >
+                  <button id="pd-ai-review-btn" type="button" class="btn btn-primary">
+                    AI Review
+                  </button>
                 </div>
               </div>
             </div>
 
-            <div id="pd-ai-review-status" style="display:none; margin-bottom:16px; padding:10px 16px; border-radius:8px; font-size:.875rem; font-weight:500;"></div>
-
+            <div
+              id="pd-ai-review-status"
+              style="
+                display: none;
+                margin-bottom: 16px;
+                padding: 10px 16px;
+                border-radius: 8px;
+                font-size: 0.875rem;
+                font-weight: 500;
+              "
+            ></div>
           </section>
 
           <!-- ===== VENUES (author) ===== -->
           <section id="section-venues" class="dash-section hidden">
             <h2>Venues</h2>
-            <p class="section-desc">Conferences, journals, and workshops where papers can be submitted.</p>
+            <p class="section-desc">
+              Conferences, journals, and workshops where papers can be submitted.
+            </p>
 
-            <div style="display:flex;justify-content:flex-end;margin-bottom:1rem">
-              <button id="dash-vm-new-btn" class="btn btn-primary" type="button">+ Request Venue Addition</button>
+            <div style="display: flex; justify-content: flex-end; margin-bottom: 1rem">
+              <button id="dash-vm-new-btn" class="btn btn-primary" type="button">
+                + Request Venue Addition
+              </button>
             </div>
 
-            <div id="dash-vm-success-msg" class="hidden" style="background:var(--color-success-bg);color:var(--color-success);padding:10px 16px;border-radius:8px;margin-bottom:1rem;">
+            <div
+              id="dash-vm-success-msg"
+              class="hidden"
+              style="
+                background: var(--color-success-bg);
+                color: var(--color-success);
+                padding: 10px 16px;
+                border-radius: 8px;
+                margin-bottom: 1rem;
+              "
+            >
               Your venue request has been submitted. The lab coordinator will review it.
             </div>
 
@@ -984,7 +1886,9 @@
               <div class="lm-modal-backdrop" data-dash-vm-close></div>
               <div class="lm-modal-card">
                 <h3>Request Venue Addition</h3>
-                <p class="lm-modal-desc">Your request will be sent to your lab coordinator for approval.</p>
+                <p class="lm-modal-desc">
+                  Your request will be sent to your lab coordinator for approval.
+                </p>
                 <form id="dash-vm-create-form">
                   <div class="form-group">
                     <label>Name *</label>
@@ -995,7 +1899,11 @@
                   <div class="form-group">
                     <label>Type</label>
                     <div class="input-wrapper">
-                      <input type="text" id="dash-vm-type" placeholder="e.g. conference, journal, workshop" />
+                      <input
+                        type="text"
+                        id="dash-vm-type"
+                        placeholder="e.g. conference, journal, workshop"
+                      />
                     </div>
                   </div>
                   <div class="form-group">
@@ -1017,14 +1925,18 @@
           <!-- ===== LAB MANAGEMENT (lab_director) ===== -->
           <section id="section-lab-management" class="dash-section hidden">
             <h2>Lab Management</h2>
-            <p class="section-desc">Manage your lab members, track lab paper performance, and oversee review quality.</p>
+            <p class="section-desc">
+              Manage your lab members, track lab paper performance, and oversee review quality.
+            </p>
             <div id="lab-management-content"></div>
           </section>
 
           <!-- ===== GAMES HUB ===== -->
           <section id="section-game" class="dash-section hidden">
             <h2>Games 🎮</h2>
-            <p class="section-desc">Daily mini-games for the academic soul. One play per game per day.</p>
+            <p class="section-desc">
+              Daily mini-games for the academic soul. One play per game per day.
+            </p>
 
             <!-- Game tabs -->
             <div class="game-tabs">
@@ -1046,7 +1958,9 @@
           <!-- ===== ADMIN PANEL (system_admin) ===== -->
           <section id="section-admin-panel" class="dash-section hidden">
             <h2>Admin Panel</h2>
-            <p class="section-desc">System-wide administration, user management, and platform analytics.</p>
+            <p class="section-desc">
+              System-wide administration, user management, and platform analytics.
+            </p>
             <div id="admin-panel-content"></div>
           </section>
 
@@ -1070,7 +1984,10 @@
               <div class="settings-toggle-row">
                 <div class="settings-toggle-info">
                   <span class="settings-toggle-label">Colorblind Mode</span>
-                  <span class="settings-toggle-desc">Applies an SVG color filter for different types of color vision deficiency</span>
+                  <span class="settings-toggle-desc"
+                    >Applies an SVG color filter for different types of color vision
+                    deficiency</span
+                  >
                 </div>
                 <select id="settings-colorblind-select" class="settings-cb-select">
                   <option value="none">None</option>
@@ -1086,11 +2003,23 @@
               <form id="settings-profile-form" class="ld-form">
                 <div class="ld-field">
                   <label for="settings-full-name">Full Name</label>
-                  <input type="text" id="settings-full-name" class="ld-input" placeholder="Your full name" autocomplete="name" />
+                  <input
+                    type="text"
+                    id="settings-full-name"
+                    class="ld-input"
+                    placeholder="Your full name"
+                    autocomplete="name"
+                  />
                 </div>
                 <div class="ld-field">
                   <label for="settings-bilkent-id">Bilkent ID</label>
-                  <input type="text" id="settings-bilkent-id" class="ld-input" placeholder="e.g. 21902032" autocomplete="off" />
+                  <input
+                    type="text"
+                    id="settings-bilkent-id"
+                    class="ld-input"
+                    placeholder="e.g. 21902032"
+                    autocomplete="off"
+                  />
                 </div>
                 <div id="settings-profile-msg"></div>
                 <button type="submit" class="ld-btn">Save Profile</button>
@@ -1129,18 +2058,33 @@
                   <p class="ld-card-desc">Update your account password. Minimum 8 characters.</p>
                 </div>
               </div>
-              <form id="settings-password-form" class="ld-form" style="margin-top: 16px;">
+              <form id="settings-password-form" class="ld-form" style="margin-top: 16px">
                 <div class="ld-field">
                   <label for="settings-pw-current">Current password</label>
-                  <input type="password" id="settings-pw-current" class="ld-input" autocomplete="current-password" />
+                  <input
+                    type="password"
+                    id="settings-pw-current"
+                    class="ld-input"
+                    autocomplete="current-password"
+                  />
                 </div>
                 <div class="ld-field">
                   <label for="settings-pw-new">New password</label>
-                  <input type="password" id="settings-pw-new" class="ld-input" autocomplete="new-password" />
+                  <input
+                    type="password"
+                    id="settings-pw-new"
+                    class="ld-input"
+                    autocomplete="new-password"
+                  />
                 </div>
                 <div class="ld-field">
                   <label for="settings-pw-confirm">Confirm new password</label>
-                  <input type="password" id="settings-pw-confirm" class="ld-input" autocomplete="new-password" />
+                  <input
+                    type="password"
+                    id="settings-pw-confirm"
+                    class="ld-input"
+                    autocomplete="new-password"
+                  />
                 </div>
                 <div id="settings-password-msg"></div>
                 <button type="submit" class="ld-btn">Update Password</button>
@@ -1151,25 +2095,58 @@
             <div class="ld-card settings-card st-danger-card">
               <h3 class="ld-card-title st-danger-title">Delete Account</h3>
               <div class="st-danger-warning">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"
+                  />
+                  <line x1="12" y1="9" x2="12" y2="13" />
+                  <line x1="12" y1="17" x2="12.01" y2="17" />
+                </svg>
                 <div>
                   <strong>This action is permanent and cannot be undone.</strong>
                   <ul class="st-danger-list">
                     <li>Your account and all personal data will be permanently deleted.</li>
                     <li>You will be removed from all labs you belong to.</li>
-                    <li>Your submitted papers and reviews will remain on record but will no longer be tied to an active account.</li>
+                    <li>
+                      Your submitted papers and reviews will remain on record but will no longer be
+                      tied to an active account.
+                    </li>
                   </ul>
                 </div>
               </div>
-              <div class="st-danger-confirm" style="margin-top:18px;">
-                <label for="settings-delete-confirm" class="st-confirm-label">Type <strong>DELETE</strong> to confirm</label>
-                <input type="text" id="settings-delete-confirm" class="ld-input st-delete-input" placeholder="DELETE" autocomplete="off" />
-                <button type="button" id="settings-delete-btn" class="ld-btn st-delete-btn" disabled>Delete My Account</button>
+              <div class="st-danger-confirm" style="margin-top: 18px">
+                <label for="settings-delete-confirm" class="st-confirm-label"
+                  >Type <strong>DELETE</strong> to confirm</label
+                >
+                <input
+                  type="text"
+                  id="settings-delete-confirm"
+                  class="ld-input st-delete-input"
+                  placeholder="DELETE"
+                  autocomplete="off"
+                />
+                <button
+                  type="button"
+                  id="settings-delete-btn"
+                  class="ld-btn st-delete-btn"
+                  disabled
+                >
+                  Delete My Account
+                </button>
                 <p id="settings-delete-msg" class="st-msg hidden"></p>
               </div>
             </div>
           </section>
-
         </main>
 
         <!-- Footer -->
@@ -1184,7 +2161,9 @@
         <div class="lm-modal-card">
           <button class="lm-modal-close" type="button" data-join-close aria-label="Close">×</button>
           <h3>Join a Lab</h3>
-          <p class="lm-modal-desc">Use an invitation code from your coordinator, or paste an invite link.</p>
+          <p class="lm-modal-desc">
+            Use an invitation code from your coordinator, or paste an invite link.
+          </p>
 
           <div class="join-tabs">
             <button type="button" class="join-tab active" data-join-tab="code">Enter code</button>
@@ -1195,23 +2174,38 @@
             <div class="form-group">
               <label for="join-code-input">Invitation code</label>
               <div class="input-wrapper">
-                <input type="text" id="join-code-input" maxlength="12" placeholder="ABCD1234" autocomplete="off" />
+                <input
+                  type="text"
+                  id="join-code-input"
+                  maxlength="12"
+                  placeholder="ABCD1234"
+                  autocomplete="off"
+                />
               </div>
             </div>
             <div id="join-error" class="auth-error hidden"></div>
-            <button id="join-by-code-btn" class="ld-btn lm-modal-submit" type="button">Join lab</button>
+            <button id="join-by-code-btn" class="ld-btn lm-modal-submit" type="button">
+              Join lab
+            </button>
           </div>
 
           <div id="join-tab-link" class="join-tab-panel hidden">
             <div class="form-group">
               <label for="join-link-input">Invite link or token</label>
               <div class="input-wrapper">
-                <input type="text" id="join-link-input" placeholder="https://...?join=..." autocomplete="off" />
+                <input
+                  type="text"
+                  id="join-link-input"
+                  placeholder="https://...?join=..."
+                  autocomplete="off"
+                />
               </div>
             </div>
             <div id="join-preview" class="join-preview hidden"></div>
             <div id="join-error-link" class="auth-error hidden"></div>
-            <button id="join-by-token-btn" class="ld-btn lm-modal-submit" type="button">Join lab</button>
+            <button id="join-by-token-btn" class="ld-btn lm-modal-submit" type="button">
+              Join lab
+            </button>
           </div>
         </div>
       </div>
@@ -1219,23 +2213,64 @@
 
     <!-- ===== LAB DIRECTOR (Lab Coordinator) DASHBOARD ===== -->
     <div id="lab-director-page" class="dashboard-page hidden">
-
       <!-- ── Sidebar ── -->
       <aside id="ld-sidebar" class="dash-sidebar">
         <div class="sidebar-logo">
           <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="100" />
-          <img class="r2r-logo r2r-logo-dark"  src="/logo/lightLogo.png" alt="R2R" height="100" />
+          <img class="r2r-logo r2r-logo-dark" src="/logo/lightLogo.png" alt="R2R" height="100" />
         </div>
         <nav class="sidebar-nav">
           <button class="sidebar-link active" data-ld-section="overview">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect width="7" height="7" x="3" y="3" rx="1" />
+              <rect width="7" height="7" x="14" y="3" rx="1" />
+              <rect width="7" height="7" x="3" y="14" rx="1" />
+              <rect width="7" height="7" x="14" y="14" rx="1" />
+            </svg>
             <span>Overview</span>
           </button>
           <div class="sidebar-group">
             <button class="sidebar-link sidebar-parent" id="ld-lab-mgmt-toggle">
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 2 2 7l10 5 10-5-10-5Z" />
+                <path d="m2 17 10 5 10-5" />
+                <path d="m2 12 10 5 10-5" />
+              </svg>
               <span>Lab Management</span>
-              <svg class="sidebar-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              <svg
+                class="sidebar-chevron"
+                xmlns="http://www.w3.org/2000/svg"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
             </button>
             <div class="sidebar-sub hidden" id="ld-lab-mgmt-sub">
               <button class="sidebar-link sidebar-child" data-ld-section="lab-members">
@@ -1250,25 +2285,94 @@
             </div>
           </div>
           <button class="sidebar-link" data-ld-section="assign-reviewer">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 14l2 2 4-4"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+              <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+              <path d="M9 14l2 2 4-4" />
+            </svg>
             <span>Assign Reviewer</span>
           </button>
           <button class="sidebar-link" data-ld-section="venues">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+            </svg>
             <span>Venues</span>
           </button>
           <button class="sidebar-link" data-ld-section="profile">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
             <span>Profile</span>
           </button>
           <button class="sidebar-link" data-ld-section="settings">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
+              />
+            </svg>
             <span>Settings</span>
           </button>
         </nav>
         <div class="sidebar-footer">
           <button id="ld-logout-btn" class="sidebar-link sidebar-logout">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
             <span>Sign Out</span>
           </button>
         </div>
@@ -1276,16 +2380,34 @@
 
       <!-- ── Main wrapper ── -->
       <div class="dash-main-wrapper">
-
         <!-- Top bar -->
         <header class="dash-topbar">
           <button id="ld-sidebar-toggle" class="topbar-burger" aria-label="Toggle sidebar">
-            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <line x1="4" y1="6" x2="20" y2="6" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="18" x2="20" y2="18" />
+            </svg>
           </button>
           <h2 id="ld-topbar-title" class="topbar-title">Overview</h2>
           <div class="topbar-right">
             <div class="profile-card-wrap">
-              <button id="ld-profile-btn" class="profile-card-btn" type="button" aria-label="Open profile panel">
+              <button
+                id="ld-profile-btn"
+                class="profile-card-btn"
+                type="button"
+                aria-label="Open profile panel"
+              >
                 <div class="topbar-avatar" id="ld-avatar">LD</div>
                 <div class="profile-card-info">
                   <span id="ld-user-name" class="topbar-name"></span>
@@ -1295,7 +2417,20 @@
                     <span id="ld-topbar-lab" class="topbar-lab-name"></span>
                   </span>
                 </div>
-                <svg class="profile-card-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                <svg
+                  class="profile-card-chevron"
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
               </button>
               <div id="ld-profile-dropdown" class="profile-dropdown hidden"></div>
             </div>
@@ -1304,12 +2439,13 @@
 
         <!-- Main content -->
         <main class="dash-content">
-
           <!-- ===== OVERVIEW ===== -->
           <section id="ld-section-overview" class="dash-section">
             <div class="ld-greeting">
               <h1>Good to see you, <span id="ld-greeting">Director</span></h1>
-              <p class="greeting-subtitle">Here's a snapshot of everything happening in your lab.</p>
+              <p class="greeting-subtitle">
+                Here's a snapshot of everything happening in your lab.
+              </p>
             </div>
 
             <div class="ld-kpi-grid" id="ld-kpi-grid"><!-- JS --></div>
@@ -1341,6 +2477,35 @@
               </div>
             </div>
 
+            <div class="ld-charts-row">
+              <div class="ld-card">
+                <div class="ld-card-head">
+                  <div>
+                    <h3 class="ld-card-title">Member Workload</h3>
+                    <p class="ld-card-desc">Current active reviews assigned per member.</p>
+                  </div>
+                </div>
+                <div class="ld-chart-reviewer-scroll">
+                  <div class="ld-chart-reviewer-inner">
+                    <canvas id="ld-chart-workload"></canvas>
+                  </div>
+                </div>
+              </div>
+              <div class="ld-card">
+                <div class="ld-card-head">
+                  <div>
+                    <h3 class="ld-card-title">Total Papers</h3>
+                    <p class="ld-card-desc">Completed reviews and published papers per member.</p>
+                  </div>
+                </div>
+                <div class="ld-chart-reviewer-scroll">
+                  <div class="ld-chart-reviewer-inner">
+                    <canvas id="ld-chart-total-papers"></canvas>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div class="ld-overview-grid">
               <div class="ld-card">
                 <div class="ld-card-head">
@@ -1356,7 +2521,9 @@
                 <div class="ld-card-head">
                   <div>
                     <h3 class="ld-card-title">Approaching Deadlines & Extension Requests</h3>
-                    <p class="ld-card-desc">Reviews due within 7 days and pending extension requests.</p>
+                    <p class="ld-card-desc">
+                      Reviews due within 7 days and pending extension requests.
+                    </p>
                   </div>
                   <button class="ld-card-link" data-ld-nav="assign-reviewer">View all →</button>
                 </div>
@@ -1368,7 +2535,9 @@
           <!-- ===== LAB MEMBERS (under Lab Management) ===== -->
           <section id="ld-section-lab-members" class="dash-section hidden">
             <h2>Lab Members</h2>
-            <p class="section-desc">Researchers in your lab. Manage membership and monitor workload.</p>
+            <p class="section-desc">
+              Researchers in your lab. Manage membership and monitor workload.
+            </p>
             <div class="ld-table-card">
               <table class="ld-table lm-members-table">
                 <thead>
@@ -1378,7 +2547,7 @@
                     <th>Joined</th>
                     <th>Published</th>
                     <th>Workload</th>
-                    <th style="text-align:right;">Actions</th>
+                    <th style="text-align: right">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="lm-members-tbody"></tbody>
@@ -1391,9 +2560,11 @@
           <section id="ld-section-lab-papers" class="dash-section hidden">
             <h2>Lab Papers</h2>
             <p class="section-desc">All papers authored by members of your lab.</p>
-            <div class="ld-table-card" style="padding:0;">
+            <div class="ld-table-card" style="padding: 0">
               <div id="ld-papers-list"></div>
-              <div id="ld-papers-empty" class="ld-empty hidden" style="padding:20px;">No lab papers yet.</div>
+              <div id="ld-papers-empty" class="ld-empty hidden" style="padding: 20px">
+                No lab papers yet.
+              </div>
             </div>
           </section>
 
@@ -1426,8 +2597,26 @@
             <div class="ld-subsection ld-card">
               <div class="lm-subsection-header">
                 <h3 class="ld-subsection-title">Lab Information</h3>
-                <button type="button" class="lm-info-edit-btn" id="lm-info-edit-btn" title="Edit lab information">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                <button
+                  type="button"
+                  class="lm-info-edit-btn"
+                  id="lm-info-edit-btn"
+                  title="Edit lab information"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                  </svg>
                   Edit
                 </button>
               </div>
@@ -1439,24 +2628,42 @@
                   </div>
                   <div class="form-group">
                     <label for="lm-info-university">University / Institution</label>
-                    <input type="text" id="lm-info-university" placeholder="e.g. Bilkent University" />
+                    <input
+                      type="text"
+                      id="lm-info-university"
+                      placeholder="e.g. Bilkent University"
+                    />
                   </div>
                   <div class="form-group">
                     <label for="lm-info-department">Department / Faculty</label>
-                    <input type="text" id="lm-info-department" placeholder="e.g. Computer Engineering" />
+                    <input
+                      type="text"
+                      id="lm-info-department"
+                      placeholder="e.g. Computer Engineering"
+                    />
                   </div>
                   <div class="form-group">
                     <label for="lm-info-area">Primary Research Area</label>
-                    <input type="text" id="lm-info-area" placeholder="e.g. Distributed Systems, NLP" />
+                    <input
+                      type="text"
+                      id="lm-info-area"
+                      placeholder="e.g. Distributed Systems, NLP"
+                    />
                   </div>
                   <div class="form-group lm-info-full">
                     <label for="lm-info-website">Lab Website</label>
-                    <input type="url" id="lm-info-website" placeholder="https://lab.university.edu" />
+                    <input
+                      type="url"
+                      id="lm-info-website"
+                      placeholder="https://lab.university.edu"
+                    />
                   </div>
                 </div>
                 <div class="lm-info-footer" id="lm-info-footer">
                   <div id="lm-info-msg" class="lm-settings-msg hidden"></div>
-                  <button type="button" class="ld-btn secondary" id="lm-info-cancel-btn">Cancel</button>
+                  <button type="button" class="ld-btn secondary" id="lm-info-cancel-btn">
+                    Cancel
+                  </button>
                   <button type="submit" class="ld-btn" id="lm-info-save-btn">Save Changes</button>
                 </div>
               </form>
@@ -1474,7 +2681,14 @@
                     <span class="lm-settings-hint">Used to calculate workload. Default: 7.</span>
                   </label>
                   <div class="lm-settings-input-wrap">
-                    <input type="number" id="lm-max-review-count" min="1" max="50" value="7" class="lm-settings-input" />
+                    <input
+                      type="number"
+                      id="lm-max-review-count"
+                      min="1"
+                      max="50"
+                      value="7"
+                      class="lm-settings-input"
+                    />
                     <button type="submit" class="ld-btn" id="lm-settings-save-btn">Save</button>
                   </div>
                 </div>
@@ -1486,10 +2700,14 @@
             <div class="ld-subsection">
               <div class="lm-subsection-header">
                 <h3 class="ld-subsection-title">Invitations</h3>
-                <button id="lm-new-invite-btn" class="ld-btn" type="button">+ New Invitation</button>
+                <button id="lm-new-invite-btn" class="ld-btn" type="button">
+                  + New Invitation
+                </button>
               </div>
               <div id="lm-invites-list" class="lm-invites-list"></div>
-              <div id="lm-invites-empty" class="ld-empty hidden">No invitations yet. Create one to invite researchers.</div>
+              <div id="lm-invites-empty" class="ld-empty hidden">
+                No invitations yet. Create one to invite researchers.
+              </div>
             </div>
           </section>
 
@@ -1497,18 +2715,26 @@
           <div id="lm-modal-create" class="lm-modal hidden">
             <div class="lm-modal-backdrop" data-lm-close></div>
             <div class="lm-modal-card">
-              <button class="lm-modal-close" type="button" data-lm-close aria-label="Close">×</button>
+              <button class="lm-modal-close" type="button" data-lm-close aria-label="Close">
+                ×
+              </button>
               <h3>Create Invitation</h3>
-              <p class="lm-modal-desc">Generate a code and shareable link. Anyone with either can join your lab.</p>
+              <p class="lm-modal-desc">
+                Generate a code and shareable link. Anyone with either can join your lab.
+              </p>
               <form id="lm-create-form">
                 <div class="form-group">
-                  <label for="lm-max-uses">Max uses <span class="optional">(leave blank for unlimited)</span></label>
+                  <label for="lm-max-uses"
+                    >Max uses <span class="optional">(leave blank for unlimited)</span></label
+                  >
                   <div class="input-wrapper">
                     <input type="number" id="lm-max-uses" min="1" max="999" placeholder="e.g. 5" />
                   </div>
                 </div>
                 <div class="form-group">
-                  <label for="lm-expires">Expires in <span class="optional">(days, leave blank for never)</span></label>
+                  <label for="lm-expires"
+                    >Expires in <span class="optional">(days, leave blank for never)</span></label
+                  >
                   <div class="input-wrapper">
                     <input type="number" id="lm-expires" min="1" max="365" placeholder="e.g. 7" />
                   </div>
@@ -1537,30 +2763,47 @@
           <div id="lm-modal-created" class="lm-modal hidden">
             <div class="lm-modal-backdrop" data-lm-close></div>
             <div class="lm-modal-card">
-              <button class="lm-modal-close" type="button" data-lm-close aria-label="Close">×</button>
+              <button class="lm-modal-close" type="button" data-lm-close aria-label="Close">
+                ×
+              </button>
               <h3>Invitation Ready</h3>
-              <p class="lm-modal-desc">Share either the code or the link with the researcher you're inviting.</p>
+              <p class="lm-modal-desc">
+                Share either the code or the link with the researcher you're inviting.
+              </p>
 
               <label class="lm-field-label">Invitation code</label>
               <div class="lm-copy-row">
                 <code id="lm-created-code" class="lm-code-big">——</code>
-                <button type="button" class="ld-btn secondary" data-lm-copy="lm-created-code">Copy</button>
+                <button type="button" class="ld-btn secondary" data-lm-copy="lm-created-code">
+                  Copy
+                </button>
               </div>
 
-              <label class="lm-field-label" style="margin-top:18px;">Invitation link</label>
+              <label class="lm-field-label" style="margin-top: 18px">Invitation link</label>
               <div class="lm-copy-row">
                 <input id="lm-created-url" class="lm-url-input" type="text" readonly />
-                <button type="button" class="ld-btn secondary" data-lm-copy="lm-created-url">Copy</button>
+                <button type="button" class="ld-btn secondary" data-lm-copy="lm-created-url">
+                  Copy
+                </button>
               </div>
 
-              <button class="ld-btn" type="button" data-lm-close style="margin-top:20px;width:100%;">Done</button>
+              <button
+                class="ld-btn"
+                type="button"
+                data-lm-close
+                style="margin-top: 20px; width: 100%"
+              >
+                Done
+              </button>
             </div>
           </div>
 
           <!-- ===== ASSIGNMENTS ===== -->
           <section id="ld-section-assignments" class="dash-section hidden">
             <h2>Review Assignments</h2>
-            <p class="section-desc">Assign reviewers to submitted papers and monitor in-progress reviews.</p>
+            <p class="section-desc">
+              Assign reviewers to submitted papers and monitor in-progress reviews.
+            </p>
 
             <div class="ld-subsection">
               <h3 class="ld-subsection-title">Pending Assignment</h3>
@@ -1579,17 +2822,19 @@
           <!-- ===== VENUES ===== -->
           <section id="ld-section-venues" class="dash-section hidden">
             <h2>Venues</h2>
-            <p class="section-desc">Manage conferences, journals, and workshops where papers can be submitted.</p>
+            <p class="section-desc">
+              Manage conferences, journals, and workshops where papers can be submitted.
+            </p>
 
             <!-- Pending venue requests from authors -->
-            <div id="vm-requests-section" class="hidden" style="margin-bottom:28px;">
-              <div class="lm-subsection-header" style="margin-bottom:12px;">
+            <div id="vm-requests-section" class="hidden" style="margin-bottom: 28px">
+              <div class="lm-subsection-header" style="margin-bottom: 12px">
                 <h3 class="ld-subsection-title">Pending Venue Requests</h3>
               </div>
               <div id="vm-requests-list"></div>
             </div>
 
-            <div class="lm-subsection-header" style="margin-bottom:1rem">
+            <div class="lm-subsection-header" style="margin-bottom: 1rem">
               <h3 class="ld-subsection-title">All Venues</h3>
               <button id="vm-new-btn" class="ld-btn" type="button">+ Add Venue</button>
             </div>
@@ -1623,7 +2868,11 @@
                   <div class="form-group">
                     <label>Type</label>
                     <div class="input-wrapper">
-                      <input type="text" id="vm-type" placeholder="e.g. conference, journal, workshop" />
+                      <input
+                        type="text"
+                        id="vm-type"
+                        placeholder="e.g. conference, journal, workshop"
+                      />
                     </div>
                   </div>
                   <div class="form-group">
@@ -1652,10 +2901,27 @@
                   <img id="prof-avatar-img" class="prof-avatar-img hidden" alt="Profile photo" />
                   <span id="prof-avatar-init" class="prof-avatar-init">?</span>
                 </div>
-                <button type="button" id="prof-avatar-upload" class="prof-avatar-btn" title="Upload photo">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
-                    <circle cx="12" cy="13" r="4"/>
+                <button
+                  type="button"
+                  id="prof-avatar-upload"
+                  class="prof-avatar-btn"
+                  title="Upload photo"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path
+                      d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
+                    />
+                    <circle cx="12" cy="13" r="4" />
                   </svg>
                 </button>
                 <input type="file" id="prof-avatar-file" accept="image/*" class="hidden" />
@@ -1694,21 +2960,21 @@
               </div>
             </div>
 
-            <!-- Lab statistics (empty) -->
+            <!-- Lab statistics -->
             <div class="ld-card prof-card">
               <h3 class="prof-section-title">Lab Statistics</h3>
-              <p class="prof-empty-state">Statistics will appear here once data is available.</p>
+              <div class="ld-kpi-grid" id="prof-stat-grid"><!-- JS --></div>
             </div>
-
           </section>
 
           <!-- ===== SETTINGS ===== -->
           <section id="ld-section-settings" class="dash-section hidden">
             <h2>Settings</h2>
-            <p class="section-desc">Manage your account security, notifications, and display preferences.</p>
+            <p class="section-desc">
+              Manage your account security, notifications, and display preferences.
+            </p>
 
             <div class="st-grid">
-
               <!-- Appearance -->
               <div class="ld-card st-card">
                 <h3 class="ld-card-title">Appearance</h3>
@@ -1718,14 +2984,42 @@
                       <span>Interface theme</span>
                     </div>
                     <button type="button" id="st-theme-toggle" class="st-toggle-btn">
-                      <svg id="st-icon-sun" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
-                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-                        <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
-                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                      <svg
+                        id="st-icon-sun"
+                        xmlns="http://www.w3.org/2000/svg"
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <circle cx="12" cy="12" r="5" />
+                        <line x1="12" y1="1" x2="12" y2="3" />
+                        <line x1="12" y1="21" x2="12" y2="23" />
+                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                        <line x1="1" y1="12" x2="3" y2="12" />
+                        <line x1="21" y1="12" x2="23" y2="12" />
+                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
                       </svg>
-                      <svg id="st-icon-moon" class="hidden" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                      <svg
+                        id="st-icon-moon"
+                        class="hidden"
+                        xmlns="http://www.w3.org/2000/svg"
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
                       </svg>
                       <span id="st-theme-label">Switch to Dark</span>
                     </button>
@@ -1750,19 +3044,35 @@
                 <div class="st-rows">
                   <div class="st-row">
                     <span class="st-row-label">Email notifications</span>
-                    <label class="st-switch"><input type="checkbox" id="st-notif-email" /><span class="st-switch-track"></span></label>
+                    <label class="st-switch"
+                      ><input type="checkbox" id="st-notif-email" /><span
+                        class="st-switch-track"
+                      ></span
+                    ></label>
                   </div>
                   <div class="st-row">
                     <span class="st-row-label">New paper submitted</span>
-                    <label class="st-switch"><input type="checkbox" id="st-notif-submission" /><span class="st-switch-track"></span></label>
+                    <label class="st-switch"
+                      ><input type="checkbox" id="st-notif-submission" /><span
+                        class="st-switch-track"
+                      ></span
+                    ></label>
                   </div>
                   <div class="st-row">
                     <span class="st-row-label">Review deadline approaching</span>
-                    <label class="st-switch"><input type="checkbox" id="st-notif-deadline" /><span class="st-switch-track"></span></label>
+                    <label class="st-switch"
+                      ><input type="checkbox" id="st-notif-deadline" /><span
+                        class="st-switch-track"
+                      ></span
+                    ></label>
                   </div>
                   <div class="st-row">
                     <span class="st-row-label">Paper status changed</span>
-                    <label class="st-switch"><input type="checkbox" id="st-notif-status" /><span class="st-switch-track"></span></label>
+                    <label class="st-switch"
+                      ><input type="checkbox" id="st-notif-status" /><span
+                        class="st-switch-track"
+                      ></span
+                    ></label>
                   </div>
                 </div>
               </div>
@@ -1771,18 +3081,38 @@
               <div class="ld-card st-card">
                 <h3 class="ld-card-title">Change Password</h3>
                 <p class="ld-card-desc">Update your account password.</p>
-                <form id="st-pw-form" class="ld-form" style="margin-top:16px;">
+                <form id="st-pw-form" class="ld-form" style="margin-top: 16px">
                   <div class="ld-field">
                     <label for="st-pw-current">Current password</label>
-                    <input type="password" id="st-pw-current" class="ld-input" autocomplete="current-password" />
+                    <input
+                      type="password"
+                      id="st-pw-current"
+                      class="ld-input"
+                      autocomplete="current-password"
+                    />
                   </div>
                   <div class="ld-field">
-                    <label for="st-pw-new">New password <small style="font-weight:400;color:var(--text-secondary)">(min. 8 characters)</small></label>
-                    <input type="password" id="st-pw-new" class="ld-input" autocomplete="new-password" />
+                    <label for="st-pw-new"
+                      >New password
+                      <small style="font-weight: 400; color: var(--text-secondary)"
+                        >(min. 8 characters)</small
+                      ></label
+                    >
+                    <input
+                      type="password"
+                      id="st-pw-new"
+                      class="ld-input"
+                      autocomplete="new-password"
+                    />
                   </div>
                   <div class="ld-field">
                     <label for="st-pw-confirm">Confirm new password</label>
-                    <input type="password" id="st-pw-confirm" class="ld-input" autocomplete="new-password" />
+                    <input
+                      type="password"
+                      id="st-pw-confirm"
+                      class="ld-input"
+                      autocomplete="new-password"
+                    />
                   </div>
                   <div class="st-form-footer">
                     <p id="st-pw-msg" class="st-msg hidden"></p>
@@ -1795,43 +3125,81 @@
               <div class="ld-card st-card st-danger-card">
                 <h3 class="ld-card-title st-danger-title">Delete Account</h3>
                 <div class="st-danger-warning">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path
+                      d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"
+                    />
+                    <line x1="12" y1="9" x2="12" y2="13" />
+                    <line x1="12" y1="17" x2="12.01" y2="17" />
+                  </svg>
                   <div>
                     <strong>This action is permanent and cannot be undone.</strong>
                     <ul class="st-danger-list">
                       <li>Your account and all personal data will be permanently deleted.</li>
-                      <li>If you are the lab director, <strong>your lab will be deleted</strong> and every member will be removed from it.</li>
+                      <li>
+                        If you are the lab director, <strong>your lab will be deleted</strong> and
+                        every member will be removed from it.
+                      </li>
                       <li>Papers and reviews associated with your lab will be lost.</li>
                     </ul>
                   </div>
                 </div>
-                <div class="st-danger-confirm" style="margin-top:18px;">
-                  <label for="st-delete-confirm" class="st-confirm-label">Type <strong>DELETE</strong> to confirm</label>
-                  <input type="text" id="st-delete-confirm" class="ld-input st-delete-input" placeholder="DELETE" autocomplete="off" />
-                  <button type="button" id="st-delete-btn" class="ld-btn st-delete-btn" disabled>Delete My Account</button>
+                <div class="st-danger-confirm" style="margin-top: 18px">
+                  <label for="st-delete-confirm" class="st-confirm-label"
+                    >Type <strong>DELETE</strong> to confirm</label
+                  >
+                  <input
+                    type="text"
+                    id="st-delete-confirm"
+                    class="ld-input st-delete-input"
+                    placeholder="DELETE"
+                    autocomplete="off"
+                  />
+                  <button type="button" id="st-delete-btn" class="ld-btn st-delete-btn" disabled>
+                    Delete My Account
+                  </button>
                   <p id="st-delete-msg" class="st-msg hidden"></p>
                 </div>
               </div>
-
             </div>
 
             <!-- SVG color-blind filters (hidden) -->
-            <svg style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+            <svg
+              style="position: absolute; width: 0; height: 0; overflow: hidden"
+              aria-hidden="true"
+            >
               <defs>
                 <filter id="cb-deuteranopia">
-                  <feColorMatrix type="matrix" values="0.367 0.861 -0.228 0 0  0.280 0.673  0.047 0 0  -0.012 0.043  0.969 0 0  0 0 0 1 0"/>
+                  <feColorMatrix
+                    type="matrix"
+                    values="0.367 0.861 -0.228 0 0  0.280 0.673  0.047 0 0  -0.012 0.043  0.969 0 0  0 0 0 1 0"
+                  />
                 </filter>
                 <filter id="cb-protanopia">
-                  <feColorMatrix type="matrix" values="0.152 1.053 -0.205 0 0  0.115 0.786  0.099 0 0  -0.004 -0.048 1.052 0 0  0 0 0 1 0"/>
+                  <feColorMatrix
+                    type="matrix"
+                    values="0.152 1.053 -0.205 0 0  0.115 0.786  0.099 0 0  -0.004 -0.048 1.052 0 0  0 0 0 1 0"
+                  />
                 </filter>
                 <filter id="cb-tritanopia">
-                  <feColorMatrix type="matrix" values="1.256 -0.077 -0.179 0 0  -0.078 0.931  0.148 0 0  0.005  0.691  0.304 0 0  0 0 0 1 0"/>
+                  <feColorMatrix
+                    type="matrix"
+                    values="1.256 -0.077 -0.179 0 0  -0.078 0.931  0.148 0 0  0.005  0.691  0.304 0 0  0 0 0 1 0"
+                  />
                 </filter>
               </defs>
             </svg>
-
           </section>
-
         </main>
 
         <!-- Footer -->
@@ -1841,7 +3209,6 @@
       </div>
     </div>
 
-  <script type="module" src="/src/main.js"></script>
-</body>
-
+    <script type="module" src="/src/main.js"></script>
+  </body>
 </html>

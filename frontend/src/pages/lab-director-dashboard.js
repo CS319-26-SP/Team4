@@ -9,7 +9,7 @@
 import Chart from "chart.js/auto";
 import { clearToken } from "../services/auth.js";
 import { apiRequest } from "../services/api.js";
-import { toggleTheme, currentTheme } from "../components/theme.js";
+import { toggleTheme, currentTheme, colorblindKey } from "../components/theme.js";
 import { showLabManagement } from "./lab-management.js";
 import { showVenueManagement } from "./venue-management.js";
 import { showAssignmentManagement, preSelectPaper } from "./assignment-management.js";
@@ -32,8 +32,12 @@ function staggerItems(container, selector) {
   const items = container.querySelectorAll(selector);
   if (!items.length) return;
   gsap.from(items, {
-    opacity: 0, y: 6, duration: 0.22, stagger: 0.04,
-    ease: "power2.out", clearProps: "opacity,transform",
+    opacity: 0,
+    y: 6,
+    duration: 0.22,
+    stagger: 0.04,
+    ease: "power2.out",
+    clearProps: "opacity,transform",
   });
 }
 
@@ -69,6 +73,8 @@ const EMPTY_DATA = {
 let currentData = null;
 let _paperStatusChart = null;
 let _reviewerPointsChart = null;
+let _workloadChart = null;
+let _totalPapersChart = null;
 
 // ── Public entry point ─────────────────────────────────────────────────────
 export async function showLabDirectorDashboard(onLogout, onSwitchLab) {
@@ -88,11 +94,13 @@ export async function showLabDirectorDashboard(onLogout, onSwitchLab) {
   renderDeadlinesAndExtensions(currentData.deadlinesAndExtensions);
   renderLabPapers(currentData.papers);
   wireSettingsForms();
-  initProfile(currentData.user, currentData.lab);
+  initProfile(currentData.user, currentData.lab, currentData.charts);
 
   initSidebarNav();
   initLdPopStateNav();
-  document.querySelector("#lab-director-page .sidebar-logo")?.addEventListener("click", () => navigateToLdSection("overview"));
+  document
+    .querySelector("#lab-director-page .sidebar-logo")
+    ?.addEventListener("click", () => navigateToLdSection("overview"));
   initSidebarToggle();
   initThemeToggle();
   initProfileDropdown(currentData.user, currentData.lab, onSwitchLab);
@@ -118,31 +126,42 @@ function initProfileDropdown(user, lab, onSwitchLab) {
 
   if (_ldProfileDropdownAbort) _ldProfileDropdownAbort.abort();
   _ldProfileDropdownAbort = new AbortController();
-  document.addEventListener("click", (e) => {
-    if (!dropdown.contains(e.target) && e.target !== newBtn) {
-      dropdown.classList.add("hidden");
-    }
-  }, { signal: _ldProfileDropdownAbort.signal });
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!dropdown.contains(e.target) && e.target !== newBtn) {
+        dropdown.classList.add("hidden");
+      }
+    },
+    { signal: _ldProfileDropdownAbort.signal }
+  );
 
   const labName = localStorage.getItem("active_lab_name") || lab?.name || "Lab";
   const activeLabId = localStorage.getItem("active_lab_id");
   const labsDir = user.labs || [];
   const labItemsDir = labsDir.length
-    ? labsDir.map((l) => {
-        const isActive = l.lab_id === activeLabId;
-        const role = l.is_director ? "Coordinator" : "Member";
-        return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}">
+    ? labsDir
+        .map((l) => {
+          const isActive = l.lab_id === activeLabId;
+          const role = l.is_director ? "Coordinator" : "Member";
+          return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}">
           <span class="pdd-lab-dot"></span>
           <span class="pdd-lab-text">
             <span class="pdd-lab-item-name">${escapeHtml(l.name || "Unnamed lab")}</span>
             <span class="pdd-lab-item-role">${role}${isActive ? " · current" : ""}</span>
           </span>
         </button>`;
-      }).join("")
+        })
+        .join("")
     : `<div class="pdd-empty">No labs.</div>`;
 
   const displayName = user.name || user.email || "Lab Director";
-  const initials = displayName.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
+  const initials = displayName
+    .split(" ")
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
 
   dropdown.innerHTML = `
     <div class="pdd-header pdd-header-user">
@@ -198,7 +217,9 @@ function initProfileDropdown(user, lab, onSwitchLab) {
       result.querySelector(".pdd-copy-btn")?.addEventListener("click", (evt) => {
         navigator.clipboard.writeText(evt.target.dataset.val);
         evt.target.textContent = "Copied!";
-        setTimeout(() => { evt.target.textContent = "Copy"; }, 2000);
+        setTimeout(() => {
+          evt.target.textContent = "Copy";
+        }, 2000);
       });
     } catch (err) {
       result.classList.remove("hidden");
@@ -258,9 +279,26 @@ async function loadLabDirectorData() {
       .map(([status, count]) => ({ status, count }))
       .sort((a, b) => b.count - a.count);
 
+    const reviewerMap = {};
+    for (const rp of charts?.reviewer_points ?? []) {
+      reviewerMap[rp.user_id] = rp.reviews_completed || 0;
+    }
+
     const chartsData = {
       paper_status: paperStatusData,
       reviewer_points: charts?.reviewer_points ?? [],
+      workload: (membersRes.members || []).map((m) => ({
+        name: m.full_name || m.email || "Unknown",
+        workload: m.current_workload || 0,
+      })),
+      total_papers: (membersRes.members || [])
+        .map((m) => ({
+          name: m.full_name || m.email || "Unknown",
+          review_done: reviewerMap[String(m.user_id)] || 0,
+          published: m.published_papers_count || 0,
+        }))
+        .filter((d) => d.review_done > 0 || d.published > 0)
+        .sort((a, b) => b.review_done + b.published - (a.review_done + a.published)),
     };
 
     // Build set of paper_ids whose review process is fully done
@@ -288,7 +326,7 @@ async function loadLabDirectorData() {
         // Extension requests first, then sort by deadline ascending
         if (a.status === "extension_requested" && b.status !== "extension_requested") return -1;
         if (b.status === "extension_requested" && a.status !== "extension_requested") return 1;
-        return (new Date(a.deadline || 0)) - (new Date(b.deadline || 0));
+        return new Date(a.deadline || 0) - new Date(b.deadline || 0);
       })
       .map((a) => ({
         assignment_id: a.assignment_id,
@@ -303,15 +341,25 @@ async function loadLabDirectorData() {
 
     const kpi = [
       { label: "Lab Members", value: stats?.member_count ?? "—", sub: "Active researchers" },
-      { label: "Papers in Review", value: stats?.pending_reviews ?? "—", sub: "Currently under review" },
+      {
+        label: "Papers in Review",
+        value: stats?.pending_reviews ?? "—",
+        sub: "Currently under review",
+      },
       { label: "Total Papers", value: stats?.total_papers ?? "—", sub: "In this lab" },
       { label: "Active Invitations", value: stats?.active_invitations ?? "—", sub: "Pending use" },
-      { label: "On-time Reviews", value: stats?.on_time_reviews ?? "—", sub: "Submitted by deadline" },
+      {
+        label: "On-time Reviews",
+        value: stats?.on_time_reviews ?? "—",
+        sub: "Submitted by deadline",
+      },
     ];
 
     return {
       ...EMPTY_DATA,
-      user: user ? { name: user.full_name, email: user.email, labs: user.labs || [], _raw: user } : EMPTY_DATA.user,
+      user: user
+        ? { name: user.full_name, email: user.email, labs: user.labs || [], _raw: user }
+        : EMPTY_DATA.user,
       lab: lab ? { name: lab.name, _raw: lab } : EMPTY_DATA.lab,
       kpi,
       members,
@@ -328,13 +376,14 @@ async function loadLabDirectorData() {
 // ── Header / greeting ──────────────────────────────────────────────────────
 function populateHeader(data) {
   const name = data.user?.name || "Lab Director";
-  const initials = name
-    .split(" ")
-    .map((w) => w[0])
-    .filter(Boolean)
-    .join("")
-    .toUpperCase()
-    .slice(0, 2) || "LD";
+  const initials =
+    name
+      .split(" ")
+      .map((w) => w[0])
+      .filter(Boolean)
+      .join("")
+      .toUpperCase()
+      .slice(0, 2) || "LD";
 
   setText("ld-user-name", name);
   setText("ld-greeting", name.split(" ")[0] || "Director");
@@ -352,7 +401,9 @@ function populateTopbarLab() {
 
 function wireSwitchLab(onSwitchLab) {
   mountLabSwitcher("ld-switch-lab-btn", {
-    onLabSelected: () => { if (onSwitchLab) onSwitchLab(); },
+    onLabSelected: () => {
+      if (onSwitchLab) onSwitchLab();
+    },
     showJoin: false,
   });
 }
@@ -372,7 +423,7 @@ function renderKPI(kpi) {
       <span class="ld-kpi-label">${escapeHtml(k.label)}</span>
       <span class="ld-kpi-value">${escapeHtml(String(k.value))}</span>
       ${k.sub ? `<span class="ld-kpi-sub">${escapeHtml(k.sub)}</span>` : ""}
-    </div>`,
+    </div>`
     )
     .join("");
 }
@@ -439,9 +490,12 @@ function renderOverviewPreviews(data) {
             const isDeclined = p.assignmentStatus === "declined";
             const badgeClass = isDeclined ? "declined" : "pending";
             const badgeLabel = isDeclined ? "Declined" : "Waiting";
-            const meta = isDeclined && p.reviewerName
-              ? `Declined by ${escapeHtml(p.reviewerName)}`
-              : p.submittedAt ? formatRelative(p.submittedAt) : "";
+            const meta =
+              isDeclined && p.reviewerName
+                ? `Declined by ${escapeHtml(p.reviewerName)}`
+                : p.submittedAt
+                  ? formatRelative(p.submittedAt)
+                  : "";
             return `
         <div class="ld-list-item">
           <div class="ld-list-item-main">
@@ -450,7 +504,7 @@ function renderOverviewPreviews(data) {
           </div>
           <div style="display:flex; align-items:center; gap:8px;">
             <span class="ld-status-badge ${badgeClass}">${badgeLabel}</span>
-            ${isDeclined ? `<button class="ld-btn secondary ov-force-btn" data-assignment-id="${p.assignment_id}" data-reviewer-name="${escapeAttr(p.reviewerName || 'this reviewer')}" style="padding:4px 8px;font-size:0.75rem;">Force Assign</button>` : ""}
+            ${isDeclined ? `<button class="ld-btn secondary ov-force-btn" data-assignment-id="${p.assignment_id}" data-reviewer-name="${escapeAttr(p.reviewerName || "this reviewer")}" style="padding:4px 8px;font-size:0.75rem;">Force Assign</button>` : ""}
             <button class="ld-btn ov-assign-btn" data-paper-id="${p.paper_id}" data-paper-title="${escapeAttr(p.title)}" style="padding: 4px 8px; font-size: 0.75rem;">Assign Reviewer</button>
           </div>
         </div>`;
@@ -465,7 +519,12 @@ function renderOverviewPreviews(data) {
     pendingEl.querySelectorAll(".ov-force-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const name = btn.dataset.reviewerName;
-        if (!confirm(`Force-assign this paper back to ${name}? They will receive it as a mandatory review task.`)) return;
+        if (
+          !confirm(
+            `Force-assign this paper back to ${name}? They will receive it as a mandatory review task.`
+          )
+        )
+          return;
         btn.disabled = true;
         try {
           await forceAssignReviewer(btn.dataset.assignmentId);
@@ -524,9 +583,10 @@ function renderPendingAssignments(items) {
       const badge = isDeclined
         ? `<span class="ld-status-badge declined">Declined</span>`
         : `<span class="ld-status-badge pending">Waiting</span>`;
-      const meta = isDeclined && p.reviewerName
-        ? `Declined by ${escapeHtml(p.reviewerName)}`
-        : `Submitted ${p.submittedAt ? formatRelative(p.submittedAt) : "—"}`;
+      const meta =
+        isDeclined && p.reviewerName
+          ? `Declined by ${escapeHtml(p.reviewerName)}`
+          : `Submitted ${p.submittedAt ? formatRelative(p.submittedAt) : "—"}`;
       return `
       <div class="ld-list-item">
         <div class="ld-list-item-main">
@@ -535,7 +595,7 @@ function renderPendingAssignments(items) {
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
           ${badge}
-          ${isDeclined ? `<button class="ld-btn secondary ld-force-btn" data-assignment-id="${p.assignment_id}" data-reviewer-name="${escapeAttr(p.reviewerName || 'this reviewer')}">Force Assign</button>` : ""}
+          ${isDeclined ? `<button class="ld-btn secondary ld-force-btn" data-assignment-id="${p.assignment_id}" data-reviewer-name="${escapeAttr(p.reviewerName || "this reviewer")}">Force Assign</button>` : ""}
           <button class="ld-btn ld-pending-assign-btn" data-paper-id="${p.paper_id}" data-paper-title="${escapeAttr(p.title)}">Assign Reviewer</button>
         </div>
       </div>`;
@@ -549,7 +609,12 @@ function renderPendingAssignments(items) {
   list.querySelectorAll(".ld-force-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const name = btn.dataset.reviewerName;
-      if (!confirm(`Force-assign this paper back to ${name}? They will receive it as a mandatory review task.`)) return;
+      if (
+        !confirm(
+          `Force-assign this paper back to ${name}? They will receive it as a mandatory review task.`
+        )
+      )
+        return;
       btn.disabled = true;
       try {
         await forceAssignReviewer(btn.dataset.assignmentId);
@@ -642,8 +707,9 @@ function _wireExtButtons(container) {
       try {
         const { acceptExtension } = await import("../services/lab-api.js");
         await acceptExtension(btn.dataset.id, { new_deadline });
-        currentData.deadlinesAndExtensions = (currentData.deadlinesAndExtensions || [])
-          .filter((r) => r.assignment_id !== btn.dataset.id);
+        currentData.deadlinesAndExtensions = (currentData.deadlinesAndExtensions || []).filter(
+          (r) => r.assignment_id !== btn.dataset.id
+        );
         _refreshDeadlinesUI(currentData.deadlinesAndExtensions);
         await _refreshAssignReviewerIfActive();
       } catch (err) {
@@ -659,8 +725,9 @@ function _wireExtButtons(container) {
       try {
         const { rejectExtension } = await import("../services/lab-api.js");
         await rejectExtension(btn.dataset.id);
-        currentData.deadlinesAndExtensions = (currentData.deadlinesAndExtensions || [])
-          .filter((r) => r.assignment_id !== btn.dataset.id);
+        currentData.deadlinesAndExtensions = (currentData.deadlinesAndExtensions || []).filter(
+          (r) => r.assignment_id !== btn.dataset.id
+        );
         _refreshDeadlinesUI(currentData.deadlinesAndExtensions);
         await _refreshAssignReviewerIfActive();
       } catch (err) {
@@ -683,7 +750,8 @@ function renderDeadlinesAndExtensions(items) {
   const list = document.getElementById("ld-active-reviews-list");
   if (!list) return;
   if (!items?.length) {
-    list.innerHTML = '<div class="ld-empty">No approaching deadlines or pending extension requests.</div>';
+    list.innerHTML =
+      '<div class="ld-empty">No approaching deadlines or pending extension requests.</div>';
     return;
   }
   list.innerHTML = items.map((r) => _deadlineItemHtml(r)).join("");
@@ -693,14 +761,14 @@ function renderDeadlinesAndExtensions(items) {
 // ── Lab papers table ───────────────────────────────────────────────────────
 
 const _PAPER_STATUS_LABELS = {
-  awaiting_assignment:  "Pending Reviewer Assignment",
-  pending_acceptance:   "Pending Acceptance",
-  in_review:            "In Review",
-  review_done:          "Review Done",
-  declined:             "Declined",
-  extension_requested:  "Extension Requested",
-  accepted:             "Accepted",
-  rejected:             "Rejected",
+  awaiting_assignment: "Pending Reviewer Assignment",
+  pending_acceptance: "Pending Acceptance",
+  in_review: "In Review",
+  review_done: "Review Done",
+  declined: "Declined",
+  extension_requested: "Extension Requested",
+  accepted: "Accepted",
+  rejected: "Rejected",
 };
 
 function _paperStatusLabel(status) {
@@ -773,7 +841,9 @@ function renderLabPapers(papers) {
     .map((p) => {
       const statusKey = p.status || "awaiting_assignment";
       const statusLabel = _paperStatusLabel(statusKey);
-      const uid = String(p.paper_id || "").replace(/-/g, "").slice(0, 12);
+      const uid = String(p.paper_id || "")
+        .replace(/-/g, "")
+        .slice(0, 12);
       const reviewers = p.reviewers || [];
 
       // Group reviewers by paper_version (the submission round they belong to).
@@ -877,21 +947,48 @@ function renderLabPapers(papers) {
 // ── Profile page ───────────────────────────────────────────────────────────
 const AVATAR_KEY = "r2r_avatar";
 
-function initProfile(user, lab) {
+function initProfile(user, lab, charts) {
   const raw = user?._raw || {};
   const rawLab = lab?._raw || {};
 
   // Populate static fields
-  _pset("prof-name",       raw.full_name);
-  _pset("prof-email",      raw.email);
-  _pset("prof-lab",        rawLab.name);
+  _pset("prof-name", raw.full_name);
+  _pset("prof-email", raw.email);
+  _pset("prof-lab", rawLab.name);
   _pset("prof-university", rawLab.university);
   _pset("prof-department", rawLab.department);
-  _pset("prof-area",       rawLab.research_area);
-  _pset("prof-website",    rawLab.website);
+  _pset("prof-area", rawLab.research_area);
+  _pset("prof-website", rawLab.website);
+
+  // Populate statistics cards
+  const statGrid = document.getElementById("prof-stat-grid");
+  if (statGrid) {
+    const totalMembers = (charts?.workload || []).length;
+    const activeReviews = (charts?.workload || []).reduce((s, m) => s + (m.workload || 0), 0);
+    const publishedPapers = (charts?.total_papers || []).reduce((s, m) => s + (m.published || 0), 0);
+    const completedReviews = (charts?.total_papers || []).reduce((s, m) => s + (m.review_done || 0), 0);
+
+    const statItems = [
+      { label: "Total Members", value: totalMembers, sub: "Lab researchers" },
+      { label: "Active Reviews", value: activeReviews, sub: "Currently assigned" },
+      { label: "Published Papers", value: publishedPapers, sub: "In journals / venues" },
+      { label: "Completed Reviews", value: completedReviews, sub: "Review process done" },
+    ];
+
+    statGrid.innerHTML = statItems
+      .map(
+        (s) => `
+      <div class="ld-kpi-card">
+        <span class="ld-kpi-label">${escapeHtml(s.label)}</span>
+        <span class="ld-kpi-value">${s.value}</span>
+        <span class="ld-kpi-sub">${escapeHtml(s.sub)}</span>
+      </div>`
+      )
+      .join("");
+  }
 
   // Avatar
-  const avatarImg  = document.getElementById("prof-avatar-img");
+  const avatarImg = document.getElementById("prof-avatar-img");
   const avatarInit = document.getElementById("prof-avatar-init");
   const saved = localStorage.getItem(AVATAR_KEY);
   if (saved) {
@@ -926,18 +1023,24 @@ function _pset(id, val) {
 }
 
 function _initials(name) {
-  return name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  return name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
 }
 
 function _showAvatarPhoto(dataUrl, imgEl, initEl) {
-  if (imgEl) { imgEl.src = dataUrl; imgEl.classList.remove("hidden"); }
+  if (imgEl) {
+    imgEl.src = dataUrl;
+    imgEl.classList.remove("hidden");
+  }
   if (initEl) initEl.classList.add("hidden");
 }
 
 // ── Settings ───────────────────────────────────────────────────────────────
 const NOTIF_KEY = "r2r_notif_prefs";
-const CB_KEY    = "r2r_colorblind";
-
 function wireSettingsForms() {
   _wireAppearance();
   _wireNotifications();
@@ -950,16 +1053,19 @@ function _wireAppearance() {
   const themeBtn = document.getElementById("st-theme-toggle");
   if (themeBtn) {
     _syncThemeIcons();
-    themeBtn.addEventListener("click", () => { toggleTheme(); _syncThemeIcons(); });
+    themeBtn.addEventListener("click", () => {
+      toggleTheme();
+      _syncThemeIcons();
+    });
   }
   // Color blind mode
   const cbSelect = document.getElementById("st-colorblind-select");
   if (cbSelect) {
-    cbSelect.value = localStorage.getItem(CB_KEY) || "none";
+    cbSelect.value = localStorage.getItem(colorblindKey()) || "none";
     _applyColorBlind(cbSelect.value);
     cbSelect.addEventListener("change", () => {
       const val = cbSelect.value;
-      localStorage.setItem(CB_KEY, val);
+      localStorage.setItem(colorblindKey(), val);
       _applyColorBlind(val);
     });
   }
@@ -1003,16 +1109,19 @@ function _wireChangePassword() {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const current = document.getElementById("st-pw-current")?.value || "";
-    const newPw   = document.getElementById("st-pw-new")?.value || "";
+    const newPw = document.getElementById("st-pw-new")?.value || "";
     const confirm = document.getElementById("st-pw-confirm")?.value || "";
     if (!current || !newPw || !confirm) {
-      _showMsg(msg, "All fields are required.", "error"); return;
+      _showMsg(msg, "All fields are required.", "error");
+      return;
     }
     if (newPw.length < 8) {
-      _showMsg(msg, "New password must be at least 8 characters.", "error"); return;
+      _showMsg(msg, "New password must be at least 8 characters.", "error");
+      return;
     }
     if (newPw !== confirm) {
-      _showMsg(msg, "Passwords do not match.", "error"); return;
+      _showMsg(msg, "Passwords do not match.", "error");
+      return;
     }
     btn.disabled = true;
     try {
@@ -1031,9 +1140,9 @@ function _wireChangePassword() {
 }
 
 function _wireDeleteAccount() {
-  const input  = document.getElementById("st-delete-confirm");
-  const btn    = document.getElementById("st-delete-btn");
-  const msg    = document.getElementById("st-delete-msg");
+  const input = document.getElementById("st-delete-confirm");
+  const btn = document.getElementById("st-delete-btn");
+  const msg = document.getElementById("st-delete-msg");
   if (!input || !btn) return;
 
   input.addEventListener("input", () => {
@@ -1083,7 +1192,8 @@ function navigateToLdSection(section, { pushHash = true } = {}) {
   }
   setText(
     "ld-topbar-title",
-    document.querySelector(`#lab-director-page .sidebar-link[data-ld-section="${section}"] span`)?.textContent || ""
+    document.querySelector(`#lab-director-page .sidebar-link[data-ld-section="${section}"] span`)
+      ?.textContent || ""
   );
   document.getElementById("ld-sidebar")?.classList.remove("open");
 
@@ -1123,7 +1233,16 @@ function initSidebarNav() {
 
   // Restore section from hash, or fall back to default
   const hash = window.location.hash.replace(/^#\/ld\//, "");
-  const validLdSections = ["overview", "assign-reviewer", "lab-members", "lab-papers", "lab-settings", "venues", "profile", "settings"];
+  const validLdSections = [
+    "overview",
+    "assign-reviewer",
+    "lab-members",
+    "lab-papers",
+    "lab-settings",
+    "venues",
+    "profile",
+    "settings",
+  ];
   const initial = validLdSections.includes(hash) ? hash : "overview";
   navigateToLdSection(initial, { pushHash: false });
 
@@ -1142,12 +1261,25 @@ let _ldPopStateAbort = null;
 function initLdPopStateNav() {
   if (_ldPopStateAbort) _ldPopStateAbort.abort();
   _ldPopStateAbort = new AbortController();
-  const validLdSections = ["overview", "assign-reviewer", "lab-members", "lab-papers", "lab-settings", "venues", "profile", "settings"];
-  window.addEventListener("popstate", () => {
-    if (document.getElementById("lab-director-page")?.classList.contains("hidden")) return;
-    const hash = window.location.hash.replace(/^#\/ld\//, "");
-    if (validLdSections.includes(hash)) navigateToLdSection(hash, { pushHash: false });
-  }, { signal: _ldPopStateAbort.signal });
+  const validLdSections = [
+    "overview",
+    "assign-reviewer",
+    "lab-members",
+    "lab-papers",
+    "lab-settings",
+    "venues",
+    "profile",
+    "settings",
+  ];
+  window.addEventListener(
+    "popstate",
+    () => {
+      if (document.getElementById("lab-director-page")?.classList.contains("hidden")) return;
+      const hash = window.location.hash.replace(/^#\/ld\//, "");
+      if (validLdSections.includes(hash)) navigateToLdSection(hash, { pushHash: false });
+    },
+    { signal: _ldPopStateAbort.signal }
+  );
 }
 
 function initSidebarToggle() {
@@ -1164,7 +1296,7 @@ function initSidebarToggle() {
 
 function initThemeToggle() {
   // Restore color-blind mode from localStorage on page load
-  const saved = localStorage.getItem(CB_KEY);
+  const saved = localStorage.getItem(colorblindKey());
   if (saved && saved !== "none") document.body.setAttribute("data-colorblind", saved);
   // Sidebar toggle (sidebar-theme-toggle) still handled by global theme.js
 }
@@ -1183,46 +1315,53 @@ function wireLogout(onLogout) {
 // ── Overview charts ────────────────────────────────────────────────────────
 
 const _STATUS_COLORS = {
-  accepted:                "#22c55e",
-  published:               "#8b5cf6",
-  rejected:                "#ef4444",
-  review_done:             "#06b6d4",
-  in_review:               "#3b82f6",
-  under_review:            "#3b82f6",
-  pending_acceptance:      "#f59e0b",
-  awaiting_assignment:     "#f97316",
-  extension_requested:     "#a855f7",
-  declined:                "#64748b",
-  submitted:               "#f59e0b",
-  draft:                   "#94a3b8",
+  accepted: "#22c55e",
+  published: "#8b5cf6",
+  rejected: "#ef4444",
+  review_done: "#06b6d4",
+  in_review: "#3b82f6",
+  under_review: "#3b82f6",
+  pending_acceptance: "#f59e0b",
+  awaiting_assignment: "#f97316",
+  extension_requested: "#a855f7",
+  declined: "#64748b",
+  submitted: "#f59e0b",
+  draft: "#94a3b8",
 };
 
 const _STATUS_LABELS = {
-  accepted:                "Accepted",
-  published:               "Published",
-  rejected:                "Rejected",
-  review_done:             "Review Done",
-  in_review:               "In Review",
-  under_review:            "Under Review",
-  pending_acceptance:      "Pending Acceptance",
-  awaiting_assignment:     "Awaiting Assignment",
-  extension_requested:     "Extension Requested",
-  declined:                "Declined",
-  submitted:               "Submitted",
-  draft:                   "Draft",
+  accepted: "Accepted",
+  published: "Published",
+  rejected: "Rejected",
+  review_done: "Review Done",
+  in_review: "In Review",
+  under_review: "Under Review",
+  pending_acceptance: "Pending Acceptance",
+  awaiting_assignment: "Awaiting Assignment",
+  extension_requested: "Extension Requested",
+  declined: "Declined",
+  submitted: "Submitted",
+  draft: "Draft",
 };
 
 function _chartTextColor() {
-  return getComputedStyle(document.documentElement).getPropertyValue("--text-secondary").trim() || "#64748b";
+  return (
+    getComputedStyle(document.documentElement).getPropertyValue("--text-secondary").trim() ||
+    "#64748b"
+  );
 }
 
 function _chartGridColor() {
-  return getComputedStyle(document.documentElement).getPropertyValue("--border-card").trim() || "#e2e8f0";
+  return (
+    getComputedStyle(document.documentElement).getPropertyValue("--border-card").trim() || "#e2e8f0"
+  );
 }
 
 function renderOverviewCharts(charts) {
   _renderPaperStatusChart(charts?.paper_status ?? []);
   _renderReviewerPointsChart(charts?.reviewer_points ?? []);
+  _renderWorkloadChart(charts?.workload ?? []);
+  _renderTotalPapersChart(charts?.total_papers ?? []);
 }
 
 function _renderPaperStatusChart(data) {
@@ -1252,7 +1391,15 @@ function _renderPaperStatusChart(data) {
     type: "doughnut",
     data: {
       labels,
-      datasets: [{ data: counts, backgroundColor: colors, borderWidth: 2, borderColor: "transparent", hoverOffset: 6 }],
+      datasets: [
+        {
+          data: counts,
+          backgroundColor: colors,
+          borderWidth: 2,
+          borderColor: "transparent",
+          hoverOffset: 6,
+        },
+      ],
     },
     options: {
       responsive: true,
@@ -1261,7 +1408,12 @@ function _renderPaperStatusChart(data) {
       plugins: {
         legend: {
           position: "right",
-          labels: { color: _chartTextColor(), font: { size: 12, family: "Inter, sans-serif" }, padding: 14, boxWidth: 12 },
+          labels: {
+            color: _chartTextColor(),
+            font: { size: 12, family: "Inter, sans-serif" },
+            padding: 14,
+            boxWidth: 12,
+          },
         },
         tooltip: {
           callbacks: {
@@ -1309,14 +1461,16 @@ function _renderReviewerPointsChart(data) {
     type: "bar",
     data: {
       labels,
-      datasets: [{
-        label: "Reviewer Points",
-        data: points,
-        backgroundColor: "rgba(99, 102, 241, 0.75)",
-        borderColor: "rgba(99, 102, 241, 1)",
-        borderWidth: 1,
-        borderRadius: 4,
-      }],
+      datasets: [
+        {
+          label: "Reviewer Points",
+          data: points,
+          backgroundColor: "rgba(99, 102, 241, 0.75)",
+          borderColor: "rgba(99, 102, 241, 1)",
+          borderWidth: 1,
+          borderRadius: 4,
+        },
+      ],
     },
     options: {
       indexAxis: "y",
@@ -1345,6 +1499,176 @@ function _renderReviewerPointsChart(data) {
   });
 }
 
+function _renderWorkloadChart(data) {
+  const canvas = document.getElementById("ld-chart-workload");
+  if (!canvas) return;
+
+  if (_workloadChart) {
+    _workloadChart.destroy();
+    _workloadChart = null;
+  }
+
+  const display = [...data].sort((a, b) => b.workload - a.workload);
+
+  const BAR_HEIGHT = 36;
+  const chartHeight = Math.max(200, display.length * BAR_HEIGHT);
+  const inner = canvas.closest(".ld-chart-reviewer-inner");
+  if (inner) inner.style.height = chartHeight + "px";
+
+  if (!display.length) {
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = _chartTextColor();
+    ctx.font = "13px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("No members yet", canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  _workloadChart = new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels: display.map((d) => d.name),
+      datasets: [
+        {
+          label: "Active Reviews",
+          data: display.map((d) => d.workload),
+          backgroundColor: "rgba(20, 184, 166, 0.75)",
+          borderColor: "rgba(20, 184, 166, 1)",
+          borderWidth: 1,
+          borderRadius: 4,
+        },
+      ],
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => ` ${ctx.parsed.x} active review${ctx.parsed.x !== 1 ? "s" : ""}`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          beginAtZero: true,
+          ticks: {
+            stepSize: 1,
+            color: _chartTextColor(),
+            font: { size: 11, family: "Inter, sans-serif" },
+          },
+          grid: { color: _chartGridColor() },
+        },
+        y: {
+          grid: { display: false },
+          ticks: { color: _chartTextColor(), font: { size: 12, family: "Inter, sans-serif" } },
+        },
+      },
+    },
+  });
+}
+
+function _renderTotalPapersChart(data) {
+  const canvas = document.getElementById("ld-chart-total-papers");
+  if (!canvas) return;
+
+  if (_totalPapersChart) {
+    _totalPapersChart.destroy();
+    _totalPapersChart = null;
+  }
+
+  const BAR_HEIGHT = 36;
+  const chartHeight = Math.max(200, data.length * BAR_HEIGHT);
+  const inner = canvas.closest(".ld-chart-reviewer-inner");
+  if (inner) inner.style.height = chartHeight + "px";
+
+  if (!data.length) {
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = _chartTextColor();
+    ctx.font = "13px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("No completed papers yet", canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  // Blue + Orange: safe for all colorblind types (Okabe-Ito / app colorblind palette)
+  const COLOR_REVIEW = "rgba(37, 99, 235, 0.8)";
+  const COLOR_REVIEW_BORDER = "#2563eb";
+  const COLOR_PUBLISHED = "rgba(234, 88, 12, 0.8)";
+  const COLOR_PUBLISHED_BORDER = "#ea580c";
+
+  _totalPapersChart = new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels: data.map((d) => d.name),
+      datasets: [
+        {
+          label: "Completed Reviews",
+          data: data.map((d) => d.review_done),
+          backgroundColor: COLOR_REVIEW,
+          borderColor: COLOR_REVIEW_BORDER,
+          borderWidth: 1,
+          borderRadius: 0,
+          stack: "total",
+        },
+        {
+          label: "Published Papers",
+          data: data.map((d) => d.published),
+          backgroundColor: COLOR_PUBLISHED,
+          borderColor: COLOR_PUBLISHED_BORDER,
+          borderWidth: 1,
+          borderRadius: 4,
+          stack: "total",
+        },
+      ],
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          display: true,
+          position: "top",
+          labels: {
+            color: _chartTextColor(),
+            font: { size: 12, family: "Inter, sans-serif" },
+            padding: 14,
+            boxWidth: 12,
+          },
+        },
+        tooltip: {
+          callbacks: {
+            label: (ctx) =>
+              ` ${ctx.dataset.label}: ${ctx.parsed.x} paper${ctx.parsed.x !== 1 ? "s" : ""}`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          stacked: true,
+          beginAtZero: true,
+          ticks: {
+            stepSize: 1,
+            color: _chartTextColor(),
+            font: { size: 11, family: "Inter, sans-serif" },
+          },
+          grid: { color: _chartGridColor() },
+        },
+        y: {
+          stacked: true,
+          grid: { display: false },
+          ticks: { color: _chartTextColor(), font: { size: 12, family: "Inter, sans-serif" } },
+        },
+      },
+    },
+  });
+}
+
 // ── Helpers ────────────────────────────────────────────────────────────────
 function setText(id, text) {
   const el = document.getElementById(id);
@@ -1358,7 +1682,9 @@ function escapeHtml(str) {
 }
 
 function escapeAttr(s) {
-  return String(s ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  return String(s ?? "")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;");
 }
 
 function navigateToAssignReviewer(paperId) {

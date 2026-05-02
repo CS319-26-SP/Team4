@@ -83,7 +83,14 @@ export function showSelectLabPage(user, { onSelected, onNoLabs, onLogout }) {
   page.classList.remove("hidden");
   if (window.gsap) {
     window.gsap.from(".select-lab-card", { y: 40, opacity: 0, duration: 0.6, ease: "power3.out" });
-    window.gsap.from(".lab-card", { y: 20, opacity: 0, duration: 0.4, stagger: 0.08, delay: 0.2, ease: "power3.out" });
+    window.gsap.from(".lab-card", {
+      y: 20,
+      opacity: 0,
+      duration: 0.4,
+      stagger: 0.08,
+      delay: 0.2,
+      ease: "power3.out",
+    });
   }
 }
 
@@ -96,7 +103,10 @@ function pick(lab, onSelected) {
 }
 
 function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  return String(s).replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
+  );
 }
 
 function formatDate(iso) {

@@ -20,9 +20,11 @@ export function showAdminPage() {
   if (!adminPage) return;
 
   // Hide every other top-level page so only the admin view is visible.
-  document.querySelectorAll(
-    "#welcome-page, #auth-page, #forgot-pw-page, #reset-pw-page, #select-lab-page, #dashboard-page, #lab-director-page"
-  ).forEach((el) => el.classList.add("hidden"));
+  document
+    .querySelectorAll(
+      "#welcome-page, #auth-page, #forgot-pw-page, #reset-pw-page, #select-lab-page, #dashboard-page, #lab-director-page"
+    )
+    .forEach((el) => el.classList.add("hidden"));
   adminPage.classList.remove("hidden");
 
   if (isAdminAuthenticated()) {
