@@ -10,7 +10,11 @@ import {
   getCurrentLab,
   getLabMembers,
   removeLabMember,
+  updateMemberType,
   getLabStats,
+  getLabSettings,
+  updateLabSettings,
+  updateLabInfo,
   getInvitations,
   createInvitation,
   revokeInvitation,
@@ -21,6 +25,7 @@ import {
 const _memberCharts = new Map();
 
 let inited = false;
+let maxReviewCount = 7;
 
 /**
  * Called by lab-director-dashboard.js every time the Lab Management section
@@ -43,14 +48,19 @@ export async function showLabManagement(subSection) {
 
 async function refresh() {
   try {
-    const [stats, membersRes, invitesRes] = await Promise.all([
+    const [stats, membersRes, invitesRes, settingsRes, labInfo] = await Promise.all([
       getLabStats(),
       getLabMembers(),
       getInvitations(),
+      getLabSettings().catch(() => ({ max_review_count: 7 })),
+      getCurrentLab().catch(() => null),
     ]);
+    maxReviewCount = settingsRes.max_review_count ?? 7;
     renderStats(stats);
     renderMembers(membersRes.members);
     renderInvites(invitesRes.invitations);
+    syncSettingsInput();
+    if (labInfo) syncLabInfoForm(labInfo);
   } catch (err) {
     console.error("[lab-management] refresh failed:", err);
   }
@@ -58,7 +68,11 @@ async function refresh() {
 
 async function refreshMembers() {
   try {
-    const membersRes = await getLabMembers();
+    const [membersRes, settingsRes] = await Promise.all([
+      getLabMembers(),
+      getLabSettings().catch(() => ({ max_review_count: 7 })),
+    ]);
+    maxReviewCount = settingsRes.max_review_count ?? 7;
     renderMembers(membersRes.members);
   } catch (err) {
     console.error("[lab-management] refreshMembers failed:", err);
@@ -67,15 +81,34 @@ async function refreshMembers() {
 
 async function refreshSettings() {
   try {
-    const [stats, invitesRes] = await Promise.all([
+    const [stats, invitesRes, settingsRes, labInfo] = await Promise.all([
       getLabStats(),
       getInvitations(),
+      getLabSettings().catch(() => ({ max_review_count: 7 })),
+      getCurrentLab().catch(() => null),
     ]);
+    maxReviewCount = settingsRes.max_review_count ?? 7;
     renderStats(stats);
     renderInvites(invitesRes.invitations);
+    syncSettingsInput();
+    if (labInfo) syncLabInfoForm(labInfo);
   } catch (err) {
     console.error("[lab-management] refreshSettings failed:", err);
   }
+}
+
+function syncLabInfoForm(lab) {
+  const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ""; };
+  set("lm-info-name",       lab.name);
+  set("lm-info-university", lab.university);
+  set("lm-info-department", lab.department);
+  set("lm-info-area",       lab.research_area);
+  set("lm-info-website",    lab.website);
+}
+
+function syncSettingsInput() {
+  const input = document.getElementById("lm-max-review-count");
+  if (input) input.value = maxReviewCount;
 }
 
 // ── Stats ─────────────────────────────────────────────────────────────────
@@ -89,9 +122,17 @@ function renderStats(stats) {
 
 // ── Members table ─────────────────────────────────────────────────────────
 
-function _workloadLabel(workload) {
-  const wl = workload ?? 0;
-  return `<span style="font-size:0.82rem;color:#64748b;white-space:nowrap;">currently working on ${wl} paper${wl !== 1 ? "s" : ""}</span>`;
+function _workloadBar(workload) {
+  const max = maxReviewCount || 7;
+  const pct = Math.min(100, Math.round((workload / max) * 100));
+  const color = pct <= 50 ? "#10b981" : pct <= 80 ? "#f59e0b" : "#ef4444";
+  return `
+    <div class="lm-workload-wrap">
+      <div class="lm-workload-bar">
+        <div class="lm-workload-fill" style="width:${pct}%;background:${color};"></div>
+      </div>
+      <span class="lm-workload-label" style="color:${color};">${workload}/${max}</span>
+    </div>`;
 }
 
 function _destroyMemberCharts() {
@@ -119,20 +160,25 @@ function renderMembers(members) {
   tbody.innerHTML = members
     .map((m) => {
       const uid = escapeHtml(m.user_id);
+      const roleCell = m.is_director
+        ? `<span class="lm-badge">Director</span>`
+        : `<select class="lm-role-select" data-member-id="${uid}" data-member-name="${escapeHtml(m.full_name ?? "")}">
+             <option value="member"${m.member_type === "member" ? " selected" : ""}>Member</option>
+             <option value="guest"${m.member_type === "guest" ? " selected" : ""}>Guest</option>
+           </select>`;
       return `
       <tr data-member-id="${uid}">
-        <td>${escapeHtml(m.full_name ?? "")}${m.is_director ? ' <span class="lm-badge">Director</span>' : m.member_type === "guest" ? ' <span class="lm-badge guest">Guest</span>' : ""}</td>
-        <td>${escapeHtml(m.email)}</td>
-        <td>${m.is_director ? "Director" : m.member_type === "guest" ? "Guest" : "Member"}</td>
-        <td>${formatDate(m.joined_at)}</td>
-        <td>${_workloadLabel(m.current_workload)}</td>
+        <td class="lm-name-cell">${escapeHtml(m.full_name ?? "—")}</td>
+        <td>${roleCell}</td>
+        <td class="lm-date-cell">${formatDate(m.joined_at)}</td>
+        <td class="lm-num-cell">${m.published_papers_count ?? 0}</td>
+        <td class="lm-workload-cell">${_workloadBar(m.current_workload ?? 0)}</td>
         <td style="text-align:right;">
           <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;">
             <button class="lm-chart-toggle-btn" type="button" data-chart-uid="${uid}" title="View statistics">Stats ▾</button>
-            ${
-              m.is_director
-                ? '<span class="lm-muted">—</span>'
-                : `<button class="ld-btn secondary lm-remove-btn" type="button" data-remove-id="${uid}" data-remove-name="${escapeHtml(m.full_name ?? "")}">Remove</button>`
+            ${m.is_director
+              ? '<span class="lm-muted">—</span>'
+              : `<button class="ld-btn danger lm-remove-btn" type="button" data-remove-id="${uid}" data-remove-name="${escapeHtml(m.full_name ?? "")}">Remove</button>`
             }
           </div>
         </td>
@@ -172,6 +218,29 @@ function renderMembers(members) {
       } catch (err) {
         alert(err.message);
         btn.disabled = false;
+      }
+    });
+  });
+
+  tbody.querySelectorAll(".lm-role-select").forEach((sel) => {
+    sel.addEventListener("change", async () => {
+      const id = sel.dataset.memberId;
+      const name = sel.dataset.memberName;
+      const newType = sel.value;
+      const prev = sel.querySelector("[selected]")?.value ?? (newType === "member" ? "guest" : "member");
+      sel.disabled = true;
+      try {
+        await updateMemberType(id, newType);
+        sel.querySelectorAll("option").forEach((o) => {
+          o.selected = o.value === newType;
+          if (o.value === newType) o.setAttribute("selected", "");
+          else o.removeAttribute("selected");
+        });
+      } catch (err) {
+        alert(err.message || "Failed to update role.");
+        sel.value = prev;
+      } finally {
+        sel.disabled = false;
       }
     });
   });
@@ -313,21 +382,20 @@ function renderInvites(invites) {
   const empty = document.getElementById("lm-invites-empty");
   if (!list) return;
 
-  if (!invites?.length) {
+  // Only show active (usable) invitations
+  const active = (invites ?? []).filter((inv) => inv.is_usable);
+
+  if (!active.length) {
     list.innerHTML = "";
     empty?.classList.remove("hidden");
     return;
   }
   empty?.classList.add("hidden");
 
-  list.innerHTML = invites
+  list.innerHTML = active
     .map((inv) => {
-      const state = !inv.is_usable
-        ? inv.revoked
-          ? "Revoked"
-          : "Expired"
-        : "Active";
-      const stateClass = !inv.is_usable ? "inactive" : "active";
+      const state = "Active";
+      const stateClass = "active";
       const uses = inv.max_uses != null ? `${inv.uses_count}/${inv.max_uses}` : `${inv.uses_count}`;
       const expires = inv.expires_at ? formatDate(inv.expires_at) : "Never";
       return `
@@ -346,11 +414,7 @@ function renderInvites(invites) {
           <div class="lm-invite-actions">
             <button class="ld-btn secondary" type="button" data-copy-text="${escapeHtml(inv.invite_url)}">Copy link</button>
             <button class="ld-btn secondary" type="button" data-copy-text="${escapeHtml(inv.code)}">Copy code</button>
-            ${
-              inv.is_usable
-                ? `<button class="ld-btn secondary lm-revoke-btn" type="button" data-revoke-id="${escapeHtml(inv.id)}">Revoke</button>`
-                : ""
-            }
+            <button class="ld-btn danger lm-revoke-btn" type="button" data-revoke-id="${escapeHtml(inv.id)}">Delete</button>
           </div>
         </div>`;
     })
@@ -410,6 +474,86 @@ function wireStaticHandlers() {
       const text = target.value ?? target.textContent ?? "";
       copyToClipboard(text, btn);
     });
+  });
+
+  const labInfoForm = document.getElementById("lm-lab-info-form");
+
+  // snapshot values so Cancel can restore them
+  let _labInfoSnapshot = {};
+  const _snapLabInfo = () => {
+    _labInfoSnapshot = {
+      name:       document.getElementById("lm-info-name")?.value ?? "",
+      university: document.getElementById("lm-info-university")?.value ?? "",
+      department: document.getElementById("lm-info-department")?.value ?? "",
+      area:       document.getElementById("lm-info-area")?.value ?? "",
+      website:    document.getElementById("lm-info-website")?.value ?? "",
+    };
+  };
+  const _restoreLabInfo = () => {
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    set("lm-info-name",       _labInfoSnapshot.name);
+    set("lm-info-university", _labInfoSnapshot.university);
+    set("lm-info-department", _labInfoSnapshot.department);
+    set("lm-info-area",       _labInfoSnapshot.area);
+    set("lm-info-website",    _labInfoSnapshot.website);
+  };
+
+  document.getElementById("lm-info-edit-btn")?.addEventListener("click", () => {
+    _snapLabInfo();
+    if (labInfoForm) labInfoForm.dataset.editing = "true";
+    document.getElementById("lm-info-name")?.focus();
+  });
+
+  document.getElementById("lm-info-cancel-btn")?.addEventListener("click", () => {
+    _restoreLabInfo();
+    if (labInfoForm) labInfoForm.dataset.editing = "false";
+    const msg = document.getElementById("lm-info-msg");
+    msg?.classList.add("hidden");
+  });
+
+  labInfoForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const saveBtn = document.getElementById("lm-info-save-btn");
+    const msg = document.getElementById("lm-info-msg");
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const updated = await updateLabInfo({
+        name:          document.getElementById("lm-info-name")?.value.trim() || null,
+        university:    document.getElementById("lm-info-university")?.value.trim() || null,
+        department:    document.getElementById("lm-info-department")?.value.trim() || null,
+        research_area: document.getElementById("lm-info-area")?.value.trim() || null,
+        website:       document.getElementById("lm-info-website")?.value.trim() || null,
+      });
+      syncLabInfoForm(updated);
+      if (labInfoForm) labInfoForm.dataset.editing = "false";
+      if (msg) { msg.textContent = "Lab information updated."; msg.className = "lm-settings-msg success"; msg.classList.remove("hidden"); }
+      setTimeout(() => msg?.classList.add("hidden"), 2500);
+    } catch (err) {
+      if (msg) { msg.textContent = err.message || "Failed to save."; msg.className = "lm-settings-msg error"; msg.classList.remove("hidden"); }
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  });
+
+  const settingsForm = document.getElementById("lm-settings-form");
+  settingsForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const val = parseInt(document.getElementById("lm-max-review-count")?.value, 10);
+    if (!val || val < 1) return;
+    const saveBtn = document.getElementById("lm-settings-save-btn");
+    const msg = document.getElementById("lm-settings-msg");
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const res = await updateLabSettings({ max_review_count: val });
+      maxReviewCount = res.max_review_count ?? val;
+      if (msg) { msg.textContent = "Saved."; msg.className = "lm-settings-msg success"; msg.classList.remove("hidden"); }
+      setTimeout(() => msg?.classList.add("hidden"), 2000);
+      await refreshMembers();
+    } catch (err) {
+      if (msg) { msg.textContent = err.message || "Failed to save."; msg.className = "lm-settings-msg error"; msg.classList.remove("hidden"); }
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
   });
 
   const createForm = document.getElementById("lm-create-form");

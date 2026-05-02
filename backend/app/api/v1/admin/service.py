@@ -34,7 +34,13 @@ async def approve_lab_request(db: AsyncSession, req: LabRequest) -> tuple[User, 
         is_email_verified=False,
         email_verification_token=token,
     )
-    lab = Lab(name=req.lab_name)
+    lab = Lab(
+        name=req.lab_name,
+        university=req.university,
+        department=req.department,
+        research_area=req.research_area,
+        website=req.website,
+    )
     db.add_all([user, lab])
     await db.flush()
 

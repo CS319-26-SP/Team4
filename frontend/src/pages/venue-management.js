@@ -41,7 +41,6 @@ function renderVenues(venues) {
       <tr>
         <td>${escapeHtml(v.name)}</td>
         <td>${escapeHtml(v.type || "—")}</td>
-        <td>${v.is_ai_recommended ? "Yes" : "No"}</td>
       </tr>`,
     )
     .join("");
@@ -67,8 +66,7 @@ function renderRequests(requests) {
         </div>
         <div class="am-card-meta">
           Requested by ${escapeHtml(r.requester_name || r.requester_email || "—")} ·
-          Type: ${escapeHtml(r.type || "—")} ·
-          AI Recommended: ${r.is_ai_recommended ? "Yes" : "No"}
+          Type: ${escapeHtml(r.type || "—")}
         </div>
       </div>
       <div class="am-card-actions" style="display:flex;gap:8px;">
@@ -125,9 +123,7 @@ function wireHandlers() {
     try {
       const name = document.getElementById("vm-name").value.trim();
       const type = document.getElementById("vm-type").value.trim() || null;
-      const is_ai_recommended = document.getElementById("vm-ai").checked;
-
-      await createVenue({ name, type, is_ai_recommended });
+      await createVenue({ name, type });
       form.reset();
       document.getElementById("vm-modal-create")?.classList.add("hidden");
       await refresh();

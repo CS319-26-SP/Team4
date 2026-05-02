@@ -752,6 +752,24 @@ button.pdd-lab-item.active .pdd-lab-item-role {
   border-color: #2a2e3f;
 }
 
+/* Skeleton stat card */
+.stat-card-skeleton { pointer-events: none; cursor: default; }
+.stat-card-skeleton .sk-icon  { width: 28px; height: 28px; border-radius: 50%; }
+.stat-card-skeleton .sk-label { width: 72%; height: 10px; margin: 10px 0 8px; }
+.stat-card-skeleton .sk-value { width: 44%; height: 22px; }
+
+/* Skeleton activity item */
+.activity-item-skeleton {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 0; border-bottom: 1px solid var(--border-subtle);
+}
+.activity-item-skeleton:last-child { border-bottom: none; }
+.activity-item-skeleton .sk-dot   { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.activity-item-skeleton .sk-body  { flex: 1; }
+.activity-item-skeleton .sk-line1 { height: 12px; width: 68%; margin-bottom: 6px; }
+.activity-item-skeleton .sk-line2 { height: 10px; width: 42%; }
+.activity-item-skeleton .sk-time  { width: 36px; height: 10px; flex-shrink: 0; }
+
 .stat-card .stat-label {
   font-size: .75rem;
   font-weight: 600;
@@ -1177,9 +1195,23 @@ button.pdd-lab-item.active .pdd-lab-item-role {
 .mp-card {
   background: var(--bg-card); border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md); padding: 16px 20px;
-  transition: border-color .15s;
+  transition: border-color .2s var(--ease), box-shadow .2s var(--ease), transform .2s var(--ease);
 }
-.mp-card:hover { border-color: var(--brand-400); }
+.mp-card:hover {
+  border-color: var(--brand-400);
+  box-shadow: 0 4px 18px rgba(139,92,246,.1);
+  transform: translateY(-1px);
+}
+
+/* Skeleton paper card */
+.mp-card-skeleton {
+  background: var(--bg-card); border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md); padding: 16px 20px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.mp-card-skeleton .sk-title  { height: 14px; width: 50%; }
+.mp-card-skeleton .sk-meta   { height: 10px; width: 28%; margin-top: 8px; }
+.mp-card-skeleton .sk-btn    { height: 28px; width: 56px; border-radius: 999px; flex-shrink: 0; }
 .mp-card-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .mp-card-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
 .mp-card-title {

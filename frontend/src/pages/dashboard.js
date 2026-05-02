@@ -28,6 +28,43 @@ let cachedData = null;
 let allPapers = [];
 let cachedUser = null;
 
+// ── UI micro-interaction helpers ───────────────────────────────────────────
+
+function staggerItems(container, selector = ".mp-card") {
+  if (!window.gsap) return;
+  const items = container.querySelectorAll(selector);
+  if (!items.length) return;
+  gsap.from(items, {
+    opacity: 0, y: 6, duration: 0.22, stagger: 0.04,
+    ease: "power2.out", clearProps: "opacity,transform",
+  });
+}
+
+function showStatSkeletons() {
+  const grid = document.getElementById("stat-grid");
+  if (!grid) return;
+  grid.innerHTML = Array(4).fill(0).map(() => `
+    <div class="stat-card stat-card-skeleton">
+      <span class="skeleton sk-icon"></span>
+      <span class="skeleton sk-label"></span>
+      <span class="skeleton sk-value"></span>
+    </div>`).join("");
+}
+
+function showActivitySkeletons() {
+  const list = document.getElementById("activity-list");
+  if (!list) return;
+  list.innerHTML = Array(4).fill(0).map(() => `
+    <div class="activity-item-skeleton">
+      <span class="skeleton sk-dot"></span>
+      <div class="sk-body">
+        <span class="skeleton sk-line1"></span>
+        <span class="skeleton sk-line2"></span>
+      </div>
+      <span class="skeleton sk-time"></span>
+    </div>`).join("");
+}
+
 async function _onPapersUpdated() {
   try {
     const data = await apiRequest("/dashboard");
@@ -92,6 +129,10 @@ export async function showDashboard(onLogout, onSwitchLab) {
   // and DOM).
   cachedData = null;
   allPapers = [];
+
+  // Show skeletons while data loads
+  showStatSkeletons();
+  showActivitySkeletons();
 
   // Load dashboard data from API
   try {
@@ -721,6 +762,8 @@ function renderActivities(activities) {
     `;
     })
     .join("");
+
+  staggerItems(list, ".activity-item");
 }
 
 function markAllActivitiesRead() {
@@ -1063,6 +1106,8 @@ function renderPaperCards(containerId, papers, showEvaluate, opts = {}) {
       </div>`;
     })
     .join("");
+
+  staggerItems(container, ".mp-card");
 
   container.querySelectorAll(".mp-view-btn").forEach((btn) => {
     btn.addEventListener("click", () => showPaperDetails(btn.dataset.id));

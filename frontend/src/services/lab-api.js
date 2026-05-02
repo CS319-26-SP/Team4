@@ -318,6 +318,35 @@ export async function removeLabMember(userId) {
   return apiRequest(`/labs/current/members/${userId}`, { method: "DELETE" });
 }
 
+/** PATCH /labs/current/members/{user_id}/role */
+export async function updateMemberType(userId, memberType) {
+  return apiRequest(`/labs/current/members/${userId}/role`, {
+    method: "PATCH",
+    body: JSON.stringify({ member_type: memberType }),
+  });
+}
+
+/** PATCH /labs/current/info */
+export async function updateLabInfo(data) {
+  return apiRequest("/labs/current/info", {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+/** GET /labs/current/settings */
+export async function getLabSettings() {
+  return apiRequest("/labs/current/settings");
+}
+
+/** PATCH /labs/current/settings */
+export async function updateLabSettings(data) {
+  return apiRequest("/labs/current/settings", {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
 /** GET /labs/current/stats */
 export async function getLabStats() {
   return apiRequest("/labs/current/stats");
