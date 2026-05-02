@@ -50,7 +50,7 @@ class ReferenceFinding(BaseModel):
     matched_title: str | None = None
     matched_doi: str | None = None
     matched_url: str | None = None
-    status: Literal["verified", "uncertain", "hallucinated"] = "uncertain"
+    status: Literal["verified", "hallucinated"] = "hallucinated"
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     reason: str | None = None
 

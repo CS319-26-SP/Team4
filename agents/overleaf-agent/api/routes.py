@@ -54,58 +54,59 @@ async def _delete_ai_comments_in_project(url: str) -> int:
 async def process_submission(submission_id: str, url: str, add_comments: bool = False, advanced_comments: bool = False) -> None:
     page = None
     context = None
-    try:
-        job_manager.update_job(submission_id, {"status": "running"})
+    async with job_manager.semaphore:
+        try:
+            job_manager.update_job(submission_id, {"status": "running"})
 
-        ordered_files, page, context = await scrape_overleaf(url)
-        tex_files = [(name, text) for name, text in ordered_files if name.lower().endswith(".tex")]
-        all_file_map = {name: text for name, text in ordered_files}
+            ordered_files, page, context = await scrape_overleaf(url)
+            tex_files = [(name, text) for name, text in ordered_files if name.lower().endswith(".tex")]
+            all_file_map = {name: text for name, text in ordered_files}
 
-        job_manager.update_progress(submission_id, {"total_files": len(tex_files)})
+            job_manager.update_progress(submission_id, {"total_files": len(tex_files)})
 
-        review_data = await generate_review_for_files(tex_files)
-        review = ReviewResult.model_validate(review_data)
-        job_manager.update_progress(submission_id, {
-            "files_processed": len(tex_files),
-            "total_findings": len(review.findings)
-        })
-        job_manager.update_job(submission_id, {"findings": [finding.model_dump() for finding in review.findings]})
-
-        combined_tex = "\n\n".join(text for _, text in tex_files)
-        empirical_results = await perform_empirical_check(combined_tex)
-
-        if add_comments and page is not None:
-            project_id = _project_id_from_url(url)
-            non_dupe = [
-                f for f in review.findings
-                if isinstance(f, ReviewFinding) and not is_duplicate_finding(project_id, f)
-            ]
-            filtered_review = review.model_copy(update={"findings": non_dupe})
-            counts = await add_inline_comments(page, all_file_map, filtered_review)
-            for f in non_dupe:
-                cache_finding(project_id, submission_id, f)
+            review_data = await generate_review_for_files(tex_files)
+            review = ReviewResult.model_validate(review_data)
             job_manager.update_progress(submission_id, {
-                "comments_posted": counts["comments_posted"],
-                "comments_failed": counts["comments_failed"],
+                "files_processed": len(tex_files),
+                "total_findings": len(review.findings)
             })
+            job_manager.update_job(submission_id, {"findings": [finding.model_dump() for finding in review.findings]})
 
-        job_manager.update_job(submission_id, {
-            "status": "completed",
-            "result": review.model_dump(),
-            "empirical_check_results": empirical_results,
-            "error": None
-        })
-    except Exception as exc:
-        job_manager.update_job(submission_id, {
-            "status": "failed",
-            "error": str(exc)
-        })
-    finally:
-        if page is not None:
-            await page.close()
-        if context is not None:
-            await context.close()
-        job_manager.remove_task(submission_id)
+            combined_tex = "\n\n".join(text for _, text in tex_files)
+            empirical_results = await perform_empirical_check(combined_tex)
+
+            if add_comments and page is not None:
+                project_id = _project_id_from_url(url)
+                non_dupe = [
+                    f for f in review.findings
+                    if isinstance(f, ReviewFinding) and not is_duplicate_finding(project_id, f)
+                ]
+                filtered_review = review.model_copy(update={"findings": non_dupe})
+                counts = await add_inline_comments(page, all_file_map, filtered_review)
+                for f in non_dupe:
+                    cache_finding(project_id, submission_id, f)
+                job_manager.update_progress(submission_id, {
+                    "comments_posted": counts["comments_posted"],
+                    "comments_failed": counts["comments_failed"],
+                })
+
+            job_manager.update_job(submission_id, {
+                "status": "completed",
+                "result": review.model_dump(),
+                "empirical_check_results": empirical_results,
+                "error": None
+            })
+        except Exception as exc:
+            job_manager.update_job(submission_id, {
+                "status": "failed",
+                "error": str(exc)
+            })
+        finally:
+            if page is not None:
+                await page.close()
+            if context is not None:
+                await context.close()
+            job_manager.remove_task(submission_id)
 
 
 @router.post("/submissions", status_code=status.HTTP_202_ACCEPTED)
@@ -323,18 +324,3 @@ async def quick_metadata(payload: QuickMetadataRequest) -> QuickMetadataResponse
         if context is not None:
             await context.close()
 
-
-# ---------------------------------------------------------------------------
-# Venue compliance check — scrape conference page + LLM rule extraction
-# ---------------------------------------------------------------------------
-
-@router.post("/venue-compliance")
-async def venue_compliance(payload: VenueComplianceRequest) -> dict:
-    """Scrape a conference submission page and check paper compliance."""
-    from services.venue_compliance_checker import perform_venue_compliance_check
-    try:
-        result = await perform_venue_compliance_check(payload.url, payload.paper)
-        return result
-    except Exception as exc:
-        print(f"[venue_compliance] error: {exc}", flush=True)
-        return {"error": str(exc)}

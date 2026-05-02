@@ -209,8 +209,10 @@ def parse_file_order(root_text: str) -> list[str]:
     return ordered
 
 
-async def _ensure_file_tree_open(page: Page) -> None:
+async def _ensure_file_tree_open(page: Page) -> bool:
     tree_markers = [
+        '[data-testid="file-tree-list"]',
+        '[data-entity-id]',
         '[role="tree"]',
         '.file-tree',
         '[data-testid*="file-tree"]',
@@ -220,7 +222,15 @@ async def _ensure_file_tree_open(page: Page) -> None:
         locator = page.locator(selector)
         try:
             if await locator.count() > 0 and await locator.first.is_visible():
-                return
+                # Container found — wait for React to populate tree items
+                try:
+                    await page.wait_for_selector(
+                        '[role="treeitem"], [data-entity-id]',
+                        state="visible", timeout=8000,
+                    )
+                except Exception:
+                    pass  # single-file project has no treeitem elements
+                return True
         except Exception:
             continue
 
@@ -237,10 +247,39 @@ async def _ensure_file_tree_open(page: Page) -> None:
         try:
             if await locator.count() > 0 and await locator.first.is_visible():
                 await locator.first.click()
-                await page.wait_for_timeout(300)
-                break
+                await page.wait_for_timeout(500)
+                try:
+                    await page.wait_for_selector(
+                        '[role="treeitem"], [data-entity-id]',
+                        state="visible", timeout=6000,
+                    )
+                except Exception:
+                    pass
+                return True
         except Exception:
             continue
+
+    return False
+
+
+async def _expand_all_folders(page: Page) -> None:
+    """Expand all collapsed folders to surface nested files in multi-file projects."""
+    for _ in range(4):
+        collapsed = page.locator(
+            '[role="tree"] [aria-expanded="false"], '
+            '.file-tree [aria-expanded="false"], '
+            '[data-testid*="file-tree"] [aria-expanded="false"]'
+        )
+        count = await collapsed.count()
+        if count == 0:
+            break
+        for i in range(count):
+            try:
+                await collapsed.nth(i).click(timeout=500)
+                await page.wait_for_timeout(150)
+            except Exception:
+                continue
+        await page.wait_for_timeout(300)
 
 
 async def _read_full_editor_text(page: Page) -> str:
@@ -294,7 +333,7 @@ async def _wait_for_editor_swap(page: Page, previous_text: str | None = None) ->
 
     stable_text = ""
     stable_rounds = 0
-    for _ in range(12):
+    for _ in range(20):
         current_text = await _read_full_editor_text(page)
 
         if current_text and current_text == stable_text and current_text != (previous_text or ""):
@@ -305,79 +344,97 @@ async def _wait_for_editor_swap(page: Page, previous_text: str | None = None) ->
             stable_rounds = 0
             stable_text = current_text
 
-        await page.wait_for_timeout(250)
+        await page.wait_for_timeout(300)
 
     return stable_text
 
 
 async def extract_project_files(page: Page) -> dict[str, str]:
-    await _ensure_file_tree_open(page)
+    tree_opened = await _ensure_file_tree_open(page)
+    if tree_opened:
+        await _expand_all_folders(page)
+    else:
+        print("[scraper] file tree not detected; attempting extraction anyway", flush=True)
+
+    # Wait for tree items to be in the DOM before running JS
+    try:
+        await page.wait_for_selector(
+            '[role="treeitem"], [data-entity-id]',
+            state="attached", timeout=8000,
+        )
+    except Exception:
+        pass
 
     file_nodes = await page.evaluate(
         """
         () => {
             const exts = ['.tex', '.bib'];
             const seen = new Set();
-            const nodes = [];
+            const items = [];
 
-            function addLabel(label) {
-                label = label.trim();
-                if (!label) return;
-                const lower = label.toLowerCase();
+            function addItem(name, entityId) {
+                name = (name || '').trim();
+                if (!name) return;
+                const lower = name.toLowerCase();
                 if (!exts.some(e => lower.endsWith(e))) return;
-                if (label.includes('__latexindent_temp')) return;
-                if (label.endsWith('~')) return;
+                if (name.includes('__latexindent_temp') || name.endsWith('~')) return;
                 if (lower.includes('backup')) return;
-                if (!seen.has(label)) { seen.add(label); nodes.push(label); }
+                if (!seen.has(name)) { seen.add(name); items.push({ name, entityId: entityId || null }); }
             }
 
-            // Strategy 1: elements with data-path attribute (classic Overleaf)
-            for (const el of document.querySelectorAll('[data-path]')) {
-                addLabel(el.getAttribute('data-path'));
+            // Strategy 0: Overleaf 2024+ — data-entity-id on treeitem, filename in child <button>
+            for (const el of document.querySelectorAll('[role="treeitem"][data-entity-id]')) {
+                const entityId = el.getAttribute('data-entity-id');
+                const btn = el.querySelector('button');
+                addItem(btn ? btn.textContent.trim() : el.textContent.trim(), entityId);
             }
 
-            // Strategy 2: treeitem role (aria-based)
+            // Strategy 1: data-path attribute (classic Overleaf)
+            for (const el of document.querySelectorAll('[data-path]'))
+                addItem(el.getAttribute('data-path'), null);
+
+            // Strategy 2: treeitem role — prefer aria-label or button text (no space filter)
             for (const el of document.querySelectorAll('[role="treeitem"]')) {
-                const path = el.getAttribute('data-path') || el.getAttribute('aria-label') || '';
-                if (path) addLabel(path);
-                // also grab visible text if it looks like a filename
-                const text = (el.textContent || '').trim();
-                if (text && !text.includes(' ')) addLabel(text);
+                const label = el.getAttribute('aria-label') || '';
+                if (label) { addItem(label, null); continue; }
+                const btn = el.querySelector('button');
+                addItem(btn ? btn.textContent.trim() : el.textContent.trim(), null);
             }
 
-            // Strategy 3: entity-name spans inside file tree (Overleaf 2023+)
-            for (const container of document.querySelectorAll(
-                '.file-tree, [data-testid*="file-tree"], [class*="file-tree"]'
-            )) {
-                for (const el of container.querySelectorAll(
-                    'button, span, a, li, [class*="entity"], [class*="doc-name"], [class*="file-name"]'
-                )) {
-                    const text = (el.textContent || '').trim();
-                    if (text && !text.includes('\\n')) addLabel(text);
-                }
-            }
-
-            // Strategy 4: any visible text that looks like a .tex filename
+            // Strategy 3: entity/doc/file-name class anywhere in page
             for (const el of document.querySelectorAll(
-                'li[class*="file"], li[class*="doc"], [class*="entity-name"]'
-            )) {
-                addLabel((el.textContent || '').trim());
-            }
+                '[class*="entity-name"], [class*="doc-name"], [class*="file-name"]'
+            )) addItem(el.textContent.trim(), null);
 
-            return nodes;
+            return items;
         }
         """
     )
 
+    if not file_nodes:
+        shot = os.path.join(_DATA_DIR, "debug_file_tree_empty.png")
+        try:
+            await page.screenshot(path=shot)
+        except Exception:
+            pass
+        print(f"[scraper] no files detected in tree; screenshot saved to {shot}", flush=True)
+
     file_map: dict[str, str] = {}
     previous_text: str | None = None
 
-    for file_name in file_nodes or []:
+    for node in file_nodes or []:
+        file_name = node["name"] if isinstance(node, dict) else node
+        entity_id = node.get("entityId") if isinstance(node, dict) else None
+
         clicked = False
-        candidate_selectors = [
+        candidate_selectors: list[str] = []
+        if entity_id:
+            candidate_selectors.append(f'[data-entity-id="{entity_id}"]')
+        candidate_selectors += [
             f'[data-path="{file_name}"]',
             f'[role="treeitem"]:has-text("{file_name}")',
-            f'text={file_name}',
+            f'.entity-name:text-is("{file_name}")',
+            f'text="{file_name}"',
         ]
 
         for selector in candidate_selectors:
@@ -386,12 +443,13 @@ async def extract_project_files(page: Page) -> dict[str, str]:
                 if await locator.count() > 0:
                     await locator.first.click()
                     clicked = True
-                    await page.wait_for_timeout(250)
+                    await page.wait_for_timeout(300)
                     break
             except Exception:
                 continue
 
         if not clicked:
+            print(f"[scraper] could not click file: {file_name}", flush=True)
             continue
 
         text = await _wait_for_editor_swap(page, previous_text=previous_text)

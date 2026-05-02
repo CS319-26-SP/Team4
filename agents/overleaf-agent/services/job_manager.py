@@ -12,6 +12,8 @@ class JobManager:
         self.db: Dict[str, Dict[str, Any]] = {}
         # Storage for the actual asyncio tasks: { job_id: asyncio.Task }
         self.tasks: Dict[str, asyncio.Task] = {}
+        # Only one job runs at a time; others wait in the asyncio queue
+        self.semaphore = asyncio.Semaphore(1)
 
     # Initializes a new job entry in the database with 'queued' status and empty progress trackers.
     # 'job_id' (str): Unique identifier for the job.

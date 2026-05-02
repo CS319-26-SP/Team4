@@ -1,3 +1,4 @@
+import asyncio
 import re
 from difflib import SequenceMatcher
 
@@ -62,70 +63,73 @@ def _similarity(a: str, b: str) -> float:
     return SequenceMatcher(None, _normalize(a), _normalize(b)).ratio()
 
 
-async def _search_crossref(query: str) -> dict | None:
-    async with httpx.AsyncClient(timeout=20.0, headers={"User-Agent": "sandbox_app/1.0"}) as client:
-        response = await client.get(
-            CRX_BASE_URL,
-            params={
-                "query.bibliographic": query,
-                "rows": 5,
-            },
-        )
-        response.raise_for_status()
-        data = response.json()
-        items = data.get("message", {}).get("items", [])
-        return items[0] if items else None
+async def _search_crossref(client: httpx.AsyncClient, query: str) -> dict | None:
+    response = await client.get(
+        CRX_BASE_URL,
+        params={
+            "query.bibliographic": query,
+            "rows": 5,
+        },
+    )
+    response.raise_for_status()
+    data = response.json()
+    items = data.get("message", {}).get("items", [])
+    return items[0] if items else None
 
 
 async def check_references(latex_text: str) -> list[ReferenceFinding]:
     entries = _extract_bibitems(latex_text)
-    findings: list[ReferenceFinding] = []
+    if not entries:
+        return []
 
-    for citation_key, raw_entry in entries:
+    cache: dict[str, dict | None] = {}
+    semaphore = asyncio.Semaphore(5)
+    findings: list[ReferenceFinding] = [None] * len(entries)  # type: ignore[list-item]
+
+    async def _check_one(idx: int, citation_key: str | None, raw_entry: str) -> None:
         cleaned_entry = _strip_latex(raw_entry)
         extracted_title = _extract_title_guess(raw_entry)
         query = extracted_title or cleaned_entry
 
         if not query:
-            findings.append(
-                ReferenceFinding(
-                    raw_entry=cleaned_entry,
-                    citation_key=citation_key,
-                    extracted_title=None,
-                    status="hallucinated",
-                    confidence=1.0,
-                    reason="Could not parse a usable bibliography entry.",
-                )
+            findings[idx] = ReferenceFinding(
+                raw_entry=cleaned_entry,
+                citation_key=citation_key,
+                extracted_title=None,
+                status="hallucinated",
+                confidence=1.0,
+                reason="Could not parse a usable bibliography entry.",
             )
-            continue
+            return
 
-        try:
-            matched = await _search_crossref(query)
-        except Exception as exc:
-            findings.append(
-                ReferenceFinding(
+        if query in cache:
+            matched = cache[query]
+        else:
+            try:
+                async with semaphore:
+                    matched = await _search_crossref(client, query)
+            except Exception as exc:
+                findings[idx] = ReferenceFinding(
                     raw_entry=cleaned_entry,
                     citation_key=citation_key,
                     extracted_title=extracted_title,
-                    status="uncertain",
+                    status="hallucinated",
                     confidence=0.0,
                     reason=f"Crossref lookup failed: {exc}",
                 )
-            )
-            continue
+                return
+            cache[query] = matched
 
         if not matched:
-            findings.append(
-                ReferenceFinding(
-                    raw_entry=cleaned_entry,
-                    citation_key=citation_key,
-                    extracted_title=extracted_title,
-                    status="hallucinated",
-                    confidence=1.0,
-                    reason="No matching record found in Crossref.",
-                )
+            findings[idx] = ReferenceFinding(
+                raw_entry=cleaned_entry,
+                citation_key=citation_key,
+                extracted_title=extracted_title,
+                status="hallucinated",
+                confidence=1.0,
+                reason="No matching record found in Crossref.",
             )
-            continue
+            return
 
         matched_title = matched.get("title", [])
         matched_title_text = matched_title[0] if matched_title else None
@@ -145,47 +149,34 @@ async def check_references(latex_text: str) -> list[ReferenceFinding]:
             author_similarity = _similarity(cleaned_entry, matched_author_text)
 
         confidence = round(max(title_similarity, author_similarity), 2)
-        if confidence < 0.35:
-            findings.append(
-                ReferenceFinding(
-                    raw_entry=cleaned_entry,
-                    citation_key=citation_key,
-                    extracted_title=extracted_title,
-                    matched_title=matched_title_text,
-                    matched_doi=matched_doi,
-                    matched_url=matched_url,
-                    status="hallucinated",
-                    confidence=confidence,
-                    reason="Crossref returned an unrelated or very weak match.",
-                )
-            )
-        elif confidence < 0.6:
-            findings.append(
-                ReferenceFinding(
-                    raw_entry=cleaned_entry,
-                    citation_key=citation_key,
-                    extracted_title=extracted_title,
-                    matched_title=matched_title_text,
-                    matched_doi=matched_doi,
-                    matched_url=matched_url,
-                    status="uncertain",
-                    confidence=confidence,
-                    reason="Crossref found a weak match that should be manually verified.",
-                )
+        if confidence >= 0.6:
+            findings[idx] = ReferenceFinding(
+                raw_entry=cleaned_entry,
+                citation_key=citation_key,
+                extracted_title=extracted_title,
+                matched_title=matched_title_text,
+                matched_doi=matched_doi,
+                matched_url=matched_url,
+                status="verified",
+                confidence=confidence,
+                reason="Crossref returned a strong bibliographic match.",
             )
         else:
-            findings.append(
-                ReferenceFinding(
-                    raw_entry=cleaned_entry,
-                    citation_key=citation_key,
-                    extracted_title=extracted_title,
-                    matched_title=matched_title_text,
-                    matched_doi=matched_doi,
-                    matched_url=matched_url,
-                    status="verified",
-                    confidence=confidence,
-                    reason="Crossref returned a strong bibliographic match.",
-                )
+            findings[idx] = ReferenceFinding(
+                raw_entry=cleaned_entry,
+                citation_key=citation_key,
+                extracted_title=extracted_title,
+                matched_title=matched_title_text,
+                matched_doi=matched_doi,
+                matched_url=matched_url,
+                status="hallucinated",
+                confidence=confidence,
+                reason="Crossref returned no match or a weak match.",
             )
 
-    return findings
+    async with httpx.AsyncClient(timeout=15.0, headers={"User-Agent": "sandbox_app/1.0"}) as client:
+        await asyncio.gather(
+            *(_check_one(i, citation_key, raw_entry) for i, (citation_key, raw_entry) in enumerate(entries))
+        )
+
+    return [f for f in findings if f is not None]

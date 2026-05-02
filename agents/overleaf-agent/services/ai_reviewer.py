@@ -185,28 +185,22 @@ def _build_bibliography_summary_finding(
     if not anchor:
         return None
 
-    verified, uncertain, hallucinated = [], [], []
+    verified, hallucinated = [], []
     for rf in reference_findings:
         payload = rf.model_dump() if hasattr(rf, "model_dump") else rf
-        status = payload.get("status", "uncertain")
         key = payload.get("citation_key") or payload.get("raw_entry", "")[:30]
-        if status == "verified":
+        if payload.get("status") == "verified":
             verified.append(key)
-        elif status == "hallucinated":
-            hallucinated.append(key)
         else:
-            uncertain.append(key)
+            hallucinated.append(key)
 
     lines = [
         f"Reference check complete — {len(reference_findings)} entries audited via Crossref.",
         f"  ✓ Verified ({len(verified)}): {', '.join(verified) if verified else '—'}",
-        f"  ⚠ Uncertain ({len(uncertain)}): {', '.join(uncertain) if uncertain else '—'}",
         f"  ✗ Not found ({len(hallucinated)}): {', '.join(hallucinated) if hallucinated else '—'}",
     ]
     if hallucinated:
         lines.append("Action required: manually verify citations marked ✗ — they may be hallucinated or have incorrect metadata.")
-    if uncertain:
-        lines.append("Review citations marked ⚠ — Crossref returned a weak or partial match.")
 
     return ReviewFinding(
         target_text=anchor[:60],
