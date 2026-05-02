@@ -1,5 +1,6 @@
 import asyncio
 import re
+import time
 from difflib import SequenceMatcher
 
 import httpx
@@ -9,6 +10,22 @@ from models.schemas import ReferenceFinding
 
 CRX_BASE_URL = "https://api.crossref.org/works"
 
+# ---------------------------------------------------------------------------
+# Crossref rate limiter — max 10 requests/second (shared across all jobs)
+# ---------------------------------------------------------------------------
+_crx_lock = asyncio.Lock()
+_crx_last_call: float = 0.0
+_CRX_MIN_INTERVAL = 0.1  # 1 / 10 req/s
+
+
+async def _crx_throttle() -> None:
+    global _crx_last_call
+    async with _crx_lock:
+        gap = _crx_last_call + _CRX_MIN_INTERVAL - time.monotonic()
+        if gap > 0:
+            await asyncio.sleep(gap)
+        _crx_last_call = time.monotonic()
+
 
 def _strip_latex(text: str) -> str:
     text = re.sub(r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^{}]*\})?", " ", text)
@@ -17,6 +34,10 @@ def _strip_latex(text: str) -> str:
     text = re.sub(r"\s+", " ", text)
     return text.strip()
 
+
+# ---------------------------------------------------------------------------
+# \bibitem parser (inline bibliography in .tex)
+# ---------------------------------------------------------------------------
 
 def _extract_bibitems(latex_text: str) -> list[tuple[str | None, str]]:
     matches = list(
@@ -39,6 +60,7 @@ def _extract_bibitems(latex_text: str) -> list[tuple[str | None, str]]:
 
 
 def _extract_title_guess(entry_text: str) -> str | None:
+    """Guess title from a \\bibitem body (LaTeX formatting clues)."""
     for pattern in [
         r"\\textit\{([^{}]+)\}",
         r"\\emph\{([^{}]+)\}",
@@ -55,15 +77,69 @@ def _extract_title_guess(entry_text: str) -> str | None:
     return None
 
 
-def _normalize(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+# ---------------------------------------------------------------------------
+# BibTeX parser (.bib files)
+# ---------------------------------------------------------------------------
+
+def _extract_bib_entries(bib_text: str) -> list[tuple[str | None, str]]:
+    """Parse BibTeX @type{key, fields} entries into (citation_key, body) pairs."""
+    entries = []
+    # Split at the start of each @type{ block, skipping comment/string/preamble
+    blocks = re.split(r"(?=^@(?!comment|string|preamble)\w)", bib_text, flags=re.MULTILINE | re.IGNORECASE)
+    for block in blocks:
+        block = block.strip()
+        if not block:
+            continue
+        m = re.match(r"@\w+\s*\{\s*([^,\s]+)\s*,(.*)", block, re.DOTALL | re.IGNORECASE)
+        if not m:
+            continue
+        key = m.group(1).strip()
+        body = m.group(2).strip()
+        if key and body:
+            entries.append((key, body))
+    return entries
 
 
-def _similarity(a: str, b: str) -> float:
-    return SequenceMatcher(None, _normalize(a), _normalize(b)).ratio()
+def _extract_bib_title(body: str) -> str | None:
+    """Extract the title field value from a BibTeX entry body."""
+    # Handles one level of nesting: title = {{Double braced}} or title = {Single}
+    m = re.search(r"\btitle\s*=\s*\{((?:[^{}]|\{[^{}]*\})*)\}", body, re.IGNORECASE)
+    if m:
+        title = _strip_latex(m.group(1))
+        if len(title) > 5:
+            return title
+    m = re.search(r'\btitle\s*=\s*"([^"]+)"', body, re.IGNORECASE)
+    if m:
+        title = _strip_latex(m.group(1))
+        if len(title) > 5:
+            return title
+    return None
+
+
+def _extract_bib_doi(body: str) -> str | None:
+    """Extract the doi field value from a BibTeX entry body."""
+    m = re.search(r'\bdoi\s*=\s*[{"]([^}"]+)[}"]', body, re.IGNORECASE)
+    return m.group(1).strip() if m else None
+
+
+# ---------------------------------------------------------------------------
+# Crossref lookups
+# ---------------------------------------------------------------------------
+
+async def _lookup_by_doi(client: httpx.AsyncClient, doi: str) -> dict | None:
+    """Direct DOI lookup — most reliable, no similarity scoring needed."""
+    await _crx_throttle()
+    try:
+        response = await client.get(f"{CRX_BASE_URL}/{doi.strip()}")
+        if response.status_code == 200:
+            return response.json().get("message")
+        return None
+    except Exception:
+        return None
 
 
 async def _search_crossref(client: httpx.AsyncClient, query: str) -> dict | None:
+    await _crx_throttle()
     response = await client.get(
         CRX_BASE_URL,
         params={
@@ -77,20 +153,70 @@ async def _search_crossref(client: httpx.AsyncClient, query: str) -> dict | None
     return items[0] if items else None
 
 
-async def check_references(latex_text: str) -> list[ReferenceFinding]:
+def _normalize(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
+def _similarity(a: str, b: str) -> float:
+    return SequenceMatcher(None, _normalize(a), _normalize(b)).ratio()
+
+
+# ---------------------------------------------------------------------------
+# Main entry point
+# ---------------------------------------------------------------------------
+
+async def check_references(latex_text: str, bib_text: str = "") -> list[ReferenceFinding]:
     entries = _extract_bibitems(latex_text)
+    is_bibtex = False
+    if not entries and bib_text:
+        entries = _extract_bib_entries(bib_text)
+        is_bibtex = True
+
     if not entries:
         return []
 
     cache: dict[str, dict | None] = {}
-    semaphore = asyncio.Semaphore(5)
     findings: list[ReferenceFinding] = [None] * len(entries)  # type: ignore[list-item]
 
     async def _check_one(idx: int, citation_key: str | None, raw_entry: str) -> None:
         cleaned_entry = _strip_latex(raw_entry)
-        extracted_title = _extract_title_guess(raw_entry)
-        query = extracted_title or cleaned_entry
 
+        if is_bibtex:
+            extracted_title = _extract_bib_title(raw_entry)
+            doi = _extract_bib_doi(raw_entry)
+        else:
+            extracted_title = _extract_title_guess(raw_entry)
+            doi = None
+
+        # DOI direct lookup — bypass similarity scoring entirely
+        if doi:
+            matched = await _lookup_by_doi(client, doi)
+            if matched:
+                matched_title_list = matched.get("title", [])
+                findings[idx] = ReferenceFinding(
+                    raw_entry=cleaned_entry,
+                    citation_key=citation_key,
+                    extracted_title=extracted_title,
+                    matched_title=matched_title_list[0] if matched_title_list else None,
+                    matched_doi=matched.get("DOI"),
+                    matched_url=matched.get("URL"),
+                    status="verified",
+                    confidence=1.0,
+                    reason="DOI verified directly via Crossref.",
+                )
+            else:
+                findings[idx] = ReferenceFinding(
+                    raw_entry=cleaned_entry,
+                    citation_key=citation_key,
+                    extracted_title=extracted_title,
+                    status="hallucinated",
+                    confidence=1.0,
+                    reason="DOI not found in Crossref — reference may be incorrect or fabricated.",
+                )
+            return
+
+        # Title-based search
+        query = extracted_title or cleaned_entry
         if not query:
             findings[idx] = ReferenceFinding(
                 raw_entry=cleaned_entry,
@@ -106,8 +232,7 @@ async def check_references(latex_text: str) -> list[ReferenceFinding]:
             matched = cache[query]
         else:
             try:
-                async with semaphore:
-                    matched = await _search_crossref(client, query)
+                matched = await _search_crossref(client, query)
             except Exception as exc:
                 findings[idx] = ReferenceFinding(
                     raw_entry=cleaned_entry,
@@ -174,7 +299,7 @@ async def check_references(latex_text: str) -> list[ReferenceFinding]:
                 reason="Crossref returned no match or a weak match.",
             )
 
-    async with httpx.AsyncClient(timeout=15.0, headers={"User-Agent": "sandbox_app/1.0"}) as client:
+    async with httpx.AsyncClient(timeout=15.0, headers={"User-Agent": "r2r-agent/1.0 (mailto:azizayan52@gmail.com)"}) as client:
         await asyncio.gather(
             *(_check_one(i, citation_key, raw_entry) for i, (citation_key, raw_entry) in enumerate(entries))
         )

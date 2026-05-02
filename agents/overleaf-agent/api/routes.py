@@ -233,15 +233,36 @@ class ReferenceCheckRequest(BaseModel):
 
 @router.post("/reference-check")
 async def reference_check(payload: ReferenceCheckRequest) -> dict:
-    """Scrape Overleaf and validate all \\bibitem entries against Crossref."""
+    """Scrape Overleaf and validate bibliography against Crossref. Supports both \\bibitem and .bib files."""
     from services.reference_checker import check_references
     page = None
     context = None
     try:
         ordered_files, page, context = await scrape_overleaf(str(payload.overleaf_url))
         tex_files = [(name, text) for name, text in ordered_files if name.lower().endswith(".tex")]
+        bib_files = [(name, text) for name, text in ordered_files if name.lower().endswith(".bib")]
         combined_tex = "\n\n".join(text for _, text in tex_files)
-        findings = await check_references(combined_tex)
+
+        # If no .bib in file tree, try opening by name from bibliography commands
+        if not bib_files and page is not None:
+            # Covers \bibliography{name} (bibtex) and \addbibresource{name.bib} (biblatex)
+            bib_refs = re.findall(r"\\bibliography\{([^}]+)\}", combined_tex)
+            bib_refs += re.findall(r"\\addbibresource\{([^}]+)\}", combined_tex)
+            # Fall back to common filenames when no explicit command is found
+            if not bib_refs:
+                bib_refs = ["references", "refs", "bibliography", "main", "paper", "bib"]
+            for entry in bib_refs:
+                for name in [n.strip() for n in entry.split(",")]:
+                    candidate = name if name.endswith(".bib") else f"{name}.bib"
+                    try:
+                        content = await overleaf.open_file(page, candidate)
+                        if content and "@" in content:
+                            bib_files.append((candidate, content))
+                    except Exception:
+                        pass
+
+        combined_bib = "\n\n".join(text for _, text in bib_files)
+        findings = await check_references(combined_tex, combined_bib)
         return {"findings": [f.model_dump() for f in findings]}
     except Exception as exc:
         print(f"[reference_check] error: {exc}", flush=True)

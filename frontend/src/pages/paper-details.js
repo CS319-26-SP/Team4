@@ -284,7 +284,7 @@ function renderReferenceFindings(findings, hasOverleaf, paperId) {
     return;
   }
 
-  const failCount = findings.filter((f) => f.status === "fail" || f.status === "invalid").length;
+  const failCount = findings.filter((f) => f.status === "hallucinated").length;
   if (warningEl) {
     if (failCount > 0) {
       warningEl.textContent = `${failCount} reference(s) could not be verified on Crossref.`;
@@ -305,8 +305,11 @@ function renderReferenceFindings(findings, hasOverleaf, paperId) {
     keyEl.textContent = finding.citation_key || finding.raw_entry || "Unknown";
     keyEl.style.fontWeight = "600";
 
-    const statusNorm = (finding.status || "uncertain").toUpperCase();
-    const badge = makeStatusBadge(statusNorm === "VALID" ? "PASS" : statusNorm === "INVALID" ? "FAIL" : statusNorm);
+    const statusNorm = (finding.status || "hallucinated").toUpperCase();
+    const statusMapped =
+      statusNorm === "VERIFIED" || statusNorm === "VALID" ? "PASS" :
+      statusNorm === "HALLUCINATED" || statusNorm === "INVALID" ? "FAIL" : "FAIL";
+    const badge = makeStatusBadge(statusMapped);
 
     header.appendChild(keyEl);
     header.appendChild(badge);
@@ -727,7 +730,7 @@ function countCheckStatuses(checks) {
 }
 
 function makeStatusBadge(status) {
-  const normalized = status === "PASS" || status === "FAIL" || status === "UNCERTAIN" ? status : "UNCERTAIN";
+  const normalized = status === "PASS" || status === "FAIL" || status === "UNCERTAIN" ? status : "FAIL";
   const color =
     normalized === "PASS" ? STATUS_COLORS.green : normalized === "FAIL" ? STATUS_COLORS.red : STATUS_COLORS.blue;
   const el = document.createElement("span");
