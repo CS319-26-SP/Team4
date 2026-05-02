@@ -2,7 +2,7 @@
 
 :root {
   --welcome-accent: #a78bfa; /* Soft violet/purple */
-  --welcome-bg: #050510;    /* Deep space black/purple tint */
+  --welcome-bg: #050510; /* Deep space black/purple tint */
   --welcome-card-bg: rgba(20, 20, 25, 0.6);
 }
 
@@ -14,11 +14,12 @@
   min-height: 100vh;
   background-color: var(--welcome-bg);
   /* Deeper radial gradient */
-  background-image: radial-gradient(circle at 15% 50%, rgba(167, 139, 250, 0.05) 0%, transparent 40%),
-                    radial-gradient(circle at 85% 90%, rgba(167, 139, 250, 0.03) 0%, transparent 60%);
+  background-image:
+    radial-gradient(circle at 15% 50%, rgba(167, 139, 250, 0.05) 0%, transparent 40%),
+    radial-gradient(circle at 85% 90%, rgba(167, 139, 250, 0.03) 0%, transparent 60%);
   color: #f3f4f6;
   z-index: 1000;
-  font-family: 'Inter', sans-serif;
+  font-family: "Inter", sans-serif;
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
@@ -131,7 +132,9 @@
 }
 
 /* Keep hero pinned near the top even when the form grows tall */
-.welcome-main .hero-section { padding-top: 1rem; }
+.welcome-main .hero-section {
+  padding-top: 1rem;
+}
 
 /* Left Side (Hero) */
 .hero-section {
@@ -236,7 +239,7 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   padding: 2.25rem 2.25rem;
-  box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
 }
 
 .form-glass-card h3 {
@@ -330,9 +333,14 @@
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
 }
-.form-glass-card .form-row-2col > .form-group { margin-bottom: 1.1rem; }
+.form-glass-card .form-row-2col > .form-group {
+  margin-bottom: 1.1rem;
+}
 @media (max-width: 600px) {
-  .form-glass-card .form-row-2col { grid-template-columns: 1fr; gap: 0; }
+  .form-glass-card .form-row-2col {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
 }
 
 /* Section labels inside the lab request form */
@@ -347,8 +355,12 @@
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 .form-section-label + .form-group,
-.form-section-label + .form-row-2col { margin-top: 0; }
-.form-glass-card form > .form-section-label:not(:first-child) { margin-top: 0.75rem; }
+.form-section-label + .form-row-2col {
+  margin-top: 0;
+}
+.form-glass-card form > .form-section-label:not(:first-child) {
+  margin-top: 0.75rem;
+}
 
 /* Two-CTA nav buttons */
 .welcome-nav-links .ghost-btn.primary-ghost {
@@ -383,7 +395,9 @@
 .solid-btn:hover {
   background: #fff;
   transform: translateY(-2px);
-  box-shadow: 0 4px 15px rgba(255,255,255,0.2), 0 0 10px rgba(167, 139, 250, 0.2);
+  box-shadow:
+    0 4px 15px rgba(255, 255, 255, 0.2),
+    0 0 10px rgba(167, 139, 250, 0.2);
 }
 
 .solid-btn:active {
@@ -438,7 +452,9 @@
   border: 1px solid rgba(255, 255, 255, 0.05);
   padding: 2.5rem;
   border-radius: 12px;
-  transition: transform 0.3s ease, background 0.3s ease;
+  transition:
+    transform 0.3s ease,
+    background 0.3s ease;
 }
 
 .feature-card:hover {

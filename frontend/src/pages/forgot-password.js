@@ -6,8 +6,8 @@ import { forgotPassword, resetPassword } from "../services/auth.js";
 // ── Forgot Password ─────────────────────────────────────────────────────────
 
 export function initForgotPasswordPage({ onBack }) {
-  const form   = document.getElementById("forgot-pw-form");
-  const alert  = document.getElementById("forgot-pw-alert");
+  const form = document.getElementById("forgot-pw-form");
+  const alert = document.getElementById("forgot-pw-alert");
   const backBtn = document.getElementById("forgot-pw-back");
 
   if (!form) return;
@@ -19,7 +19,10 @@ export function initForgotPasswordPage({ onBack }) {
     _clearAlert(alert);
 
     const email = document.getElementById("forgot-pw-email")?.value.trim();
-    if (!email) { _showAlert(alert, "Please enter your email address.", "error"); return; }
+    if (!email) {
+      _showAlert(alert, "Please enter your email address.", "error");
+      return;
+    }
 
     const btn = form.querySelector("button[type=submit]");
     _setLoading(btn, true);
@@ -44,7 +47,7 @@ export function initForgotPasswordPage({ onBack }) {
 // ── Reset Password ──────────────────────────────────────────────────────────
 
 export function initResetPasswordPage({ token, onSuccess }) {
-  const form  = document.getElementById("reset-pw-form");
+  const form = document.getElementById("reset-pw-form");
   const alert = document.getElementById("reset-pw-alert");
 
   if (!form) return;
@@ -53,14 +56,16 @@ export function initResetPasswordPage({ token, onSuccess }) {
     e.preventDefault();
     _clearAlert(alert);
 
-    const newPw  = document.getElementById("reset-pw-new")?.value;
+    const newPw = document.getElementById("reset-pw-new")?.value;
     const confirm = document.getElementById("reset-pw-confirm")?.value;
 
     if (!newPw || newPw.length < 8) {
-      _showAlert(alert, "Password must be at least 8 characters.", "error"); return;
+      _showAlert(alert, "Password must be at least 8 characters.", "error");
+      return;
     }
     if (newPw !== confirm) {
-      _showAlert(alert, "Passwords do not match.", "error"); return;
+      _showAlert(alert, "Passwords do not match.", "error");
+      return;
     }
 
     const btn = form.querySelector("button[type=submit]");
@@ -72,7 +77,11 @@ export function initResetPasswordPage({ token, onSuccess }) {
       form.reset();
       setTimeout(() => onSuccess?.(), 1800);
     } catch (err) {
-      _showAlert(alert, err.message || "Invalid or expired link. Please request a new one.", "error");
+      _showAlert(
+        alert,
+        err.message || "Invalid or expired link. Please request a new one.",
+        "error"
+      );
     } finally {
       _setLoading(btn, false);
     }
@@ -94,10 +103,10 @@ function _clearAlert(el) {
 function _setLoading(btn, loading) {
   if (!btn) return;
   btn.disabled = loading;
-  const text    = btn.querySelector(".btn-text");
+  const text = btn.querySelector(".btn-text");
   const spinner = btn.querySelector(".btn-spinner");
-  const arrow   = btn.querySelector(".btn-arrow");
-  if (text)    text.style.opacity  = loading ? "0" : "1";
+  const arrow = btn.querySelector(".btn-arrow");
+  if (text) text.style.opacity = loading ? "0" : "1";
   if (spinner) spinner.classList.toggle("hidden", !loading);
-  if (arrow)   arrow.classList.toggle("hidden",  loading);
+  if (arrow) arrow.classList.toggle("hidden", loading);
 }

@@ -44,10 +44,10 @@ export async function login({ email, password }) {
 }
 
 /** POST /auth/register → returns { detail } message (needs email verification). */
-export async function registerAuthor({ email, password, full_name, bilkent_id }) {
+export async function registerAuthor({ email, password, full_name }) {
   const data = await apiRequest("/auth/register", {
     method: "POST",
-    body: JSON.stringify({ email, password, full_name, bilkent_id }),
+    body: JSON.stringify({ email, password, full_name }),
   });
   return data;
 }
