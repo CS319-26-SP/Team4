@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 
 import httpx
 
@@ -9,6 +10,9 @@ from services.json_utils import extract_json_array
 SIGSOFT_RAW_BASE = (
     "https://raw.githubusercontent.com/acmsigsoft/EmpiricalStandards/master/docs/standards"
 )
+
+# Prefer vendored standards to avoid requiring outbound network access in restricted environments.
+LOCAL_SIGSOFT_STANDARDS_DIR = Path(__file__).resolve().parents[1] / "data" / "sigsoft-standards"
 
 # Maps human-readable standard name → GitHub filename
 STANDARD_FILES: dict[str, str] = {
@@ -77,7 +81,11 @@ JSON array only:"""
 
 
 async def fetch_standard_markdown(filename: str) -> str:
-    """Fetch a SIGSOFT standard Markdown file from GitHub."""
+    """Fetch a SIGSOFT standard Markdown file (prefer local, fallback to GitHub)."""
+    local_path = LOCAL_SIGSOFT_STANDARDS_DIR / filename
+    if local_path.exists():
+        return local_path.read_text(encoding="utf-8")
+
     url = f"{SIGSOFT_RAW_BASE}/{filename}"
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.get(url)

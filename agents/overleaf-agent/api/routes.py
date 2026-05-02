@@ -69,6 +69,9 @@ async def process_submission(submission_id: str, url: str, add_comments: bool = 
         })
         job_manager.update_job(submission_id, {"findings": [finding.model_dump() for finding in review.findings]})
 
+        combined_tex = "\n\n".join(text for _, text in tex_files)
+        empirical_results = await perform_empirical_check(combined_tex)
+
         if add_comments and page is not None:
             project_id = _project_id_from_url(url)
             non_dupe = [
@@ -87,6 +90,7 @@ async def process_submission(submission_id: str, url: str, add_comments: bool = 
         job_manager.update_job(submission_id, {
             "status": "completed",
             "result": review.model_dump(),
+            "empirical_check_results": empirical_results,
             "error": None
         })
     except Exception as exc:
@@ -131,6 +135,7 @@ async def get_job(job_id: str) -> dict:
         "status": data["status"],
         "progress": data.get("progress", {}),
         "findings": data.get("findings", []),
+        "empirical_check_results": data.get("empirical_check_results"),
         "error": data.get("error"),
     }
 
@@ -227,19 +232,22 @@ class ReferenceCheckRequest(BaseModel):
 async def reference_check(payload: ReferenceCheckRequest) -> dict:
     """Scrape Overleaf and validate all \\bibitem entries against Crossref."""
     from services.reference_checker import check_references
-    session = None
+    page = None
+    context = None
     try:
-        session = await overleaf.launch_authenticated_session(str(payload.overleaf_url))
-        all_files = await overleaf.list_project_files(session.page)
-        combined_tex = await _collect_ordered_tex(session.page, all_files)
+        ordered_files, page, context = await scrape_overleaf(str(payload.overleaf_url))
+        tex_files = [(name, text) for name, text in ordered_files if name.lower().endswith(".tex")]
+        combined_tex = "\n\n".join(text for _, text in tex_files)
         findings = await check_references(combined_tex)
         return {"findings": [f.model_dump() for f in findings]}
     except Exception as exc:
         print(f"[reference_check] error: {exc}", flush=True)
         return {"findings": []}
     finally:
-        if session is not None:
-            await session.close()
+        if page is not None:
+            await page.close()
+        if context is not None:
+            await context.close()
 
 
 # ---------------------------------------------------------------------------
@@ -249,29 +257,33 @@ async def reference_check(payload: ReferenceCheckRequest) -> dict:
 @router.post("/empirical-check")
 async def empirical_check(payload: EmpiricalCheckRequest) -> dict:
     """Scrape Overleaf and evaluate the paper against SIGSOFT Empirical Standards."""
-    session = None
+    page = None
+    context = None
     try:
-        session = await overleaf.launch_authenticated_session(payload.overleaf_url)
-        all_files = await overleaf.list_project_files(session.page)
-        combined_tex = await _collect_ordered_tex(session.page, all_files)
+        ordered_files, page, context = await scrape_overleaf(str(payload.overleaf_url))
+        tex_files = [(name, text) for name, text in ordered_files if name.lower().endswith(".tex")]
+        combined_tex = "\n\n".join(text for _, text in tex_files)
         results = await perform_empirical_check(combined_tex)
         return {"results": results}
     except Exception as exc:
         print(f"[empirical_check] error: {exc}", flush=True)
         return {"results": []}
     finally:
-        if session is not None:
-            await session.close()
+        if page is not None:
+            await page.close()
+        if context is not None:
+            await context.close()
 
 
 @router.post("/quick-metadata", response_model=QuickMetadataResponse)
 async def quick_metadata(payload: QuickMetadataRequest) -> QuickMetadataResponse:
     """Scrape Overleaf and return paper metadata via regex only. Never raises."""
-    session = None
+    page = None
+    context = None
     try:
-        session = await overleaf.launch_authenticated_session(str(payload.overleaf_url))
-        all_files = await overleaf.list_project_files(session.page)
-        combined_tex = await _collect_ordered_tex(session.page, all_files)
+        ordered_files, page, context = await scrape_overleaf(str(payload.overleaf_url))
+        tex_files = [(name, text) for name, text in ordered_files if name.lower().endswith(".tex")]
+        combined_tex = "\n\n".join(text for _, text in tex_files)
 
         metadata = extract_document_metadata(combined_tex)
         keywords = extract_keywords(combined_tex)
@@ -287,5 +299,7 @@ async def quick_metadata(payload: QuickMetadataRequest) -> QuickMetadataResponse
         print(f"[quick_metadata] error: {exc}", flush=True)
         return QuickMetadataResponse()
     finally:
-        if session is not None:
-            await session.close()
+        if page is not None:
+            await page.close()
+        if context is not None:
+            await context.close()

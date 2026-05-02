@@ -1061,6 +1061,30 @@ button.pdd-lab-item.active .pdd-lab-item-role {
 .btn-chip-teal { background: #0d9488; color: #fff; }
 .btn-chip-teal:hover { opacity: .88; }
 
+/* AI Review — indigo/violet gradient */
+.btn-chip-ai {
+  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+  color: #fff;
+  position: relative;
+  overflow: hidden;
+}
+.btn-chip-ai::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255,255,255,.18) 0%, transparent 60%);
+  opacity: 0;
+  transition: opacity .2s;
+}
+.btn-chip-ai:hover::after { opacity: 1; }
+.btn-chip-ai:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+[data-theme="dark"] .btn-chip-ai {
+  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+}
+
 /* orange — Request Extension */
 .btn-chip-orange { background: #f97316; color: #fff; }
 .btn-chip-orange:hover { opacity: .88; }

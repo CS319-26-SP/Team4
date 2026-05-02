@@ -11,6 +11,88 @@ import { createInvitation, joinLabByCode } from "../services/lab-api.js";
 import { showPaperSubmission } from "./paper-submission.js";
 import { showAuthorVenues } from "./author-venue.js";
 import { showPaperDetails } from "./paper-details.js";
+
+// ── Inline AI Review (cards) ───────────────────────────────────────────────
+const _AGENT_BASE = import.meta.env.VITE_AGENT_BASE ?? "http://localhost:8001";
+const _cardPollers = {}; // paperId → intervalId
+
+function _aiJobKey(paperId) { return `ai_review_job_${paperId}`; }
+
+function _setCardStatus(paperId, text, color) {
+  const badge = document.getElementById(`ai-badge-${paperId}`);
+  if (!badge) return;
+  const map = {
+    blue:  "background:var(--color-info-bg,#eff6ff);color:var(--color-info,#2563eb);",
+    green: "background:var(--color-success-bg,#f0fdf4);color:var(--color-success,#16a34a);",
+    red:   "background:var(--color-error-bg,#fef2f2);color:var(--color-error,#dc2626);",
+  };
+  badge.style.cssText = `display:inline-flex;align-items:center;gap:5px;padding:3px 10px;` +
+    `border-radius:20px;font-size:.78rem;font-weight:600;${map[color] || ""}margin-left:6px;`;
+  badge.textContent = text;
+}
+
+function _stopCardPoll(paperId) {
+  if (_cardPollers[paperId]) { clearInterval(_cardPollers[paperId]); delete _cardPollers[paperId]; }
+}
+
+async function _pollCard(paperId, jobId) {
+  try {
+    const res = await fetch(`${_AGENT_BASE}/api/v1/jobs/${jobId}`);
+    if (!res.ok) { _stopCardPoll(paperId); localStorage.removeItem(_aiJobKey(paperId)); _setCardStatus(paperId, "⚠ Failed", "red"); return; }
+    const data = await res.json();
+    const btn = document.getElementById(`ai-btn-${paperId}`);
+    if (data.status === "queued")    { _setCardStatus(paperId, "⏳ Queued", "blue"); }
+    else if (data.status === "running") {
+      const n = data.progress?.total_findings || 0;
+      _setCardStatus(paperId, n ? `🔍 Reviewing (${n} findings)` : "🔍 Reviewing…", "blue");
+    } else if (data.status === "completed") {
+      _stopCardPoll(paperId); localStorage.removeItem(_aiJobKey(paperId));
+      const posted = data.progress?.comments_posted || 0;
+      _setCardStatus(paperId, `✅ Done · ${posted} comment${posted !== 1 ? "s" : ""}`, "green");
+      if (btn) btn.disabled = false;
+    } else if (data.status === "failed") {
+      _stopCardPoll(paperId); localStorage.removeItem(_aiJobKey(paperId));
+      _setCardStatus(paperId, "⚠ Failed", "red");
+      if (btn) btn.disabled = false;
+    }
+  } catch { /* keep polling on network hiccup */ }
+}
+
+async function _triggerAiReview(paperId, overleafUrl) {
+  _stopCardPoll(paperId);
+  localStorage.removeItem(_aiJobKey(paperId));
+  const btn = document.getElementById(`ai-btn-${paperId}`);
+  if (btn) btn.disabled = true;
+  _setCardStatus(paperId, "⏳ Starting…", "blue");
+  try {
+    const res = await fetch(`${_AGENT_BASE}/api/v1/submissions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ overleaf_url: overleafUrl, add_comments: true }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Agent error ${res.status}`);
+    const jobId = data.job_id;
+    if (!jobId) throw new Error("No job_id from agent");
+    localStorage.setItem(_aiJobKey(paperId), jobId);
+    _pollCard(paperId, jobId);
+    _cardPollers[paperId] = setInterval(() => _pollCard(paperId, jobId), 4000);
+  } catch (err) {
+    _setCardStatus(paperId, "⚠ Failed", "red");
+    const btn2 = document.getElementById(`ai-btn-${paperId}`);
+    if (btn2) btn2.disabled = false;
+  }
+}
+
+function _resumeCardJobIfActive(paperId) {
+  const jobId = localStorage.getItem(_aiJobKey(paperId));
+  if (!jobId) return;
+  const btn = document.getElementById(`ai-btn-${paperId}`);
+  if (btn) btn.disabled = true;
+  _setCardStatus(paperId, "⏳ Resuming…", "blue");
+  _pollCard(paperId, jobId);
+  _cardPollers[paperId] = setInterval(() => _pollCard(paperId, jobId), 4000);
+}
 import {
   acceptAssignment,
   declineAssignment,
@@ -688,6 +770,13 @@ function renderPaperCards(containerId, papers, showEvaluate) {
     const overleafBtn = p.overleaf_link
       ? `<a href="${escapeHtml(p.overleaf_link)}" target="_blank" rel="noopener" class="btn btn-chip btn-chip-teal">Overleaf ↗</a>`
       : "";
+    const aiReviewBtn = p.overleaf_link
+      ? `<button id="ai-btn-${p.paper_id}" class="btn btn-chip btn-chip-ai mp-ai-review-btn"
+           data-paper-id="${p.paper_id}" data-overleaf-url="${escapeHtml(p.overleaf_link)}"
+           title="Run AI review and post inline comments to Overleaf">
+           ✨ AI Review
+         </button><span id="ai-badge-${p.paper_id}" style="display:none;"></span>`
+      : "";
     const reviewerActions = buildReviewerActions(p);
     const evaluateBtn = showEvaluate
       ? `<button class="btn btn-chip btn-chip-purple mp-evaluate-btn" data-paper-id="${p.paper_id}" data-paper-title="${escapeHtml(p.title)}">Evaluate Reviewer</button>`
@@ -706,6 +795,7 @@ function renderPaperCards(containerId, papers, showEvaluate) {
           </div>
           <div class="mp-card-actions">
             ${overleafBtn}
+            ${aiReviewBtn}
             <button class="btn btn-chip mp-view-btn" data-id="${p.paper_id}">View</button>
             ${reviewerActions}
             ${evaluateBtn}
@@ -717,6 +807,14 @@ function renderPaperCards(containerId, papers, showEvaluate) {
   container.querySelectorAll(".mp-view-btn").forEach((btn) => {
     btn.addEventListener("click", () => showPaperDetails(btn.dataset.id));
   });
+
+  // Wire AI Review buttons and resume any running jobs
+  container.querySelectorAll(".mp-ai-review-btn").forEach((btn) => {
+    const { paperId, overleafUrl } = btn.dataset;
+    btn.addEventListener("click", () => _triggerAiReview(paperId, overleafUrl));
+    _resumeCardJobIfActive(paperId);
+  });
+
   wireReviewerButtons(container);
   wireEvaluateButtons(container);
 }

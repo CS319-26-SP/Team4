@@ -275,6 +275,7 @@ async def create_paper(
     if payload.overleaf_link:
         bg.add_task(_fill_paper_from_overleaf, paper.paper_id, payload.overleaf_link)
         bg.add_task(_run_reference_check, paper.paper_id, payload.overleaf_link)
+        bg.add_task(_run_empirical_check, paper.paper_id, payload.overleaf_link)
 
     return paper
 
@@ -283,6 +284,7 @@ async def create_paper(
 async def update_paper(
     paper_id: UUID,
     payload: PaperUpdate,
+    bg: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
@@ -296,12 +298,19 @@ async def update_paper(
     if current_user.user_id not in paper.author_ids:
         raise HTTPException(status_code=403, detail="Not authorized to edit this paper")
 
+    previous_overleaf_link = paper.overleaf_link
     update_data = payload.dict(exclude_unset=True)
     for key, value in update_data.items():
         setattr(paper, key, value)
 
     await db.commit()
     await db.refresh(paper)
+
+    # If Overleaf link was newly set or changed, kick off background enrichments.
+    if payload.overleaf_link and payload.overleaf_link != previous_overleaf_link:
+        bg.add_task(_fill_paper_from_overleaf, paper.paper_id, payload.overleaf_link)
+        bg.add_task(_run_reference_check, paper.paper_id, payload.overleaf_link)
+        bg.add_task(_run_empirical_check, paper.paper_id, payload.overleaf_link)
     return paper
 
 
@@ -398,6 +407,7 @@ async def trigger_empirical_check(
 @router.post("/{paper_id}/upload")
 async def upload_paper_file(
     paper_id: UUID,
+    bg: BackgroundTasks,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
@@ -425,5 +435,11 @@ async def upload_paper_file(
     paper.file_path = file_path
     paper.file_name = file.filename
     await db.commit()
+
+    # If the paper also has an Overleaf source, run the automated checks after upload.
+    if paper.overleaf_link:
+        bg.add_task(_fill_paper_from_overleaf, paper.paper_id, paper.overleaf_link)
+        bg.add_task(_run_reference_check, paper.paper_id, paper.overleaf_link)
+        bg.add_task(_run_empirical_check, paper.paper_id, paper.overleaf_link)
     
     return {"detail": "File uploaded successfully", "filename": file.filename, "file_path": file_path}

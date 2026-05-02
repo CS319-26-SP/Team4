@@ -1,8 +1,15 @@
-import { getPaperDetails } from "../services/lab-api.js";
+import { getPaperDetails, triggerEmpiricalCheck, triggerReferenceCheck } from "../services/lab-api.js";
 
 let previousSection = "overview";
+let _empiricalPollTimer = null;
+let _referencePollTimer = null;
+let _autoPoller = null;
 
 export async function showPaperDetails(paperId) {
+  stopAutoPoller();
+  stopEmpiricalPolling();
+  stopReferencePolling();
+
   // Save the currently active section to know where to return
   const activeLink = document.querySelector(".sidebar-link.active");
   if (activeLink && activeLink.dataset.section) {
@@ -78,6 +85,9 @@ function renderPaper(paper) {
   const overleafLink = document.getElementById("pd-overleaf-link");
   const aiReviewBtn = document.getElementById("pd-ai-review-btn");
 
+  renderEmpiricalCheck(paper.empirical_check_results, !!paper.overleaf_link, paper.paper_id);
+  renderReferenceFindings(paper.reference_findings, !!paper.overleaf_link, paper.paper_id);
+
   if (paper.overleaf_link) {
     overleafCard.style.display = "block";
     overleafLink.href = paper.overleaf_link;
@@ -93,12 +103,498 @@ function renderPaper(paper) {
 
     // Resume polling if a job was running before the page refresh
     resumeJobIfActive(paper.paper_id, freshBtn);
+
+    // Auto-poll if either check is still pending
+    const empMissing = !Array.isArray(paper.empirical_check_results) || paper.empirical_check_results.length === 0;
+    const refMissing = !Array.isArray(paper.reference_findings) || paper.reference_findings.length === 0;
+    if (empMissing || refMissing) {
+      startAutoPoller(paper.paper_id, paper.empirical_check_results, paper.reference_findings);
+    }
   } else {
     overleafCard.style.display = "none";
   }
 }
 
+function stopEmpiricalPolling() {
+  if (_empiricalPollTimer) {
+    clearInterval(_empiricalPollTimer);
+    _empiricalPollTimer = null;
+  }
+}
+
+function startEmpiricalPolling({ paperId, previousSignature = null, buttonEl = null, maxMs = 10 * 60 * 1000 }) {
+  stopEmpiricalPolling();
+
+  const startedAt = Date.now();
+  const tick = async () => {
+    if (Date.now() - startedAt > maxMs) {
+      stopEmpiricalPolling();
+      if (buttonEl) buttonEl.disabled = false;
+      setEmpiricalStatus("SIGSOFT check: still running. Refresh later.", "blue");
+      return;
+    }
+
+    try {
+      const paper = await getPaperDetails(paperId);
+      const sig = signature(paper?.empirical_check_results);
+      if (paper?.empirical_check_results && sig && sig !== previousSignature) {
+        stopEmpiricalPolling();
+        if (buttonEl) buttonEl.disabled = false;
+        setEmpiricalStatus("SIGSOFT check: completed.", "green");
+        renderEmpiricalCheck(paper.empirical_check_results, !!paper.overleaf_link, paper.paper_id);
+      }
+    } catch (_) {
+      // Keep polling; transient errors are ok.
+    }
+  };
+
+  // Run immediately and then poll.
+  tick();
+  _empiricalPollTimer = setInterval(tick, 15000);
+}
+
+function setEmpiricalStatus(text, color) {
+  const el = document.getElementById("pd-empirical-check-status");
+  if (!el) return;
+  const styles = STATUS_COLORS[color] || { bg: "var(--bg-secondary, #f8fafc)", text: "var(--text-primary)" };
+  el.textContent = text;
+  el.style.display = "block";
+  el.style.background = styles.bg;
+  el.style.color = styles.text;
+}
+
+function signature(obj) {
+  try {
+    return JSON.stringify(obj ?? null);
+  } catch (_) {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Reference check polling + rendering
+// ---------------------------------------------------------------------------
+
+function stopReferencePolling() {
+  if (_referencePollTimer) {
+    clearInterval(_referencePollTimer);
+    _referencePollTimer = null;
+  }
+}
+
+function startReferencePolling({ paperId, previousSignature = null, buttonEl = null, maxMs = 10 * 60 * 1000 }) {
+  stopReferencePolling();
+  const startedAt = Date.now();
+  const tick = async () => {
+    if (Date.now() - startedAt > maxMs) {
+      stopReferencePolling();
+      if (buttonEl) buttonEl.disabled = false;
+      setRefStatus("Reference check: still running. Refresh later.", "blue");
+      return;
+    }
+    try {
+      const paper = await getPaperDetails(paperId);
+      const sig = signature(paper?.reference_findings);
+      if (sig !== null && sig !== previousSignature) {
+        stopReferencePolling();
+        if (buttonEl) buttonEl.disabled = false;
+        setRefStatus("Reference check: completed.", "green");
+        renderReferenceFindings(paper.reference_findings, !!paper.overleaf_link, paper.paper_id);
+      }
+    } catch (_) {}
+  };
+  tick();
+  _referencePollTimer = setInterval(tick, 15000);
+}
+
+function setRefStatus(text, color) {
+  const el = document.getElementById("pd-ref-check-status");
+  if (!el) return;
+  const styles = STATUS_COLORS[color] || { bg: "var(--bg-secondary, #f8fafc)", text: "var(--text-primary)" };
+  el.textContent = text;
+  el.style.display = "block";
+  el.style.background = styles.bg;
+  el.style.color = styles.text;
+}
+
+function renderReferenceFindings(findings, hasOverleaf, paperId) {
+  const statusEl = document.getElementById("pd-ref-check-status");
+  const cardEl = document.getElementById("pd-ref-card");
+  const warningEl = document.getElementById("pd-ref-warning");
+  const listEl = document.getElementById("pd-ref-list");
+  const runBtn = document.getElementById("pd-ref-run-btn");
+
+  if (!cardEl || !listEl) return;
+  listEl.innerHTML = "";
+
+  if (!hasOverleaf) {
+    stopReferencePolling();
+    if (statusEl) statusEl.style.display = "none";
+    cardEl.style.display = "none";
+    return;
+  }
+
+  cardEl.style.display = "block";
+  if (runBtn) runBtn.disabled = false;
+
+  // Wire Re-run button (clone to remove stale listeners)
+  if (runBtn) {
+    const clone = runBtn.cloneNode(true);
+    runBtn.parentNode.replaceChild(clone, runBtn);
+    clone.addEventListener("click", async () => {
+      clone.disabled = true;
+      stopAutoPoller();
+      setRefStatus("Reference check: starting…", "blue");
+      const prevSig = signature(findings);
+      try {
+        await triggerReferenceCheck(paperId);
+        setRefStatus("Reference check: running…", "blue");
+        startReferencePolling({ paperId, previousSignature: prevSig, buttonEl: clone });
+      } catch (err) {
+        clone.disabled = false;
+        setRefStatus(`Reference check: failed to start — ${err.message || "unknown error"}`, "red");
+      }
+    });
+  }
+
+  if (!Array.isArray(findings) || findings.length === 0) {
+    if (warningEl) warningEl.style.display = "none";
+    const emptyEl = document.createElement("p");
+    emptyEl.textContent = "No reference issues found.";
+    emptyEl.style.cssText = "color:var(--text-secondary); font-size:.875rem; margin:0;";
+    listEl.appendChild(emptyEl);
+    if (statusEl) statusEl.style.display = "none";
+    return;
+  }
+
+  const failCount = findings.filter((f) => f.status === "fail" || f.status === "invalid").length;
+  if (warningEl) {
+    if (failCount > 0) {
+      warningEl.textContent = `${failCount} reference(s) could not be verified on Crossref.`;
+      warningEl.style.display = "block";
+    } else {
+      warningEl.style.display = "none";
+    }
+  }
+
+  for (const finding of findings) {
+    const item = document.createElement("div");
+    item.style.cssText = "padding:10px 14px; border-radius:8px; border:1px solid var(--border-card); background:var(--bg-page); font-size:.875rem;";
+
+    const header = document.createElement("div");
+    header.style.cssText = "display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:4px;";
+
+    const keyEl = document.createElement("span");
+    keyEl.textContent = finding.citation_key || finding.raw_entry || "Unknown";
+    keyEl.style.fontWeight = "600";
+
+    const statusNorm = (finding.status || "uncertain").toUpperCase();
+    const badge = makeStatusBadge(statusNorm === "VALID" ? "PASS" : statusNorm === "INVALID" ? "FAIL" : statusNorm);
+
+    header.appendChild(keyEl);
+    header.appendChild(badge);
+    item.appendChild(header);
+
+    if (finding.extracted_title) {
+      const t = document.createElement("div");
+      t.textContent = `Searched: "${finding.extracted_title}"`;
+      t.style.cssText = "color:var(--text-secondary); margin-bottom:4px;";
+      item.appendChild(t);
+    }
+
+    if (finding.reason) {
+      const r = document.createElement("div");
+      r.textContent = finding.reason;
+      r.style.color = "var(--text-secondary)";
+      item.appendChild(r);
+    }
+
+    if (finding.matched_url) {
+      const a = document.createElement("a");
+      a.href = finding.matched_url;
+      a.target = "_blank";
+      a.textContent = "View on Crossref →";
+      a.style.cssText = "font-size:.8rem; color:var(--color-info,#2563eb); display:block; margin-top:6px;";
+      item.appendChild(a);
+    }
+
+    listEl.appendChild(item);
+  }
+
+  if (statusEl) statusEl.style.display = "none";
+}
+
+// ---------------------------------------------------------------------------
+// Combined auto-poller — starts on page load when checks are pending
+// ---------------------------------------------------------------------------
+
+function stopAutoPoller() {
+  if (_autoPoller) {
+    clearInterval(_autoPoller);
+    _autoPoller = null;
+  }
+}
+
+function startAutoPoller(paperId, initialEmpResults, initialRefFindings) {
+  stopAutoPoller();
+  const startedAt = Date.now();
+  let empSig = signature(initialEmpResults);
+  let refSig = signature(initialRefFindings);
+  const empWasMissing = !Array.isArray(initialEmpResults) || initialEmpResults.length === 0;
+  const refWasMissing = !Array.isArray(initialRefFindings) || initialRefFindings.length === 0;
+  let empDone = !empWasMissing;
+  let refDone = !refWasMissing;
+
+  if (empWasMissing) setEmpiricalStatus("SIGSOFT check: running…", "blue");
+  if (refWasMissing) setRefStatus("Reference check: running…", "blue");
+
+  const tick = async () => {
+    if (Date.now() - startedAt > 5 * 60 * 1000) {
+      stopAutoPoller();
+      return;
+    }
+    try {
+      const paper = await getPaperDetails(paperId);
+      const newEmpSig = signature(paper?.empirical_check_results);
+      const newRefSig = signature(paper?.reference_findings);
+
+      if (!empDone && newEmpSig !== empSig && Array.isArray(paper?.empirical_check_results) && paper.empirical_check_results.length > 0) {
+        empSig = newEmpSig;
+        empDone = true;
+        setEmpiricalStatus("SIGSOFT check: completed.", "green");
+        renderEmpiricalCheck(paper.empirical_check_results, !!paper.overleaf_link, paper.paper_id);
+      }
+
+      if (!refDone && newRefSig !== refSig && Array.isArray(paper?.reference_findings) && paper.reference_findings.length > 0) {
+        refSig = newRefSig;
+        refDone = true;
+        setRefStatus("Reference check: completed.", "green");
+        renderReferenceFindings(paper.reference_findings, !!paper.overleaf_link, paper.paper_id);
+      }
+
+      if (empDone && refDone) stopAutoPoller();
+    } catch (_) {}
+  };
+
+  tick();
+  _autoPoller = setInterval(tick, 15000);
+}
+
+function renderEmpiricalCheck(results, hasOverleaf, paperId) {
+  const statusEl = document.getElementById("pd-empirical-check-status");
+  const cardEl = document.getElementById("pd-empirical-card");
+  const summaryEl = document.getElementById("pd-empirical-summary");
+  const listEl = document.getElementById("pd-empirical-list");
+  const runBtn = document.getElementById("pd-empirical-run-btn");
+
+  if (!statusEl || !cardEl || !summaryEl || !listEl) return;
+
+  listEl.innerHTML = "";
+  summaryEl.textContent = "";
+
+  if (!hasOverleaf) {
+    stopEmpiricalPolling();
+    if (runBtn) runBtn.disabled = true;
+    statusEl.style.display = "none";
+    cardEl.style.display = "none";
+    return;
+  }
+
+  // Ensure card is visible (even if not run yet) when an Overleaf source exists.
+  cardEl.style.display = "block";
+  if (runBtn) runBtn.disabled = false;
+
+  // Wire the re-run button (clone to remove old listeners).
+  if (runBtn) {
+    const clone = runBtn.cloneNode(true);
+    runBtn.parentNode.replaceChild(clone, runBtn);
+    clone.addEventListener("click", async () => {
+      clone.disabled = true;
+      stopAutoPoller();
+      setEmpiricalStatus("SIGSOFT check: starting…", "blue");
+      const prevSig = signature(results);
+      try {
+        await triggerEmpiricalCheck(paperId);
+        setEmpiricalStatus("SIGSOFT check: running…", "blue");
+        startEmpiricalPolling({ paperId, previousSignature: prevSig, buttonEl: clone });
+      } catch (err) {
+        clone.disabled = false;
+        setEmpiricalStatus(`SIGSOFT check: failed to start — ${err.message || "unknown error"}`, "red");
+      }
+    });
+  }
+
+  if (!Array.isArray(results) || results.length === 0) {
+    summaryEl.textContent = "Not run yet. Click Re-run to start the SIGSOFT check.";
+    listEl.innerHTML = "";
+    statusEl.style.display = "none";
+    return;
+  }
+
+  // Hide the status banner once we have results.
+  statusEl.style.display = "none";
+
+  const standardNames = results.map((r) => r?.standard_name).filter(Boolean);
+  const flatChecks = results.flatMap((r) => (Array.isArray(r?.checks) ? r.checks : []));
+  const totals = countCheckStatuses(flatChecks);
+  summaryEl.textContent =
+    `Required standards: ${standardNames.join(", ")} · ` +
+    `Essential/Desirable checks: ${totals.total} ` +
+    `(PASS ${totals.PASS}, FAIL ${totals.FAIL}, UNCERTAIN ${totals.UNCERTAIN})`;
+
+  for (const standard of results) {
+    const checks = Array.isArray(standard?.checks) ? standard.checks : [];
+    const essential = checks.filter((c) => c?.severity === "Essential");
+    const desirable = checks.filter((c) => c?.severity === "Desirable");
+
+    const essentialCounts = countCheckStatuses(essential);
+    const desirableCounts = countCheckStatuses(desirable);
+
+    const overall =
+      essentialCounts.FAIL > 0 ? "FAIL" : essentialCounts.UNCERTAIN > 0 ? "UNCERTAIN" : "PASS";
+
+    const details = document.createElement("details");
+    details.style.border = "1px solid var(--border-card)";
+    details.style.borderRadius = "10px";
+    details.style.padding = "12px 14px";
+    details.style.background = "var(--bg-page)";
+
+    const summary = document.createElement("summary");
+    summary.style.cursor = "pointer";
+    summary.style.listStyle = "none";
+    summary.style.display = "flex";
+    summary.style.alignItems = "center";
+    summary.style.justifyContent = "space-between";
+    summary.style.gap = "10px";
+
+    const left = document.createElement("div");
+    left.style.minWidth = "0";
+
+    const title = document.createElement("div");
+    title.textContent = standard?.standard_name || "SIGSOFT Standard";
+    title.style.fontWeight = "600";
+    title.style.marginBottom = "2px";
+
+    const meta = document.createElement("div");
+    meta.style.fontSize = ".8rem";
+    meta.style.color = "var(--text-secondary)";
+    meta.textContent =
+      `Essential: PASS ${essentialCounts.PASS}, FAIL ${essentialCounts.FAIL}, UNCERTAIN ${essentialCounts.UNCERTAIN}` +
+      ` · Desirable: PASS ${desirableCounts.PASS}, FAIL ${desirableCounts.FAIL}, UNCERTAIN ${desirableCounts.UNCERTAIN}`;
+
+    left.appendChild(title);
+    left.appendChild(meta);
+
+    const badge = makeStatusBadge(overall);
+    summary.appendChild(left);
+    summary.appendChild(badge);
+
+    details.appendChild(summary);
+
+    const body = document.createElement("div");
+    body.style.marginTop = "12px";
+    body.style.display = "flex";
+    body.style.flexDirection = "column";
+    body.style.gap = "8px";
+
+    for (const check of checks) {
+      const row = document.createElement("div");
+      row.style.display = "flex";
+      row.style.alignItems = "flex-start";
+      row.style.justifyContent = "space-between";
+      row.style.gap = "12px";
+      row.style.padding = "10px 12px";
+      row.style.border = "1px solid var(--border-card)";
+      row.style.borderRadius = "10px";
+      row.style.background = "var(--bg-card)";
+
+      const main = document.createElement("div");
+      main.style.minWidth = "0";
+      main.style.flex = "1";
+
+      const line1 = document.createElement("div");
+      line1.style.display = "flex";
+      line1.style.alignItems = "center";
+      line1.style.gap = "8px";
+      line1.style.flexWrap = "wrap";
+
+      const id = document.createElement("span");
+      id.textContent = check?.id ? `${check.id}` : "";
+      id.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+      id.style.fontSize = ".78rem";
+      id.style.color = "var(--text-secondary)";
+
+      const sev = document.createElement("span");
+      sev.textContent = check?.severity || "";
+      sev.style.fontSize = ".78rem";
+      sev.style.color = "var(--text-secondary)";
+
+      const criterion = document.createElement("div");
+      criterion.textContent = check?.criterion || "";
+      criterion.style.fontWeight = "500";
+      criterion.style.marginTop = "4px";
+      criterion.style.wordBreak = "break-word";
+
+      const evidence = document.createElement("div");
+      evidence.textContent = check?.evidence ? `Evidence: ${check.evidence}` : "";
+      evidence.style.marginTop = "6px";
+      evidence.style.fontSize = ".82rem";
+      evidence.style.color = "var(--text-secondary)";
+      evidence.style.wordBreak = "break-word";
+
+      line1.appendChild(makeStatusBadge(check?.status));
+      if (id.textContent) line1.appendChild(id);
+      if (sev.textContent) line1.appendChild(sev);
+
+      main.appendChild(line1);
+      main.appendChild(criterion);
+      if (evidence.textContent) main.appendChild(evidence);
+
+      row.appendChild(main);
+      body.appendChild(row);
+    }
+
+    details.appendChild(body);
+    listEl.appendChild(details);
+  }
+}
+
+function countCheckStatuses(checks) {
+  const out = { PASS: 0, FAIL: 0, UNCERTAIN: 0, total: 0 };
+  for (const c of checks) {
+    const s = c?.status;
+    if (s === "PASS" || s === "FAIL" || s === "UNCERTAIN") {
+      out[s] += 1;
+      out.total += 1;
+    }
+  }
+  return out;
+}
+
+function makeStatusBadge(status) {
+  const normalized = status === "PASS" || status === "FAIL" || status === "UNCERTAIN" ? status : "UNCERTAIN";
+  const color =
+    normalized === "PASS" ? STATUS_COLORS.green : normalized === "FAIL" ? STATUS_COLORS.red : STATUS_COLORS.blue;
+  const el = document.createElement("span");
+  el.textContent = normalized;
+  el.style.display = "inline-flex";
+  el.style.alignItems = "center";
+  el.style.gap = "6px";
+  el.style.padding = "3px 8px";
+  el.style.borderRadius = "999px";
+  el.style.fontSize = ".75rem";
+  el.style.fontWeight = "600";
+  el.style.background = color.bg;
+  el.style.color = color.text;
+  el.style.whiteSpace = "nowrap";
+  return el;
+}
+
 function goBack() {
+  stopAutoPoller();
+  stopEmpiricalPolling();
+  stopReferencePolling();
+  stopPolling();
   // Hide all sections
   document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
   

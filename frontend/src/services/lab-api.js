@@ -325,6 +325,16 @@ export async function getPaperDetails(paperId) {
   return apiRequest(`/auth/papers/${paperId}`);
 }
 
+/** POST /auth/papers/{paper_id}/empirical-check */
+export async function triggerEmpiricalCheck(paperId) {
+  return apiRequest(`/auth/papers/${paperId}/empirical-check`, { method: "POST" });
+}
+
+/** POST /auth/papers/{paper_id}/check-references */
+export async function triggerReferenceCheck(paperId) {
+  return apiRequest(`/auth/papers/${paperId}/check-references`, { method: "POST" });
+}
+
 /** GET /venues */
 export async function getVenues() {
   return apiRequest("/venues");

@@ -73,6 +73,11 @@ app.add_middleware(
 app.include_router(router, prefix="/api/v1")
 
 
+@app.get("/api/v1/health")
+async def health() -> dict:
+    return {"status": "ok"}
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(

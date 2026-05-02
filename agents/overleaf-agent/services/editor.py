@@ -247,11 +247,31 @@ async def select_text_in_editor(page: Page, anchor_text: str, line_hint: int | N
     return bool(selected)
 
 
+async def _select_text_via_find(page: Page, anchor_text: str) -> bool:
+    anchor_text = (anchor_text or "").strip()
+    if not anchor_text:
+        return False
+
+    try:
+        await page.keyboard.press(_shortcut("f"))
+        await page.wait_for_timeout(200)
+        await page.keyboard.type(anchor_text)
+        await page.wait_for_timeout(200)
+        await page.keyboard.press("Enter")
+        await page.wait_for_timeout(200)
+        await page.keyboard.press("Escape")
+        return True
+    except Exception:
+        return False
+
+
 async def post_comment_with_verification(page: Page, finding: ReviewFinding, max_retries: int = 3) -> bool:
     comment_text = _comment_text_for_finding(finding)
 
     for attempt in range(max_retries):
         selected = await select_text_in_editor(page, finding.target_text, None)
+        if not selected:
+            selected = await _select_text_via_find(page, finding.target_text)
         print(f"[editor]   attempt {attempt+1}: select_text={selected}")
         if not selected:
             await page.wait_for_timeout(250)
@@ -762,9 +782,8 @@ async def _is_comment_composer_open(page: Page) -> bool:
         "textarea[aria-label*='comment' i]",
         "div[role='dialog'] textarea",
         "[data-testid*='comment' i] textarea",
-        "[aria-label*='comment editor' i]",
-        "div[role='dialog'] [contenteditable='true']",
-        "[contenteditable='true'][aria-label*='comment' i]",
+        # Only check contenteditable inside known review/dialog containers — never bare.
+        "div[role='dialog'] [contenteditable='true']:not(.cm-content):not(.cm-line)",
     ]
 
     for selector in composer_selectors:
@@ -877,16 +896,19 @@ async def _open_overleaf_comment_composer(page: Page) -> bool:
 
 
 async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
+    # IMPORTANT: Only target <textarea> elements — never contenteditable divs.
+    # A bare [contenteditable='true'] selector matches the CM6 editor (.cm-content)
+    # and fill() would overwrite the entire LaTeX source file.
     text_input_selectors = [
         "textarea.review-panel-add-comment-textarea",
         "textarea[placeholder*='comment' i]",
         "textarea[aria-label*='comment' i]",
-        # NOTE: never use a bare [contenteditable='true'] here — it matches the CM6
-        # editor (.cm-content) and fill() would overwrite the entire LaTeX source.
-        "[contenteditable='true'][aria-label*='comment' i]",
+        "div[role='dialog'] textarea",
+        "[data-testid*='comment' i] textarea",
     ]
 
     filled = False
+    selector_stats: list[str] = []
     for selector in text_input_selectors:
         locator = page.locator(selector)
         try:
@@ -894,27 +916,49 @@ async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
         except Exception:
             continue
 
+        visible_count = 0
+
         for index in range(count):
             target = locator.nth(index)
             try:
                 if not await target.is_visible():
                     continue
+                visible_count += 1
+                flags = await target.evaluate(
+                    """
+                    el => {
+                        const label = (el.getAttribute('aria-label') || '').toLowerCase();
+                        const placeholder = (el.getAttribute('placeholder') || '').toLowerCase();
+                        const cls = (el.className || '').toLowerCase();
+                        const hasCommentHint = cls.includes('review-panel-add-comment-textarea')
+                            || label.includes('comment')
+                            || placeholder.includes('comment');
+                        const inEditor = el.closest('.cm-editor') !== null || el.classList.contains('cm-content');
+                        return { hasCommentHint, inEditor };
+                    }
+                    """
+                )
+                if flags.get("inEditor") and not flags.get("hasCommentHint"):
+                    continue
                 await target.click()
                 await page.wait_for_timeout(100)
-                tag_name = await target.evaluate("el => el.tagName.toLowerCase()")
-                if tag_name == "textarea":
-                    await target.fill(comment_text)
-                else:
-                    await target.fill("")
-                    await page.keyboard.type(comment_text)
+                await target.fill(comment_text)
                 filled = True
                 break
             except Exception:
                 continue
         if filled:
             break
+        if count:
+            selector_stats.append(f"{selector} total={count} visible={visible_count}")
 
     if not filled:
+        if selector_stats:
+            print("[editor] comment textarea not found; selectors:")
+            for stat in selector_stats:
+                print(f"[editor]   {stat}")
+        else:
+            print("[editor] comment textarea not found; no selectors matched")
         return False
 
     submit_selectors = [
@@ -927,7 +971,10 @@ async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
 
     if await _click_first_visible(page, submit_selectors):
         await page.wait_for_timeout(700)
-        return not await _is_comment_composer_open(page)
+        closed = not await _is_comment_composer_open(page)
+        if not closed:
+            print("[editor] submit click did not close composer")
+        return closed
 
     for shortcut in ["Meta+Enter", "Control+Enter"]:
         try:
@@ -937,6 +984,8 @@ async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
                 return True
         except Exception:
             continue
+
+    print("[editor] submit failed: no submit button and shortcuts did not close composer")
 
     return False
 

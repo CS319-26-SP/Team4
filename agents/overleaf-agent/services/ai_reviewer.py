@@ -43,7 +43,15 @@ def _build_review_prompt(
     crossref_status: list,
 ) -> str:
     memory_str = json.dumps(paper_memory, indent=2, ensure_ascii=False)
-    crossref_str = json.dumps(crossref_status, indent=2, ensure_ascii=False)
+    crossref_str = json.dumps(crossref_status[:10], indent=2, ensure_ascii=False)  # cap to 10 entries
+    # Truncate to avoid exceeding input token limits (each char ~0.25 tokens)
+    if len(memory_str) > 3000:
+        memory_str = memory_str[:3000] + "...[truncated]"
+    if len(crossref_str) > 2000:
+        crossref_str = crossref_str[:2000] + "...[truncated]"
+    chunk_text = latex_chunk[:8000]  # hard cap — prevents 500s from oversized prompts
+    if len(latex_chunk) > 8000:
+        chunk_text += "\n...[chunk truncated for length]"
 
     return f"""You are an autonomous, highly rigorous Academic Peer Review Agent. Your sole function is to review sections of a LaTeX manuscript and generate highly specific, actionable comments.
 
@@ -56,21 +64,17 @@ YOUR MANDATE:
 - Analyze the text for logical consistency, structural flow, grammatical accuracy, and citation validity.
 - If the [CROSSREF STATUS] flags a reference as invalid or hallucinated, you MUST generate a comment targeting that specific citation warning the author.
 - Do not make generic statements like "Great paragraph." Every comment must address a specific, fixable issue.
-- Be extremely thorough — generate a comment for EVERY issue you find, no matter how minor.
-- Cover all four dimensions for every paragraph: logic errors, structural weaknesses, grammar/style issues, and citation problems.
-- A typical dense academic paragraph should yield 2-5 findings. A chunk with 10 paragraphs should yield 20-50 findings. More is always better.
-- The presence of the `suggestion` field MUST NOT reduce your finding count. Write the suggestion for each finding after you decide to flag it — do not skip findings to reduce your suggestion workload.
+- Be thorough — generate a comment for every meaningful issue you find.
+- Cover all four dimensions: logic errors, structural weaknesses, grammar/style issues, and citation problems.
+- A typical dense academic paragraph should yield 2-4 findings.
 - If there are no issues in the current chunk, output an empty JSON array: []
 
 CRITICAL RULE FOR suggestion — every comment MUST have a concrete, specific fix in the `suggestion` field:
-- NEVER reduce the number of findings to avoid writing suggestions. You must generate a suggestion for EVERY finding, no matter how many findings there are. Volume of findings is non-negotiable.
 - BAD suggestion: "Fix the citation format."
 - GOOD suggestion: "Change '\\cite{{smith}}' to '\\citep{{smith}}' so the citation is properly enclosed in parentheses."
 - BAD suggestion: "Improve the wording."
 - GOOD suggestion: "Change 'The results are showing that accuracy improves' to 'The results demonstrate that accuracy improves' for active voice and a stronger academic tone."
-- BAD suggestion: "Add more detail here."
-- GOOD suggestion: "After 'aggressive quantization of neural weights', add a sentence specifying the target bit-width (e.g., INT8) and its measured accuracy/latency trade-off."
-- For structural issues: give an explicit restructuring or insertion instruction (e.g. "Move this paragraph after the methodology section so the reader has context before seeing results.").
+- For structural issues: give an explicit restructuring or insertion instruction.
 
 OUTPUT CONSTRAINTS (ABSOLUTE FATAL ERROR IF VIOLATED):
 - You must output ONLY a valid JSON array of objects.
@@ -93,7 +97,7 @@ If you fail to follow this JSON structure exactly, the injection pipeline will c
 {crossref_str}
 
 [CURRENT TEX CHUNK] (Section: "{chunk_label}", File: "{file_name}", Lines starting at: {start_line}, Chunk {chunk_index}/{chunk_total})
-{latex_chunk}"""
+{chunk_text}"""
 
 
 def _crossref_status_for_chunk(chunk_text: str, all_crossref_findings: list) -> list:
@@ -236,6 +240,9 @@ async def generate_review_for_files(files: list[tuple[str, str]]) -> dict:
 
     all_findings: list[ReviewFinding] = []
 
+    _MAX_RETRIES = 3
+    _RETRY_DELAYS = [2, 4, 8]  # seconds between retries
+
     for index, chunk in enumerate(all_chunks, start=1):
         crossref_status = _crossref_status_for_chunk(chunk.text, crossref_findings)
         prompt = _build_review_prompt(
@@ -251,11 +258,27 @@ async def generate_review_for_files(files: list[tuple[str, str]]) -> dict:
 
         print(f"[reviewer] chunk {index}/{len(all_chunks)}: '{chunk.section_name}' ({len(chunk.text)} chars)", flush=True)
 
-        try:
-            text = await ai_provider.generate_text(prompt)
-        except Exception as e:
-            print(f"[reviewer] AI provider error on chunk {index}: {e}", flush=True)
-            text = "[]"
+        text = "[]"
+        for attempt in range(1, _MAX_RETRIES + 1):
+            try:
+                text = await ai_provider.generate_text(prompt)
+                break  # success — exit retry loop
+            except Exception as e:
+                err_str = str(e)
+                is_transient = any(
+                    code in err_str for code in ("500", "503", "INTERNAL", "UNAVAILABLE", "overloaded")
+                )
+                if attempt < _MAX_RETRIES and is_transient:
+                    delay = _RETRY_DELAYS[attempt - 1]
+                    print(
+                        f"[reviewer] chunk {index} attempt {attempt}/{_MAX_RETRIES} failed ({e}) — "
+                        f"retrying in {delay}s...",
+                        flush=True,
+                    )
+                    await _asyncio.sleep(delay)
+                else:
+                    print(f"[reviewer] AI provider error on chunk {index}: {e}", flush=True)
+                    break  # permanent error or out of retries — skip chunk
 
         chunk_findings = _parse_chunk_findings(text, chunk)
         print(f"[reviewer] chunk {index}: {len(chunk_findings)} finding(s)", flush=True)
