@@ -12,6 +12,8 @@ import {
   updatePaperStatus,
 } from "./papers.js";
 
+const _AGENT_BASE = import.meta.env.VITE_AGENT_BASE ?? "http://localhost:8001";
+
 let inited = false;
 let venuesLoaded = false;
 
@@ -76,6 +78,7 @@ function collectCoAuthors() {
 
 function wireForm() {
   document.getElementById("sp-coauthor-add")?.addEventListener("click", () => addCoAuthorRow());
+  document.getElementById("sp-overleaf")?.addEventListener("blur", fetchFromOverleaf);
 
   const form = document.getElementById("submit-paper-form");
   form?.addEventListener("submit", (e) => {
@@ -86,6 +89,68 @@ function wireForm() {
   document.getElementById("sp-save-draft")?.addEventListener("click", () => {
     handleSave({ submit: false });
   });
+}
+
+async function fetchFromOverleaf() {
+  const urlInput = document.getElementById("sp-overleaf");
+  const url = urlInput?.value.trim();
+  if (!url) return;
+  if (!url.startsWith("https://www.overleaf.com/")) {
+    setFetchStatus("Must be a valid Overleaf URL (https://www.overleaf.com/...).", "var(--color-error, #e53)");
+    return;
+  }
+
+  if (urlInput) urlInput.disabled = true;
+  setFetchStatus("Fetching metadata from Overleaf…", "var(--color-info, #2563eb)");
+
+  try {
+    const resp = await fetch(`${_AGENT_BASE}/api/v1/quick-metadata`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ overleaf_url: url }),
+    });
+    if (!resp.ok) throw new Error(`Agent error ${resp.status}`);
+    const meta = await resp.json();
+
+    let filled = 0;
+
+    const titleEl = document.getElementById("sp-title");
+    if (titleEl && !titleEl.value.trim() && meta.title) { titleEl.value = meta.title; filled++; }
+
+    const descEl = document.getElementById("sp-desc");
+    if (descEl && !descEl.value.trim() && meta.abstract) { descEl.value = meta.abstract; filled++; }
+
+    const subjectEl = document.getElementById("sp-subject");
+    if (subjectEl && !subjectEl.value.trim() && meta.subject_area) { subjectEl.value = meta.subject_area; filled++; }
+
+    if (meta.authors?.length) {
+      const list = document.getElementById("sp-coauthors");
+      if (list) list.innerHTML = "";
+      for (const author of meta.authors) {
+        const name = typeof author === "object" ? (author.name || "") : String(author);
+        const email = typeof author === "object" ? (author.email || "") : "";
+        if (name.trim()) addCoAuthorRow({ name: name.trim(), email: email.trim() });
+      }
+      filled++;
+    }
+
+    setFetchStatus(
+      filled ? `Filled ${filled} field${filled !== 1 ? "s" : ""} from Overleaf. Review and edit as needed.`
+             : "No metadata found — fill the fields manually.",
+      filled ? "var(--color-success, #16a34a)" : "var(--text-secondary)"
+    );
+  } catch {
+    setFetchStatus("Could not fetch metadata. Check the URL or try again later.", "var(--color-error, #e53)");
+  } finally {
+    if (urlInput) urlInput.disabled = false;
+  }
+}
+
+function setFetchStatus(msg, color) {
+  const el = document.getElementById("sp-fetch-status");
+  if (!el) return;
+  el.textContent = msg;
+  el.style.color = color || "var(--text-secondary)";
 }
 
 function readFormPayload() {
@@ -151,6 +216,7 @@ function resetForm() {
   const list = document.getElementById("sp-coauthors");
   if (list) list.innerHTML = "";
   addCoAuthorRow();
+  setFetchStatus("", "");
 }
 
 // ── UI helpers ────────────────────────────────────────────────────────────

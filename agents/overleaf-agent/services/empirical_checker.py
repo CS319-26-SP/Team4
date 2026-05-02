@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -34,16 +35,21 @@ STANDARD_FILES: dict[str, str] = {
 }
 
 _MD_INLINE_RE = re.compile(r"\*{1,2}([^*]+)\*{1,2}|\[([^\]]+)\]\([^)]+\)")
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
 _CHECKLIST_BLOCK_RE = re.compile(
     r'<checklist\s+name="(Essential|Desirable)">(.*?)</checklist>',
     re.DOTALL | re.IGNORECASE,
 )
 _CRITERION_LINE_RE = re.compile(r"^\s*-\s*\[\s*\]\s+(.+)", re.MULTILINE)
 
+_BATCH_SIZE = 15  # criteria per LLM call to avoid truncated responses
+
 
 def _strip_md_inline(text: str) -> str:
-    """Remove bold/italic markers and convert links to plain text."""
-    return _MD_INLINE_RE.sub(lambda m: m.group(1) or m.group(2), text).strip()
+    """Remove bold/italic markers, links, and HTML tags."""
+    text = _MD_INLINE_RE.sub(lambda m: m.group(1) or m.group(2), text)
+    text = _HTML_TAG_RE.sub("", text)
+    return text.strip()
 
 
 async def detect_applicable_standards(paper_text: str) -> list[str]:
@@ -110,17 +116,15 @@ def parse_criteria_from_markdown(md_text: str) -> dict[str, list[str]]:
     return sections
 
 
-def _build_evaluation_prompt(paper_text: str, standard_name: str, criteria_by_severity: dict[str, list[str]]) -> str:
-    lines: list[str] = []
-    counter = 1
-
-    for severity in ("Essential", "Desirable"):
-        for criterion in criteria_by_severity.get(severity, []):
-            lines.append(f'{{"id":"{severity[0]}{counter}","criterion":{repr(criterion)},"severity":"{severity}"}}')
-            counter += 1
-
-    criteria_json = "[\n  " + ",\n  ".join(lines) + "\n]"
-
+def _build_evaluation_prompt(
+    paper_text: str,
+    standard_name: str,
+    batch: list[tuple[str, str, str]],  # (id, criterion, severity)
+) -> str:
+    criteria_json = json.dumps(
+        [{"id": id_, "criterion": crit, "severity": sev} for id_, crit, sev in batch],
+        indent=2,
+    )
     return f"""You are a rigorous academic reviewer applying the SIGSOFT "{standard_name}" Empirical Standard.
 
 Evaluate the paper text below against each criterion in the list and return a JSON array.
@@ -136,8 +140,8 @@ Rules:
 CRITERIA:
 {criteria_json}
 
-PAPER TEXT (first 10000 chars):
-{paper_text[:10000]}
+PAPER TEXT (first 15000 chars):
+{paper_text[:15000]}
 
 Return ONLY a valid JSON array — no markdown, no prose:
 [
@@ -157,27 +161,36 @@ async def evaluate_criteria(
     standard_name: str,
     criteria_by_severity: dict[str, list[str]],
 ) -> list[EmpiricalCheckItem]:
-    """Batch-evaluate all criteria for one standard against the paper text."""
-    total = sum(len(v) for v in criteria_by_severity.values())
-    if total == 0:
-        return []
+    """Evaluate all criteria for one standard, batching at most _BATCH_SIZE per LLM call."""
+    # Build flat list of (id, criterion, severity) tuples
+    flat: list[tuple[str, str, str]] = []
+    counter = 1
+    for severity in ("Essential", "Desirable"):
+        for criterion in criteria_by_severity.get(severity, []):
+            flat.append((f"{severity[0]}{counter}", criterion, severity))
+            counter += 1
 
-    prompt = _build_evaluation_prompt(paper_text, standard_name, criteria_by_severity)
-    try:
-        response = await ai_provider.generate_text(prompt)
-        raw = extract_json_array(response)
-    except Exception as exc:
-        print(f"[empirical] AI evaluation failed for '{standard_name}': {exc}", flush=True)
+    if not flat:
         return []
 
     items: list[EmpiricalCheckItem] = []
-    for entry in raw:
-        if not isinstance(entry, dict):
-            continue
+    for batch_start in range(0, len(flat), _BATCH_SIZE):
+        batch = flat[batch_start: batch_start + _BATCH_SIZE]
+        prompt = _build_evaluation_prompt(paper_text, standard_name, batch)
         try:
-            items.append(EmpiricalCheckItem.model_validate(entry))
-        except Exception:
+            response = await ai_provider.generate_text(prompt)
+            raw = extract_json_array(response)
+        except Exception as exc:
+            print(f"[empirical] AI evaluation failed for '{standard_name}' batch {batch_start}: {exc}", flush=True)
             continue
+
+        for entry in raw:
+            if not isinstance(entry, dict):
+                continue
+            try:
+                items.append(EmpiricalCheckItem.model_validate(entry))
+            except Exception:
+                continue
 
     return items
 

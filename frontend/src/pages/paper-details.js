@@ -4,11 +4,13 @@ let previousSection = "overview";
 let _empiricalPollTimer = null;
 let _referencePollTimer = null;
 let _autoPoller = null;
+let _venueAbort = null;
 
 export async function showPaperDetails(paperId) {
   stopAutoPoller();
   stopEmpiricalPolling();
   stopReferencePolling();
+  if (_venueAbort) { _venueAbort.abort(); _venueAbort = null; }
 
   // Save the currently active section to know where to return
   const activeLink = document.querySelector(".sidebar-link.active");
@@ -77,8 +79,7 @@ function renderPaper(paper) {
   setText("pd-keywords", paper.keywords && paper.keywords.length ? paper.keywords.join(", ") : "—");
   setText("pd-venue", paper.venue_id ? "Attached to Venue" : "—"); // In a real app we'd fetch venue name
   
-  // Co-authors (mock or read if backend returns them in paper object)
-  setText("pd-authors", paper.author_ids ? `${paper.author_ids.length} Author(s)` : "—");
+  renderCoAuthors(paper);
 
   // Overleaf Link
   const overleafCard = document.getElementById("pd-overleaf-card");
@@ -88,11 +89,12 @@ function renderPaper(paper) {
   renderEmpiricalCheck(paper.empirical_check_results, !!paper.overleaf_link, paper.paper_id);
   renderReferenceFindings(paper.reference_findings, !!paper.overleaf_link, paper.paper_id);
 
+  const venueCard = document.getElementById("pd-venue-card");
+
   if (paper.overleaf_link) {
     overleafCard.style.display = "block";
     overleafLink.href = paper.overleaf_link;
 
-    // Reset status bar and stop any previous poll
     stopPolling();
     const statusEl = document.getElementById("pd-ai-review-status");
     if (statusEl) statusEl.style.display = "none";
@@ -101,17 +103,21 @@ function renderPaper(paper) {
     aiReviewBtn.parentNode.replaceChild(freshBtn, aiReviewBtn);
     freshBtn.addEventListener("click", () => runAiReview(paper.paper_id, paper.overleaf_link, freshBtn));
 
-    // Resume polling if a job was running before the page refresh
     resumeJobIfActive(paper.paper_id, freshBtn);
 
-    // Auto-poll if either check is still pending
-    const empMissing = !Array.isArray(paper.empirical_check_results) || paper.empirical_check_results.length === 0;
-    const refMissing = !Array.isArray(paper.reference_findings) || paper.reference_findings.length === 0;
-    if (empMissing || refMissing) {
-      startAutoPoller(paper.paper_id, paper.empirical_check_results, paper.reference_findings);
+    const empDone = Array.isArray(paper.empirical_check_results) && paper.empirical_check_results.length > 0;
+    const refDone = Array.isArray(paper.reference_findings) && paper.reference_findings.length > 0;
+
+    if (!empDone || !refDone || paper.title === "Untitled") {
+      startAutoPoller(paper);
     }
+
+    // Show venue card immediately if all checks already done; otherwise poller reveals it
+    if (venueCard) venueCard.style.display = empDone && refDone ? "block" : "none";
+    wireVenueInput(paper);
   } else {
     overleafCard.style.display = "none";
+    if (venueCard) venueCard.style.display = "none";
   }
 }
 
@@ -168,6 +174,17 @@ function signature(obj) {
     return JSON.stringify(obj ?? null);
   } catch (_) {
     return null;
+  }
+}
+
+function renderCoAuthors(paper) {
+  const el = document.getElementById("pd-authors");
+  if (!el) return;
+  const cas = paper.co_authors;
+  if (cas && cas.length > 0) {
+    el.textContent = cas.map((ca) => ca.email ? `${ca.name} <${ca.email}>` : ca.name).join(", ");
+  } else {
+    el.textContent = paper.author_ids?.length ? `${paper.author_ids.length} author(s)` : "—";
   }
 }
 
@@ -325,59 +342,197 @@ function renderReferenceFindings(findings, hasOverleaf, paperId) {
 }
 
 // ---------------------------------------------------------------------------
-// Combined auto-poller — starts on page load when checks are pending
+// Sequential auto-poller: metadata → SIGSOFT → reference → venue (URL-driven)
 // ---------------------------------------------------------------------------
 
 function stopAutoPoller() {
-  if (_autoPoller) {
-    clearInterval(_autoPoller);
-    _autoPoller = null;
-  }
+  if (_autoPoller) { clearInterval(_autoPoller); _autoPoller = null; }
 }
 
-function startAutoPoller(paperId, initialEmpResults, initialRefFindings) {
-  stopAutoPoller();
-  const startedAt = Date.now();
-  let empSig = signature(initialEmpResults);
-  let refSig = signature(initialRefFindings);
-  const empWasMissing = !Array.isArray(initialEmpResults) || initialEmpResults.length === 0;
-  const refWasMissing = !Array.isArray(initialRefFindings) || initialRefFindings.length === 0;
-  let empDone = !empWasMissing;
-  let refDone = !refWasMissing;
+function setMetadataStatus(text, color) {
+  const el = document.getElementById("pd-metadata-status");
+  if (!el) return;
+  const styles = STATUS_COLORS[color] || { bg: "var(--bg-secondary, #f8fafc)", text: "var(--text-primary)" };
+  el.textContent = text;
+  el.style.display = text ? "block" : "none";
+  el.style.background = styles.bg;
+  el.style.color = styles.text;
+}
 
-  if (empWasMissing) setEmpiricalStatus("SIGSOFT check: running…", "blue");
-  if (refWasMissing) setRefStatus("Reference check: running…", "blue");
+function startAutoPoller(paper) {
+  stopAutoPoller();
+  const paperId = paper.paper_id;
+  const startedAt = Date.now();
+
+  // Phase tracking
+  const metaNeedsUpdate = !paper.title || paper.title === "Untitled";
+  let empSig = signature(paper.empirical_check_results);
+  let refSig = signature(paper.reference_findings);
+  let metaDone = !metaNeedsUpdate;
+  let empDone = Array.isArray(paper.empirical_check_results) && paper.empirical_check_results.length > 0;
+  let refDone = Array.isArray(paper.reference_findings) && paper.reference_findings.length > 0;
+
+  // Initial status banners — sequential phrasing
+  if (metaNeedsUpdate) setMetadataStatus("Extracting metadata from Overleaf…", "blue");
+  if (!empDone) setEmpiricalStatus(metaDone ? "SIGSOFT check: running…" : "SIGSOFT check: queued…", "blue");
+  if (!refDone) setRefStatus(empDone ? "Reference check: running…" : "Reference check: queued…", "blue");
 
   const tick = async () => {
-    if (Date.now() - startedAt > 5 * 60 * 1000) {
-      stopAutoPoller();
-      return;
-    }
+    if (Date.now() - startedAt > 5 * 60 * 1000) { stopAutoPoller(); return; }
     try {
-      const paper = await getPaperDetails(paperId);
-      const newEmpSig = signature(paper?.empirical_check_results);
-      const newRefSig = signature(paper?.reference_findings);
+      const p = await getPaperDetails(paperId);
 
-      if (!empDone && newEmpSig !== empSig && Array.isArray(paper?.empirical_check_results) && paper.empirical_check_results.length > 0) {
+      // Phase 1 — metadata
+      if (!metaDone && p.title && p.title !== "Untitled") {
+        metaDone = true;
+        setText("pd-title", p.title);
+        setText("pd-desc", p.short_description || "No description provided.");
+        setText("pd-subject", p.subject_area || "—");
+        setText("pd-keywords", p.keywords?.length ? p.keywords.join(", ") : "—");
+        renderCoAuthors(p);
+        setMetadataStatus("Metadata extracted.", "green");
+        setEmpiricalStatus("SIGSOFT check: running…", "blue");
+      }
+
+      // Phase 2 — SIGSOFT (runs in parallel with metadata on backend; UI shows it after)
+      const newEmpSig = signature(p.empirical_check_results);
+      if (!empDone && newEmpSig !== empSig && Array.isArray(p.empirical_check_results) && p.empirical_check_results.length > 0) {
         empSig = newEmpSig;
         empDone = true;
         setEmpiricalStatus("SIGSOFT check: completed.", "green");
-        renderEmpiricalCheck(paper.empirical_check_results, !!paper.overleaf_link, paper.paper_id);
+        renderEmpiricalCheck(p.empirical_check_results, !!p.overleaf_link, p.paper_id);
+        if (!refDone) setRefStatus("Reference check: running…", "blue");
       }
 
-      if (!refDone && newRefSig !== refSig && Array.isArray(paper?.reference_findings) && paper.reference_findings.length > 0) {
+      // Phase 3 — reference (shown as running only after SIGSOFT done)
+      const newRefSig = signature(p.reference_findings);
+      if (!refDone && newRefSig !== refSig && Array.isArray(p.reference_findings) && p.reference_findings.length > 0) {
         refSig = newRefSig;
         refDone = true;
         setRefStatus("Reference check: completed.", "green");
-        renderReferenceFindings(paper.reference_findings, !!paper.overleaf_link, paper.paper_id);
+        renderReferenceFindings(p.reference_findings, !!p.overleaf_link, p.paper_id);
+        // Phase 4 — venue card appears ready for URL input
+        const venueCard = document.getElementById("pd-venue-card");
+        if (venueCard) venueCard.style.display = "block";
       }
 
-      if (empDone && refDone) stopAutoPoller();
+      if (metaDone && empDone && refDone) stopAutoPoller();
     } catch (_) {}
   };
 
   tick();
   _autoPoller = setInterval(tick, 15000);
+}
+
+// ---------------------------------------------------------------------------
+// Venue compliance — auto-runs on URL input blur (phase 4)
+// ---------------------------------------------------------------------------
+
+function setVenueStatus(text, color) {
+  const el = document.getElementById("pd-venue-check-status");
+  if (!el) return;
+  const styles = STATUS_COLORS[color] || { bg: "var(--bg-secondary, #f8fafc)", text: "var(--text-primary)" };
+  el.textContent = text;
+  el.style.display = text ? "block" : "none";
+  el.style.background = styles.bg;
+  el.style.color = styles.text;
+}
+
+function renderVenueCompliance(data) {
+  const listEl = document.getElementById("pd-venue-compliance-list");
+  if (!listEl) return;
+  listEl.innerHTML = "";
+
+  const issues = data.issues || [];
+  if (!issues.length) {
+    const p = document.createElement("p");
+    p.textContent = data.summary || "No issues found.";
+    p.style.cssText = "font-size:.875rem; color:var(--text-secondary); margin:0;";
+    listEl.appendChild(p);
+    return;
+  }
+
+  for (const issue of issues) {
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:10px 14px; border-radius:8px; border:1px solid var(--border-card); background:var(--bg-page); font-size:.875rem;";
+
+    const left = document.createElement("div");
+    left.style.flex = "1";
+
+    const fieldEl = document.createElement("div");
+    fieldEl.textContent = issue.field || "";
+    fieldEl.style.cssText = "font-weight:600; margin-bottom:3px;";
+
+    const msgEl = document.createElement("div");
+    msgEl.textContent = issue.message || "";
+    msgEl.style.color = "var(--text-secondary)";
+
+    left.appendChild(fieldEl);
+    left.appendChild(msgEl);
+
+    const statusKey = issue.status === "PASS" ? "PASS" : issue.status === "FAIL" ? "FAIL" : "UNCERTAIN";
+    const badge = makeStatusBadge(statusKey);
+
+    row.appendChild(left);
+    row.appendChild(badge);
+    listEl.appendChild(row);
+  }
+
+  // Summary row
+  const sum = document.createElement("div");
+  sum.textContent = data.summary || "";
+  sum.style.cssText = `font-size:.82rem; font-weight:600; padding:8px 14px; border-radius:8px; margin-top:4px; background:${data.desk_rejection_risk ? "var(--color-error-bg,#fef2f2)" : "var(--color-success-bg,#f0fdf4)"}; color:${data.desk_rejection_risk ? "var(--color-error,#dc2626)" : "var(--color-success,#16a34a)"};`;
+  listEl.appendChild(sum);
+}
+
+async function runVenueCheck(url, paper) {
+  if (!url || !url.startsWith("http")) return;
+  setVenueStatus("Checking venue compliance…", "blue");
+
+  const paperPayload = {
+    text_length_pages: null,
+    has_author_names: Array.isArray(paper.author_ids) && paper.author_ids.length > 0,
+    has_data_statement: false,
+  };
+
+  if (_venueAbort) _venueAbort.abort();
+  _venueAbort = new AbortController();
+
+  try {
+    const resp = await fetch(`${AGENT_BASE}/api/v1/venue-compliance`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, paper: paperPayload }),
+      signal: _venueAbort.signal,
+    });
+    const data = await resp.json();
+
+    if (data.status === "needs_valid_url") {
+      setVenueStatus(data.message || "Could not find submission criteria on this page.", "red");
+      return;
+    }
+
+    renderVenueCompliance(data);
+    setVenueStatus(
+      data.desk_rejection_risk ? "Compliance issues found — review below." : "Paper passes all detectable venue requirements.",
+      data.desk_rejection_risk ? "red" : "green"
+    );
+  } catch (err) {
+    if (err.name !== "AbortError") {
+      setVenueStatus("Venue check failed. Verify the URL and try again.", "red");
+    }
+  }
+}
+
+function wireVenueInput(paper) {
+  const input = document.getElementById("pd-venue-url-input");
+  if (!input) return;
+  const fresh = input.cloneNode(true);
+  input.parentNode.replaceChild(fresh, input);
+  fresh.addEventListener("blur", () => {
+    const url = fresh.value.trim();
+    if (url) runVenueCheck(url, paper);
+  });
 }
 
 function renderEmpiricalCheck(results, hasOverleaf, paperId) {
@@ -595,6 +750,7 @@ function goBack() {
   stopEmpiricalPolling();
   stopReferencePolling();
   stopPolling();
+  if (_venueAbort) { _venueAbort.abort(); _venueAbort = null; }
   // Hide all sections
   document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
   

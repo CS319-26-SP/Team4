@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     overleaf_password: str | None = None
 
     # Configures Pydantic to load variables from the '.env' file in the root directory.
-    model_config = SettingsConfigDict(env_file=".env")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
 # Single instance of Settings to be imported across the app.

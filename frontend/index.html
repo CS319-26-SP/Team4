@@ -750,10 +750,11 @@
                   <span class="form-label">Keywords</span>
                   <input type="text" id="sp-keywords" placeholder="vision, transformers, NeRF" />
                 </label>
-                <label class="form-field">
+                <div class="form-field">
                   <span class="form-label">Overleaf link <span style="color:var(--color-error,#e53)">*</span></span>
                   <input type="url" id="sp-overleaf" placeholder="https://www.overleaf.com/..." required />
-                </label>
+                  <span id="sp-fetch-status" style="font-size:.78rem; min-height:1.2em; display:block; margin-top:3px;"></span>
+                </div>
               </div>
 
               <!-- Row 4: Co-authors and AI check -->
@@ -860,6 +861,16 @@
               </div>
               <div id="pd-empirical-summary" style="font-size:.8rem; color:var(--text-secondary); margin-bottom:14px;"></div>
               <div id="pd-empirical-list" style="display:flex; flex-direction:column; gap:16px;"></div>
+            </div>
+
+            <!-- Venue compliance check -->
+            <div id="pd-venue-check-status" style="display:none; margin-bottom:16px; padding:10px 16px; border-radius:8px; font-size:.875rem; font-weight:500;"></div>
+
+            <div id="pd-venue-card" class="ld-card" style="display:none; margin-bottom:24px;">
+              <h3 class="ld-card-title" style="margin-bottom:6px;">Venue Compliance Check</h3>
+              <p style="font-size:.85rem; color:var(--text-secondary); margin-bottom:10px;">Paste the conference call-for-papers URL — check runs automatically.</p>
+              <input type="url" id="pd-venue-url-input" placeholder="https://conf.researchr.org/track/..." style="width:100%; padding:8px 12px; border-radius:8px; border:1px solid var(--border-input); background:var(--bg-input); color:var(--text-primary); font-size:.875rem; box-sizing:border-box; margin-bottom:10px;" />
+              <div id="pd-venue-compliance-list" style="display:flex; flex-direction:column; gap:8px;"></div>
             </div>
 
           </section>

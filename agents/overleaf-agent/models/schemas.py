@@ -1,6 +1,6 @@
 from typing import Generic, TypeVar
 from typing_extensions import Literal
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 
 T = TypeVar("T")
@@ -21,9 +21,14 @@ class ReviewFinding(BaseModel):
     file_name: str = Field(default="main.tex", description="Source file this finding belongs to")
 
 
+class AuthorInfo(BaseModel):
+    name: str
+    email: str = ""
+
+
 class DocumentMetadata(BaseModel):
     title: str | None = None
-    authors: list[str] = Field(default_factory=list)
+    authors: list[AuthorInfo] = Field(default_factory=list)
     abstract: str | None = None
 
 
@@ -33,7 +38,7 @@ class QuickMetadataRequest(BaseModel):
 
 class QuickMetadataResponse(BaseModel):
     title: str | None = None
-    authors: list[str] = Field(default_factory=list)
+    authors: list[AuthorInfo] = Field(default_factory=list)
     abstract: str | None = None
     subject_area: str | None = None
 
@@ -130,3 +135,50 @@ class EmpiricalCheckResult(BaseModel):
 
 class EmpiricalCheckRequest(BaseModel):
     overleaf_url: str
+
+
+# ── Venue compliance check types ─────────────────────────────────────────────
+
+AnonymizationLevel = Literal["double-blind", "single-blind", "unknown"]
+
+
+class VenueRules(BaseModel):
+    venue: str = ""
+    max_pages_main: int | None = None
+    max_pages_references: int | None = None
+    anonymization: AnonymizationLevel = "unknown"
+    template_required: str | None = None
+    mandatory_sections: list[str] = Field(default_factory=list)
+    is_requirements_page: bool | None = None
+    evidence: str | None = None
+
+    @field_validator("anonymization", mode="before")
+    @classmethod
+    def _normalize_anonymization(cls, value: object) -> AnonymizationLevel:
+        if value is None:
+            return "unknown"
+        normalized = str(value).strip().lower()
+        if "double" in normalized:
+            return "double-blind"
+        if "single" in normalized:
+            return "single-blind"
+        return "unknown"
+
+
+class VenueComplianceIssue(BaseModel):
+    field: str
+    status: Literal["PASS", "FAIL", "UNKNOWN"]
+    message: str
+    severity: Literal["Critical", "Warning", "Info"] = "Warning"
+
+
+class VenueComplianceResult(BaseModel):
+    venue_rules: VenueRules
+    issues: list[VenueComplianceIssue]
+    desk_rejection_risk: bool
+    summary: str
+
+
+class VenueComplianceRequest(BaseModel):
+    url: str
+    paper: dict = Field(default_factory=dict)

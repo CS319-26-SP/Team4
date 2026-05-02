@@ -34,9 +34,9 @@ async def _fill_paper_from_overleaf(paper_id: UUID, overleaf_url: str) -> None:
     title: str | None = data.get("title")
     abstract: str | None = data.get("abstract")
     subject_area: str | None = data.get("subject_area")
-    authors: list[str] = data.get("authors") or []
+    raw_authors: list = data.get("authors") or []
 
-    if not any([title, abstract, subject_area, authors]):
+    if not any([title, abstract, subject_area, raw_authors]):
         return
 
     try:
@@ -51,9 +51,15 @@ async def _fill_paper_from_overleaf(paper_id: UUID, overleaf_url: str) -> None:
                 paper.short_description = abstract
             if subject_area and not paper.subject_area:
                 paper.subject_area = subject_area[:255]
-            for name in authors:
+            for entry in raw_authors:
+                if isinstance(entry, dict):
+                    name = (entry.get("name") or "").strip()
+                    email = (entry.get("email") or "").strip()
+                else:
+                    name = str(entry).strip()
+                    email = ""
                 if name:
-                    db.add(CoAuthor(paper_id=paper_id, name=name[:255], email=""))
+                    db.add(CoAuthor(paper_id=paper_id, name=name[:255], email=email[:255]))
             await db.commit()
             logger.info("Metadata backfilled for paper %s", paper_id)
     except Exception as exc:
@@ -156,6 +162,7 @@ class PaperOut(BaseModel):
     title: str
     short_description: Optional[str] = None
     author_ids: list[UUID] = []
+    co_authors: list[CoAuthorSchema] = []
     status: str
     version: str
     subject_area: Optional[str] = None
@@ -176,9 +183,75 @@ class PaperStatusUpdate(BaseModel):
     status: str
 
 
+class MetadataPreviewRequest(BaseModel):
+    overleaf_url: str
+
+
+class MetadataPreviewResponse(BaseModel):
+    title: Optional[str] = None
+    authors: list[str] = []
+    abstract: Optional[str] = None
+    subject_area: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+async def _load_coauthors(paper_id: UUID, db: AsyncSession) -> list:
+    result = await db.execute(select(CoAuthor).where(CoAuthor.paper_id == paper_id))
+    return result.scalars().all()
+
+
+def _paper_out(paper: Paper, coauthors: list) -> PaperOut:
+    return PaperOut(
+        paper_id=paper.paper_id,
+        title=paper.title,
+        short_description=paper.short_description,
+        author_ids=paper.author_ids or [],
+        co_authors=[CoAuthorSchema(name=ca.name, email=ca.email) for ca in coauthors],
+        status=paper.status,
+        version=paper.version,
+        subject_area=paper.subject_area,
+        keywords=paper.keywords,
+        overleaf_link=paper.overleaf_link,
+        file_name=paper.file_name,
+        file_path=paper.file_path,
+        reference_findings=paper.reference_findings,
+        empirical_check_results=paper.empirical_check_results,
+        created_at=paper.created_at,
+        submitted_at=paper.submitted_at,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+
+@router.post("/prefetch-metadata", response_model=MetadataPreviewResponse)
+async def prefetch_metadata(
+    payload: MetadataPreviewRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Call the agent's quick-metadata endpoint synchronously and return the result.
+    Used by the submission form to pre-fill fields before the paper is created.
+    """
+    agent_url = f"{settings.overleaf_agent_url}/api/v1/quick-metadata"
+    try:
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            resp = await client.post(agent_url, json={"overleaf_url": payload.overleaf_url})
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as exc:
+        logger.warning("prefetch-metadata failed: %s", exc)
+        raise HTTPException(status_code=502, detail="Could not reach Overleaf agent")
+    return MetadataPreviewResponse(
+        title=data.get("title"),
+        authors=data.get("authors") or [],
+        abstract=data.get("abstract"),
+        subject_area=data.get("subject_area"),
+    )
+
 
 @router.get("", response_model=list[PaperOut])
 async def list_papers(
@@ -211,7 +284,15 @@ async def list_papers(
         )
 
     result = await db.execute(stmt)
-    return result.scalars().all()
+    papers = result.scalars().all()
+    if not papers:
+        return []
+    paper_ids = [p.paper_id for p in papers]
+    ca_result = await db.execute(select(CoAuthor).where(CoAuthor.paper_id.in_(paper_ids)))
+    ca_by_paper: dict = {}
+    for ca in ca_result.scalars().all():
+        ca_by_paper.setdefault(ca.paper_id, []).append(ca)
+    return [_paper_out(p, ca_by_paper.get(p.paper_id, [])) for p in papers]
 
 
 @router.get("/{paper_id}", response_model=PaperOut)
@@ -225,7 +306,8 @@ async def get_paper(
     paper = result.scalar_one_or_none()
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
-    return paper
+    coauthors = await _load_coauthors(paper.paper_id, db)
+    return _paper_out(paper, coauthors)
 
 
 @router.post("", response_model=PaperOut, status_code=201)
@@ -272,12 +354,17 @@ async def create_paper(
     await db.commit()
     await db.refresh(paper)
 
+    initial_coauthors = []
+    if payload.co_authors:
+        result2 = await db.execute(select(CoAuthor).where(CoAuthor.paper_id == paper.paper_id))
+        initial_coauthors = result2.scalars().all()
+
     if payload.overleaf_link:
         bg.add_task(_fill_paper_from_overleaf, paper.paper_id, payload.overleaf_link)
         bg.add_task(_run_reference_check, paper.paper_id, payload.overleaf_link)
         bg.add_task(_run_empirical_check, paper.paper_id, payload.overleaf_link)
 
-    return paper
+    return _paper_out(paper, initial_coauthors)
 
 
 @router.put("/{paper_id}", response_model=PaperOut)

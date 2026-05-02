@@ -12,6 +12,7 @@ from models.schemas import (
     ReviewFinding,
     ReviewResult,
     SubmissionRequest,
+    VenueComplianceRequest,
 )
 from services.ai_reviewer import generate_review_for_files
 from services.empirical_checker import perform_empirical_check
@@ -21,6 +22,7 @@ from services.job_manager import job_manager
 from services.latex_processor import extract_document_metadata, extract_keywords
 from services.paper_info import save_paper_info
 from services.scraper import scrape_overleaf, parse_file_order
+from services.venue_compliance_checker import perform_venue_compliance_check
 from services import overleaf
 
 
@@ -251,6 +253,23 @@ async def reference_check(payload: ReferenceCheckRequest) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Venue compliance check — user-provided requirements URL
+# ---------------------------------------------------------------------------
+
+@router.post("/venue-compliance")
+async def venue_compliance(payload: VenueComplianceRequest) -> dict:
+    if not payload.url or not str(payload.url).strip():
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Please provide the exact URL for the venue's submission requirements "
+                "(Call for Papers or Research Track page)."
+            ),
+        )
+    return await perform_venue_compliance_check(str(payload.url), payload.paper)
+
+
+# ---------------------------------------------------------------------------
 # Fast metadata extraction — no AI, no Crossref, regex only
 # ---------------------------------------------------------------------------
 
@@ -303,3 +322,19 @@ async def quick_metadata(payload: QuickMetadataRequest) -> QuickMetadataResponse
             await page.close()
         if context is not None:
             await context.close()
+
+
+# ---------------------------------------------------------------------------
+# Venue compliance check — scrape conference page + LLM rule extraction
+# ---------------------------------------------------------------------------
+
+@router.post("/venue-compliance")
+async def venue_compliance(payload: VenueComplianceRequest) -> dict:
+    """Scrape a conference submission page and check paper compliance."""
+    from services.venue_compliance_checker import perform_venue_compliance_check
+    try:
+        result = await perform_venue_compliance_check(payload.url, payload.paper)
+        return result
+    except Exception as exc:
+        print(f"[venue_compliance] error: {exc}", flush=True)
+        return {"error": str(exc)}
