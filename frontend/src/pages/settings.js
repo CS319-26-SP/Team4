@@ -1,4 +1,5 @@
 import { apiRequest } from "../services/api.js";
+import { clearToken } from "../services/auth.js";
 import { leaveLab } from "../services/lab-api.js";
 import { currentTheme, toggleTheme } from "../components/theme.js";
 
@@ -29,6 +30,7 @@ export async function initSettings() {
   renderLabs(user.labs || []);
   wireProfileForm(user);
   wirePasswordForm();
+  wireDeleteAccount();
 }
 
 // ── Appearance ────────────────────────────────────────────────────────────
@@ -216,6 +218,36 @@ function wirePasswordForm() {
     } catch (err) {
       showMsg(msgEl, err.message || "Failed to update password.", false);
     } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+// ── Delete account ────────────────────────────────────────────────────────
+
+function wireDeleteAccount() {
+  const input = document.getElementById("settings-delete-confirm");
+  const btn   = document.getElementById("settings-delete-btn");
+  const msg   = document.getElementById("settings-delete-msg");
+  if (!input || !btn) return;
+
+  input.addEventListener("input", () => {
+    btn.disabled = input.value.trim() !== "DELETE";
+  });
+
+  btn.addEventListener("click", async () => {
+    if (input.value.trim() !== "DELETE") return;
+    btn.disabled = true;
+    try {
+      await apiRequest("/auth/users/me", { method: "DELETE" });
+      clearToken();
+      window.location.reload();
+    } catch (err) {
+      if (msg) {
+        msg.textContent = err.message || "Failed to delete account.";
+        msg.className = "st-msg error";
+        msg.classList.remove("hidden");
+      }
       btn.disabled = false;
     }
   });

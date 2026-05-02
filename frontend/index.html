@@ -1139,6 +1139,28 @@
                 <button type="submit" class="ld-btn">Update Password</button>
               </form>
             </div>
+
+            <h3 class="ld-settings-heading">Danger Zone</h3>
+            <div class="ld-card settings-card st-danger-card">
+              <h3 class="ld-card-title st-danger-title">Delete Account</h3>
+              <div class="st-danger-warning">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                <div>
+                  <strong>This action is permanent and cannot be undone.</strong>
+                  <ul class="st-danger-list">
+                    <li>Your account and all personal data will be permanently deleted.</li>
+                    <li>You will be removed from all labs you belong to.</li>
+                    <li>Your submitted papers and reviews will remain on record but will no longer be tied to an active account.</li>
+                  </ul>
+                </div>
+              </div>
+              <div class="st-danger-confirm" style="margin-top:18px;">
+                <label for="settings-delete-confirm" class="st-confirm-label">Type <strong>DELETE</strong> to confirm</label>
+                <input type="text" id="settings-delete-confirm" class="ld-input st-delete-input" placeholder="DELETE" autocomplete="off" />
+                <button type="button" id="settings-delete-btn" class="ld-btn st-delete-btn" disabled>Delete My Account</button>
+                <p id="settings-delete-msg" class="st-msg hidden"></p>
+              </div>
+            </div>
           </section>
 
         </main>
