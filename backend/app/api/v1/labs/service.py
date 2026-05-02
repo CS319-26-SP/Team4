@@ -3,7 +3,7 @@ import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import distinct, func, select
+from sqlalchemy import distinct, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -827,13 +827,40 @@ async def get_director_user(db: AsyncSession, lab_id: uuid.UUID) -> User | None:
 
 async def accept_invitation(
     db: AsyncSession, *, invitation: LabInvitation, user_id: uuid.UUID
-) -> tuple[Lab, datetime]:
-    """Add the user as a LabMember and bump uses_count. Caller must have
-    already checked is_usable and "not already a member"."""
+) -> tuple[Lab, datetime] | None:
+    """Atomically claim a slot on the invitation and add the user as a
+    LabMember. Returns ``None`` if the invitation became unusable between
+    the caller's is_usable check and now (race with another joiner, or a
+    revoke / expiry that just landed). Caller must have already checked
+    ``not already a member``."""
+    now = datetime.now(timezone.utc)
+
+    # Atomic claim. Every is_usable condition is re-asserted in the WHERE
+    # clause so two parallel joiners on a max_uses=1 invitation cannot both
+    # succeed — only one UPDATE flips uses_count, the other matches 0 rows.
+    result = await db.execute(
+        update(LabInvitation)
+        .where(
+            LabInvitation.id == invitation.id,
+            LabInvitation.revoked.is_(False),
+            or_(
+                LabInvitation.expires_at.is_(None),
+                LabInvitation.expires_at > now,
+            ),
+            or_(
+                LabInvitation.max_uses.is_(None),
+                LabInvitation.uses_count < LabInvitation.max_uses,
+            ),
+        )
+        .values(uses_count=LabInvitation.uses_count + 1)
+    )
+    if result.rowcount == 0:
+        # Lost the race or invitation was just revoked / expired.
+        return None
+
     member = LabMember(
         user_id=user_id, lab_id=invitation.lab_id, member_type=invitation.member_type
     )
-    invitation.uses_count += 1
     db.add(member)
     await db.commit()
     await db.refresh(member)

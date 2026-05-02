@@ -336,9 +336,17 @@ async def _join_via_invitation(
             status_code=status.HTTP_409_CONFLICT,
             detail="You are already a member of this lab",
         )
-    lab, joined_at = await service.accept_invitation(
+    accepted = await service.accept_invitation(
         db, invitation=invitation, user_id=user.user_id
     )
+    if accepted is None:
+        # Lost the race against a concurrent joiner, or the invitation was
+        # revoked / expired between the is_usable check and the claim.
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="This invitation is no longer usable",
+        )
+    lab, joined_at = accepted
     return JoinResponse(lab_id=lab.lab_id, lab_name=lab.name, joined_at=joined_at)
 
 
