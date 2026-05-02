@@ -201,6 +201,18 @@
   background: var(--bg-page);
 }
 
+.vm-venue-link {
+  color: var(--brand-500);
+  text-decoration: none;
+  max-width: 260px;
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.vm-venue-link:hover { text-decoration: underline; }
+
 .ld-empty {
   padding: 36px 24px;
   text-align: center;

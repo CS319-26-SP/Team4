@@ -40,6 +40,7 @@ function renderVenues(venues) {
       <tr>
         <td>${escapeHtml(v.name)}</td>
         <td>${escapeHtml(v.type || "—")}</td>
+        <td>${v.link ? `<a href="${escapeHtml(v.link)}" target="_blank" rel="noopener noreferrer" class="vm-venue-link">${escapeHtml(v.link)}</a>` : "—"}</td>
       </tr>`,
     )
     .join("");
@@ -67,7 +68,8 @@ function wireHandlers() {
     try {
       const name = document.getElementById("dash-vm-name").value.trim();
       const type = document.getElementById("dash-vm-type").value.trim() || null;
-      await createVenueRequest({ name, type });
+      const link = document.getElementById("dash-vm-link").value.trim() || null;
+      await createVenueRequest({ name, type, link });
       form.reset();
       closeModal();
       if (successMsg) {

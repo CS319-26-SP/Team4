@@ -41,6 +41,7 @@ function renderVenues(venues) {
       <tr>
         <td>${escapeHtml(v.name)}</td>
         <td>${escapeHtml(v.type || "—")}</td>
+        <td>${v.link ? `<a href="${escapeHtml(v.link)}" target="_blank" rel="noopener noreferrer" class="vm-venue-link">${escapeHtml(v.link)}</a>` : "—"}</td>
       </tr>`,
     )
     .join("");
@@ -67,6 +68,7 @@ function renderRequests(requests) {
         <div class="am-card-meta">
           Requested by ${escapeHtml(r.requester_name || r.requester_email || "—")} ·
           Type: ${escapeHtml(r.type || "—")}
+          ${r.link ? ` · <a href="${escapeHtml(r.link)}" target="_blank" rel="noopener noreferrer" class="vm-venue-link">${escapeHtml(r.link)}</a>` : ""}
         </div>
       </div>
       <div class="am-card-actions" style="display:flex;gap:8px;">
@@ -123,7 +125,8 @@ function wireHandlers() {
     try {
       const name = document.getElementById("vm-name").value.trim();
       const type = document.getElementById("vm-type").value.trim() || null;
-      await createVenue({ name, type });
+      const link = document.getElementById("vm-link").value.trim() || null;
+      await createVenue({ name, type, link });
       form.reset();
       document.getElementById("vm-modal-create")?.classList.add("hidden");
       await refresh();

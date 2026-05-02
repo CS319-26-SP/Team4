@@ -15,6 +15,7 @@ class Venue(Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    link: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     is_ai_recommended: Mapped[bool] = mapped_column(Boolean, default=False)
     # Each venue belongs to a single lab; users only see venues attached to
     # the lab they have selected as active. Legacy rows may be NULL.

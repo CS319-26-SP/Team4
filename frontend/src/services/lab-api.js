@@ -421,12 +421,12 @@ export async function getVenues() {
 export async function createVenue({
   name,
   type = null,
-  deadline = null,
+  link = null,
   is_ai_recommended = false,
 }) {
   return apiRequest("/venues", {
     method: "POST",
-    body: JSON.stringify({ name, type, deadline, is_ai_recommended }),
+    body: JSON.stringify({ name, type, link, is_ai_recommended }),
   });
 }
 
@@ -434,12 +434,12 @@ export async function createVenue({
 export async function createVenueRequest({
   name,
   type = null,
-  deadline = null,
+  link = null,
   is_ai_recommended = false,
 }) {
   return apiRequest("/venues/requests", {
     method: "POST",
-    body: JSON.stringify({ name, type, deadline, is_ai_recommended }),
+    body: JSON.stringify({ name, type, link, is_ai_recommended }),
   });
 }
 

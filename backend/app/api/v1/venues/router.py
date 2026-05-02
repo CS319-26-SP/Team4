@@ -20,6 +20,7 @@ class VenueOut(BaseModel):
     venue_id: UUID
     name: str
     type: Optional[str] = None
+    link: Optional[str] = None
     is_ai_recommended: bool = False
 
     class Config:
@@ -28,6 +29,7 @@ class VenueOut(BaseModel):
 class VenueCreate(BaseModel):
     name: str
     type: Optional[str] = None
+    link: Optional[str] = None
     is_ai_recommended: bool = False
 
 
@@ -39,6 +41,7 @@ class VenueRequestOut(BaseModel):
     requester_email: Optional[str] = None
     name: str
     type: Optional[str] = None
+    link: Optional[str] = None
     is_ai_recommended: bool = False
     status: str
     created_at: Optional[datetime] = None
@@ -70,6 +73,7 @@ async def create_venue(
     new_venue = Venue(
         name=venue_data.name,
         type=venue_data.type,
+        link=venue_data.link,
         is_ai_recommended=venue_data.is_ai_recommended,
         lab_id=active_lab.lab_id,
     )
@@ -102,6 +106,7 @@ async def create_venue_request(
         requested_by=current_user.user_id,
         name=data.name,
         type=data.type,
+        link=data.link,
         is_ai_recommended=data.is_ai_recommended,
         status="pending",
     )
@@ -117,6 +122,7 @@ async def create_venue_request(
         requester_email=current_user.email,
         name=req.name,
         type=req.type,
+        link=req.link,
         is_ai_recommended=req.is_ai_recommended,
         status=req.status,
         created_at=req.created_at,
@@ -153,6 +159,7 @@ async def list_lab_venue_requests(
             requester_email=email,
             name=r.name,
             type=r.type,
+            link=r.link,
             is_ai_recommended=r.is_ai_recommended,
             status=r.status,
             created_at=r.created_at,
@@ -187,6 +194,7 @@ async def approve_venue_request(
     venue = Venue(
         name=req.name,
         type=req.type,
+        link=req.link,
         is_ai_recommended=req.is_ai_recommended,
         lab_id=req.lab_id,
     )
