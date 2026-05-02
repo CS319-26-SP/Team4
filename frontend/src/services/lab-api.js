@@ -323,6 +323,16 @@ export async function getLabStats() {
   return apiRequest("/labs/current/stats");
 }
 
+/** GET /labs/current/charts */
+export async function getLabCharts() {
+  return apiRequest("/labs/current/charts");
+}
+
+/** GET /labs/current/members/{userId}/charts */
+export async function getMemberCharts(userId) {
+  return apiRequest(`/labs/current/members/${userId}/charts`);
+}
+
 /** GET /labs/current/papers */
 export async function getLabPapers() {
   return apiRequest("/labs/current/papers", { cache: "no-store" });

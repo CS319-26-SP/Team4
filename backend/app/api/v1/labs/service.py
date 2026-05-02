@@ -537,6 +537,102 @@ async def get_lab_papers_detailed(
     return rows
 
 
+async def get_lab_charts(db: AsyncSession, lab_id: uuid.UUID) -> dict:
+    # Paper status distribution — all papers in the lab
+    status_rows = (
+        await db.execute(
+            select(Paper.status, func.count().label("cnt"))
+            .where(Paper.lab_id == lab_id)
+            .group_by(Paper.status)
+        )
+    ).all()
+    paper_status = [{"status": row.status, "count": row.cnt} for row in status_rows]
+
+    # Reviewer points ranking — all members of the lab
+    reviews_in_lab = (
+        select(func.count(Review.review_id))
+        .select_from(Review)
+        .join(Assignment, Assignment.assignment_id == Review.assignment_id)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .where(
+            Assignment.reviewer_id == LabMember.user_id,
+            Paper.lab_id == lab_id,
+        )
+        .correlate(LabMember)
+        .scalar_subquery()
+    )
+    points_rows = (
+        await db.execute(
+            select(
+                User.user_id,
+                func.coalesce(User.full_name, User.email).label("name"),
+                LabMember.reviewer_point,
+                reviews_in_lab.label("reviews_completed"),
+            )
+            .select_from(LabMember)
+            .join(User, User.user_id == LabMember.user_id)
+            .where(LabMember.lab_id == lab_id)
+            .order_by(LabMember.reviewer_point.desc())
+            .limit(15)
+        )
+    ).all()
+    reviewer_points = [
+        {
+            "user_id": str(row.user_id),
+            "name": row.name or "Unknown",
+            "reviewer_point": float(row.reviewer_point or 0),
+            "reviews_completed": int(row.reviews_completed or 0),
+        }
+        for row in points_rows
+    ]
+    return {"paper_status": paper_status, "reviewer_points": reviewer_points}
+
+
+async def get_member_charts(
+    db: AsyncSession, lab_id: uuid.UUID, user_id: uuid.UUID
+) -> dict:
+    eval_rows = (
+        await db.execute(
+            select(ReviewerEvaluation.submitted_at, ReviewerEvaluation.average_score)
+            .where(
+                ReviewerEvaluation.reviewer_id == user_id,
+                ReviewerEvaluation.submitted_at.isnot(None),
+            )
+            .order_by(ReviewerEvaluation.submitted_at)
+        )
+    ).all()
+    m_scores: dict[str, list[float]] = defaultdict(list)
+    for ts, score in eval_rows:
+        m_scores[str(ts)[:7]].append(float(score))
+    evaluation_trend = [
+        {"month": m, "avg_score": round(sum(v) / len(v), 2)}
+        for m, v in sorted(m_scores.items())
+    ]
+
+    activity_rows = (
+        await db.execute(
+            select(Review.submitted_at)
+            .join(Assignment, Assignment.assignment_id == Review.assignment_id)
+            .join(Paper, Paper.paper_id == Assignment.paper_id)
+            .where(
+                Assignment.reviewer_id == user_id,
+                Paper.lab_id == lab_id,
+                Review.submitted_at.isnot(None),
+            )
+            .order_by(Review.submitted_at)
+        )
+    ).all()
+    m_counts: dict[str, int] = defaultdict(int)
+    for (ts,) in activity_rows:
+        m_counts[str(ts)[:7]] += 1
+    review_activity = [
+        {"month": m, "count": c}
+        for m, c in sorted(m_counts.items())
+    ]
+
+    return {"evaluation_trend": evaluation_trend, "review_activity": review_activity}
+
+
 async def _count_members(db: AsyncSession, lab_id: uuid.UUID) -> int:
     stmt = select(func.count()).select_from(LabMember).where(LabMember.lab_id == lab_id)
     return int((await db.execute(stmt)).scalar_one())

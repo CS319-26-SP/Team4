@@ -195,3 +195,38 @@ class JoinResponse(BaseModel):
     lab_id: uuid.UUID
     lab_name: str
     joined_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Charts
+# ---------------------------------------------------------------------------
+class PaperStatusCount(BaseModel):
+    status: str
+    count: int
+
+
+class ReviewerPointsEntry(BaseModel):
+    user_id: uuid.UUID
+    name: str
+    reviewer_point: float
+    reviews_completed: int
+
+
+class LabChartsResponse(BaseModel):
+    paper_status: list[PaperStatusCount]
+    reviewer_points: list[ReviewerPointsEntry]
+
+
+class EvaluationTrendPoint(BaseModel):
+    month: str  # "YYYY-MM"
+    avg_score: float
+
+
+class ReviewActivityPoint(BaseModel):
+    month: str
+    count: int
+
+
+class MemberChartsResponse(BaseModel):
+    evaluation_trend: list[EvaluationTrendPoint]
+    review_activity: list[ReviewActivityPoint]

@@ -1159,6 +1159,31 @@
 
             <div class="ld-kpi-grid" id="ld-kpi-grid"><!-- JS --></div>
 
+            <div class="ld-charts-row">
+              <div class="ld-card">
+                <div class="ld-card-head">
+                  <div>
+                    <h3 class="ld-card-title">Paper Status Distribution</h3>
+                    <p class="ld-card-desc">Breakdown of all lab papers by current status.</p>
+                  </div>
+                </div>
+                <div class="ld-chart-wrap">
+                  <canvas id="ld-chart-paper-status"></canvas>
+                </div>
+              </div>
+              <div class="ld-card">
+                <div class="ld-card-head">
+                  <div>
+                    <h3 class="ld-card-title">Reviewer Points Ranking</h3>
+                    <p class="ld-card-desc">Accumulated review points earned by lab members.</p>
+                  </div>
+                </div>
+                <div class="ld-chart-wrap">
+                  <canvas id="ld-chart-reviewer-points"></canvas>
+                </div>
+              </div>
+            </div>
+
             <div class="ld-overview-grid">
               <div class="ld-card">
                 <div class="ld-card-head">
@@ -1195,6 +1220,7 @@
                     <th>Email</th>
                     <th>Role</th>
                     <th>Joined</th>
+                    <th>Workload</th>
                     <th style="text-align:right;">Actions</th>
                   </tr>
                 </thead>

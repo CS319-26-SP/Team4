@@ -13,10 +13,12 @@ from app.api.v1.labs.schemas import (
     JoinByCodeRequest,
     JoinByTokenRequest,
     JoinResponse,
+    LabChartsResponse,
     LabMembersList,
     LabPaperOut,
     LabResponse,
     LabStatsResponse,
+    MemberChartsResponse,
     MemberDirectory,
     MemberDirectoryEntry,
     MyLabsList,
@@ -122,6 +124,25 @@ async def get_stats(
 ):
     stats = await service.get_lab_stats(db, lab.lab_id)
     return LabStatsResponse(**stats)
+
+
+@router.get("/current/charts", response_model=LabChartsResponse)
+async def get_lab_charts(
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    data = await service.get_lab_charts(db, lab.lab_id)
+    return LabChartsResponse(**data)
+
+
+@router.get("/current/members/{user_id}/charts", response_model=MemberChartsResponse)
+async def get_member_charts(
+    user_id: uuid.UUID,
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    data = await service.get_member_charts(db, lab.lab_id, user_id)
+    return MemberChartsResponse(**data)
 
 
 # ---------------------------------------------------------------------------

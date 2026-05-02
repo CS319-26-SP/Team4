@@ -6,6 +6,7 @@
 // swap `loadLabDirectorData()` out for a real API call once the backend
 // endpoint is available.
 // ---------------------------------------------------------------------------
+import Chart from "chart.js/auto";
 import { clearToken } from "../services/auth.js";
 import { toggleTheme, currentTheme } from "../components/theme.js";
 import { showLabManagement } from "./lab-management.js";
@@ -20,6 +21,7 @@ import {
   getLabPapers,
   getLabStats,
   getLabAssignments,
+  getLabCharts,
   createInvitation,
   forceAssignReviewer,
 } from "../services/lab-api.js";
@@ -55,6 +57,8 @@ const EMPTY_DATA = {
 };
 
 let currentData = null;
+let _paperStatusChart = null;
+let _reviewerPointsChart = null;
 
 // ── Public entry point ─────────────────────────────────────────────────────
 export async function showLabDirectorDashboard(onLogout, onSwitchLab) {
@@ -68,6 +72,7 @@ export async function showLabDirectorDashboard(onLogout, onSwitchLab) {
   populateHeader(currentData);
   populateTopbarLab();
   renderKPI(currentData.kpi);
+  renderOverviewCharts(currentData.charts);
   renderOverviewPreviews(currentData);
   renderPendingAssignments(currentData.pendingAssignments);
   renderDeadlinesAndExtensions(currentData.deadlinesAndExtensions);
@@ -197,13 +202,14 @@ function initProfileDropdown(user, lab, onSwitchLab) {
 // ── Data loader (swap for real API when backend is ready) ─────────────────
 async function loadLabDirectorData() {
   try {
-    const [user, lab, membersRes, papersArr, stats, assignments] = await Promise.all([
+    const [user, lab, membersRes, papersArr, stats, assignments, charts] = await Promise.all([
       getCurrentUser().catch(() => null),
       getCurrentLab().catch(() => null),
       getLabMembers().catch(() => ({ members: [] })),
       getLabPapers().catch(() => []),
       getLabStats().catch(() => null),
       getLabAssignments().catch(() => []),
+      getLabCharts().catch(() => null),
     ]);
 
     const members = (membersRes.members || []).map((m) => ({
@@ -231,6 +237,20 @@ async function loadLabDirectorData() {
     }));
 
     const pendingAssignments = computePendingAssignments(papersArr, assignments);
+
+    // Paper status distribution — count by the display_status already resolved above
+    const _statusMap = {};
+    for (const p of papers) {
+      _statusMap[p.status] = (_statusMap[p.status] || 0) + 1;
+    }
+    const paperStatusData = Object.entries(_statusMap)
+      .map(([status, count]) => ({ status, count }))
+      .sort((a, b) => b.count - a.count);
+
+    const chartsData = {
+      paper_status: paperStatusData,
+      reviewer_points: charts?.reviewer_points ?? [],
+    };
 
     // Build set of paper_ids whose review process is fully done
     const reviewDonePaperIds = new Set(
@@ -288,6 +308,7 @@ async function loadLabDirectorData() {
       papers,
       pendingAssignments,
       deadlinesAndExtensions,
+      charts: chartsData,
     };
   } catch {
     return EMPTY_DATA;
@@ -903,6 +924,7 @@ function navigateToLdSection(section, { pushHash = true } = {}) {
   );
   document.getElementById("ld-sidebar")?.classList.remove("open");
 
+  if (section === "overview") renderOverviewCharts(currentData?.charts ?? null);
   if (section === "lab-members" || section === "lab-settings") showLabManagement(section);
   if (section === "lab-papers") refreshLabPapers();
   if (section === "venues") showVenueManagement();
@@ -1004,6 +1026,164 @@ function wireLogout(onLogout) {
   btn.parentNode.replaceChild(clone, btn);
   clone.addEventListener("click", () => {
     if (onLogout) onLogout();
+  });
+}
+
+// ── Overview charts ────────────────────────────────────────────────────────
+
+const _STATUS_COLORS = {
+  accepted:                "#22c55e",
+  published:               "#8b5cf6",
+  rejected:                "#ef4444",
+  review_done:             "#06b6d4",
+  in_review:               "#3b82f6",
+  under_review:            "#3b82f6",
+  pending_acceptance:      "#f59e0b",
+  awaiting_assignment:     "#f97316",
+  extension_requested:     "#a855f7",
+  declined:                "#64748b",
+  submitted:               "#f59e0b",
+  draft:                   "#94a3b8",
+};
+
+const _STATUS_LABELS = {
+  accepted:                "Accepted",
+  published:               "Published",
+  rejected:                "Rejected",
+  review_done:             "Review Done",
+  in_review:               "In Review",
+  under_review:            "Under Review",
+  pending_acceptance:      "Pending Acceptance",
+  awaiting_assignment:     "Awaiting Assignment",
+  extension_requested:     "Extension Requested",
+  declined:                "Declined",
+  submitted:               "Submitted",
+  draft:                   "Draft",
+};
+
+function _chartTextColor() {
+  return getComputedStyle(document.documentElement).getPropertyValue("--text-secondary").trim() || "#64748b";
+}
+
+function _chartGridColor() {
+  return getComputedStyle(document.documentElement).getPropertyValue("--border-card").trim() || "#e2e8f0";
+}
+
+function renderOverviewCharts(charts) {
+  _renderPaperStatusChart(charts?.paper_status ?? []);
+  _renderReviewerPointsChart(charts?.reviewer_points ?? []);
+}
+
+function _renderPaperStatusChart(data) {
+  const canvas = document.getElementById("ld-chart-paper-status");
+  if (!canvas) return;
+
+  if (_paperStatusChart) {
+    _paperStatusChart.destroy();
+    _paperStatusChart = null;
+  }
+
+  if (!data.length) {
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = _chartTextColor();
+    ctx.font = "13px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("No papers yet", canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  const labels = data.map((d) => _STATUS_LABELS[d.status] || d.status);
+  const counts = data.map((d) => d.count);
+  const colors = data.map((d) => _STATUS_COLORS[d.status] || "#cbd5e1");
+
+  _paperStatusChart = new Chart(canvas, {
+    type: "doughnut",
+    data: {
+      labels,
+      datasets: [{ data: counts, backgroundColor: colors, borderWidth: 2, borderColor: "transparent", hoverOffset: 6 }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: "62%",
+      plugins: {
+        legend: {
+          position: "right",
+          labels: { color: _chartTextColor(), font: { size: 12, family: "Inter, sans-serif" }, padding: 14, boxWidth: 12 },
+        },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => ` ${ctx.label}: ${ctx.parsed} paper${ctx.parsed !== 1 ? "s" : ""}`,
+          },
+        },
+      },
+    },
+  });
+}
+
+function _renderReviewerPointsChart(data) {
+  const canvas = document.getElementById("ld-chart-reviewer-points");
+  if (!canvas) return;
+
+  if (_reviewerPointsChart) {
+    _reviewerPointsChart.destroy();
+    _reviewerPointsChart = null;
+  }
+
+  const nonZero = data.filter((d) => d.reviewer_point > 0 || d.reviews_completed > 0);
+
+  if (!nonZero.length) {
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = _chartTextColor();
+    ctx.font = "13px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("No reviewer points yet", canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  const display = nonZero.slice(0, 10);
+  const labels = display.map((d) => d.name);
+  const points = display.map((d) => d.reviewer_point);
+
+  _reviewerPointsChart = new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [{
+        label: "Reviewer Points",
+        data: points,
+        backgroundColor: "rgba(99, 102, 241, 0.75)",
+        borderColor: "rgba(99, 102, 241, 1)",
+        borderWidth: 1,
+        borderRadius: 4,
+      }],
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => ` ${ctx.parsed.x.toFixed(1)} pts`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          beginAtZero: true,
+          grid: { color: _chartGridColor() },
+          ticks: { color: _chartTextColor(), font: { size: 11, family: "Inter, sans-serif" } },
+        },
+        y: {
+          grid: { display: false },
+          ticks: { color: _chartTextColor(), font: { size: 12, family: "Inter, sans-serif" } },
+        },
+      },
+    },
   });
 }
 
