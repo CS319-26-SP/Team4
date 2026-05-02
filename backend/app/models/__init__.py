@@ -11,6 +11,7 @@ from app.models.review import ReviewTemplate, Review
 from app.models.notification import Notification
 from app.models.badge import Badge, UserBadge
 from app.models.evaluation import EvaluationQuestion, ReviewerEvaluation
+from app.models.lab_request import LabRequest
 
 __all__ = [
     "Base",
@@ -34,4 +35,5 @@ __all__ = [
     "UserBadge",
     "EvaluationQuestion",
     "ReviewerEvaluation",
+    "LabRequest",
 ]

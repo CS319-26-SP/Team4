@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.lab import Lab, LabDirector, LabMember
+from app.models.lab_request import LabRequest
 from app.models.user import User
 from app.utils.email import (
     generate_verification_token,
@@ -59,6 +60,59 @@ async def get_lab_by_name(db: AsyncSession, name: str) -> Lab | None:
     """Fetch a single lab by its unique name."""
     result = await db.execute(select(Lab).where(Lab.name == name))
     return result.scalar_one_or_none()
+
+
+async def has_pending_lab_request_for_email(db: AsyncSession, email: str) -> bool:
+    result = await db.execute(
+        select(LabRequest).where(LabRequest.email == email, LabRequest.status == "pending")
+    )
+    return result.scalar_one_or_none() is not None
+
+
+async def has_pending_lab_request_for_lab_name(db: AsyncSession, lab_name: str) -> bool:
+    result = await db.execute(
+        select(LabRequest).where(
+            LabRequest.lab_name == lab_name, LabRequest.status == "pending"
+        )
+    )
+    return result.scalar_one_or_none() is not None
+
+
+async def create_lab_request(
+    db: AsyncSession,
+    *,
+    email: str,
+    password: str,
+    full_name: str,
+    lab_name: str,
+    title: str | None = None,
+    university: str | None = None,
+    department: str | None = None,
+    research_area: str | None = None,
+    team_size: str | None = None,
+    website: str | None = None,
+    notes: str | None = None,
+) -> LabRequest:
+    """Persist a pending LabRequest. No User or Lab is created until an
+    admin approves the request via the /admin endpoints."""
+    req = LabRequest(
+        email=email,
+        password_hash=hash_password(password),
+        full_name=full_name,
+        title=title,
+        university=university,
+        department=department,
+        lab_name=lab_name,
+        research_area=research_area,
+        team_size=team_size,
+        website=website,
+        notes=notes,
+        status="pending",
+    )
+    db.add(req)
+    await db.commit()
+    await db.refresh(req)
+    return req
 
 
 async def create_coordinator_with_lab(

@@ -53,13 +53,13 @@ export function initRegisterForm(onRegisterSuccess) {
       try {
         const website = document.getElementById("reg-website")?.value.trim() || null;
         const notes   = document.getElementById("reg-notes")?.value.trim() || null;
-        await registerCoordinator({
+        const result = await registerCoordinator({
           full_name, email, password,
           title, university: uni, department,
           lab_name: labName, research_area: area,
           website, notes,
         });
-        onRegisterSuccess();
+        onRegisterSuccess({ mode: "coordinator", detail: result?.detail });
       } catch (err) {
         showError(err.message);
       } finally {
@@ -72,7 +72,7 @@ export function initRegisterForm(onRegisterSuccess) {
     setLoading(btn, true);
     try {
       await registerAuthor({ full_name, email, password });
-      onRegisterSuccess();
+      onRegisterSuccess({ mode: "author" });
     } catch (err) {
       showError(err.message);
     } finally {
