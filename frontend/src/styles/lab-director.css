@@ -1209,6 +1209,16 @@
   height: 280px;
 }
 
+.ld-chart-reviewer-scroll {
+  max-height: 380px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.ld-chart-reviewer-inner {
+  position: relative;
+  min-height: 240px;
+}
+
 /* ==========================================================================
    Member charts dropdown (Lab Members section)
    ========================================================================== */

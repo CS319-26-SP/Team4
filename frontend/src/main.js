@@ -11,7 +11,7 @@ import "./styles/welcome.css";
 import "./styles/email.css";
 
 // Components
-import { initTheme }           from "./components/theme.js";
+import { initTheme, initColorblind } from "./components/theme.js";
 import { initPasswordToggles } from "./components/password-toggle.js";
 import { hideMessages, showSuccess } from "./components/banner.js";
 import { initLabSelector }     from "./components/lab-selector.js";
@@ -50,6 +50,7 @@ if (urlJoinToken) {
 
 // ── Bootstrap ──────────────────────────────────────────────────────────────
 initTheme();
+initColorblind();
 
 const authPage       = document.getElementById("auth-page");
 const welcomePage    = document.getElementById("welcome-page");

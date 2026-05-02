@@ -23,6 +23,7 @@ import {
 } from "../services/lab-api.js";
 import { initQuiz } from "./game.js";
 import { initWordle } from "./wordle.js";
+import { initSettings } from "./settings.js";
 
 let cachedData = null;
 let allPapers = [];
@@ -426,6 +427,7 @@ function navigateToSection(section, { pushHash = true } = {}) {
     showPaperSubmission();
   } else if (section === "venues") showAuthorVenues();
   else if (section === "game") initGamesHub();
+  else if (section === "settings") initSettings();
 
   apiRequest("/dashboard")
     .then((data) => {

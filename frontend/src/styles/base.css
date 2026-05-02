@@ -271,3 +271,59 @@ body {
 }
 .ls-curtain-top    { top: 0;    transform: translateY(-100%); }
 .ls-curtain-bottom { bottom: 0; transform: translateY(100%); }
+
+/* ==========================================================================
+   Colorblind Mode — replaces red/green with orange/blue
+   Activated via [data-colorblind="true"] on <html>
+   ========================================================================== */
+[data-colorblind="true"] {
+  --color-success:        #2563eb;
+  --color-success-bg:     #eff6ff;
+  --color-success-border: #bfdbfe;
+  --color-error:          #ea580c;
+  --color-error-bg:       #fff7ed;
+  --color-error-border:   #fed7aa;
+}
+
+/* Status badges */
+[data-colorblind="true"] .status-badge.accepted  { background: #eff6ff; color: #1d4ed8; }
+[data-colorblind="true"] .status-badge.rejected  { background: #fff7ed; color: #c2410c; }
+[data-colorblind="true"] [data-theme="dark"] .status-badge.accepted { background: #1e3a5f; color: #93bbfd; }
+[data-colorblind="true"] [data-theme="dark"] .status-badge.rejected { background: #431407; color: #fdba74; }
+
+/* Role tags */
+[data-colorblind="true"] .role-tag.reviewer { background: #eff6ff; color: #1d4ed8; }
+[data-colorblind="true"] [data-theme="dark"] .role-tag.reviewer { background: rgba(37,99,235,.18); color: #93bbfd; }
+
+/* Action chip buttons */
+[data-colorblind="true"] .btn-chip-green { background: #2563eb; }
+[data-colorblind="true"] .btn-chip-red   { background: #ea580c; }
+
+/* Assignment status badges */
+[data-colorblind="true"] .am-status.accepted, [data-colorblind="true"] .am-status.review_done {
+  background: #eff6ff; color: #1d4ed8;
+}
+[data-colorblind="true"] .am-status.declined {
+  background: #fff7ed; color: #c2410c;
+}
+[data-colorblind="true"] [data-theme="dark"] .am-status.accepted,
+[data-colorblind="true"] [data-theme="dark"] .am-status.review_done {
+  background: rgba(37,99,235,.15); color: #93bbfd;
+}
+[data-colorblind="true"] [data-theme="dark"] .am-status.declined {
+  background: rgba(234,88,12,.15); color: #fdba74;
+}
+
+/* Activity dots */
+[data-colorblind="true"] .activity-dot.extension_accepted { background: #2563eb; }
+[data-colorblind="true"] .activity-dot.extension_declined { background: #ea580c; }
+
+/* Deadline urgent badges */
+[data-colorblind="true"] .mp-deadline-urgent { color: #ea580c; }
+
+/* Extension accepted chip */
+[data-colorblind="true"] .mp-ext-accepted { color: #2563eb; background: rgba(37,99,235,.1); }
+
+/* Settings / auth feedback */
+[data-colorblind="true"] .settings-msg-success { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+[data-colorblind="true"] .settings-msg-error   { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }

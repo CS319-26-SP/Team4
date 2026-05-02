@@ -31,6 +31,7 @@ async def _build_user_response(db: AsyncSession, user: User) -> UserResponse:
         is_email_verified=user.is_email_verified,
         full_name=user.full_name,
         bilkent_id=user.bilkent_id,
+        created_at=user.created_at,
         labs=labs,
     )
 

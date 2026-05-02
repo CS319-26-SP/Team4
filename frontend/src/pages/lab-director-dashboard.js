@@ -45,7 +45,6 @@ const EMPTY_DATA = {
     { label: "Papers in Review", value: "—", sub: "Currently under review" },
     { label: "Pending Assignments", value: "—", sub: "Awaiting reviewer" },
     { label: "Avg Review Score", value: "—", sub: "Out of 5" },
-    { label: "Acceptance Rate", value: "—", sub: "Last 30 days" },
     { label: "On-time Reviews", value: "—", sub: "Submitted by deadline" },
   ],
   members: [],
@@ -295,7 +294,6 @@ async function loadLabDirectorData() {
       { label: "Papers in Review", value: stats?.pending_reviews ?? "—", sub: "Currently under review" },
       { label: "Total Papers", value: stats?.total_papers ?? "—", sub: "In this lab" },
       { label: "Active Invitations", value: stats?.active_invitations ?? "—", sub: "Pending use" },
-      { label: "Acceptance Rate", value: "—", sub: "Last 30 days" },
       { label: "On-time Reviews", value: stats?.on_time_reviews ?? "—", sub: "Submitted by deadline" },
     ];
 
@@ -1131,9 +1129,17 @@ function _renderReviewerPointsChart(data) {
     _reviewerPointsChart = null;
   }
 
-  const nonZero = data.filter((d) => d.reviewer_point > 0 || d.reviews_completed > 0);
+  const display = data
+    .filter((d) => d.reviewer_point > 0 || d.reviews_completed > 0)
+    .sort((a, b) => b.reviewer_point - a.reviewer_point);
 
-  if (!nonZero.length) {
+  // Dynamically size the inner container so all bars are visible and scrollable
+  const BAR_HEIGHT = 36;
+  const chartHeight = Math.max(240, display.length * BAR_HEIGHT);
+  const inner = canvas.closest(".ld-chart-reviewer-inner");
+  if (inner) inner.style.height = chartHeight + "px";
+
+  if (!display.length) {
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = _chartTextColor();
@@ -1143,7 +1149,6 @@ function _renderReviewerPointsChart(data) {
     return;
   }
 
-  const display = nonZero.slice(0, 10);
   const labels = display.map((d) => d.name);
   const points = display.map((d) => d.reviewer_point);
 

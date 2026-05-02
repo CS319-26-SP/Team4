@@ -90,6 +90,7 @@ class UserResponse(BaseModel):
     is_email_verified: bool = False
     full_name: str | None = None
     bilkent_id: str | None = None
+    created_at: datetime | None = None
     labs: list[LabMembershipResponse] = []
 
     model_config = {"from_attributes": True}

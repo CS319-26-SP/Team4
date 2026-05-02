@@ -318,6 +318,11 @@ export async function removeLabMember(userId) {
   return apiRequest(`/labs/current/members/${userId}`, { method: "DELETE" });
 }
 
+/** DELETE /auth/users/me/labs/{labId} — user removes themselves from a lab */
+export async function leaveLab(labId) {
+  return apiRequest(`/auth/users/me/labs/${labId}`, { method: "DELETE" });
+}
+
 /** GET /labs/current/stats */
 export async function getLabStats() {
   return apiRequest("/labs/current/stats");
