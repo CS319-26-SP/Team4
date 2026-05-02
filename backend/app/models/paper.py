@@ -36,6 +36,7 @@ class Paper(Base):
     version: Mapped[str] = mapped_column(String(20), default="v1.0")
     use_ai: Mapped[bool] = mapped_column(Boolean, default=False)
     reference_findings: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    empirical_check_results: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     submitted_at: Mapped[str | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[str] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

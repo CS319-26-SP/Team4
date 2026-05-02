@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
 from models.schemas import (
+    EmpiricalCheckRequest,
     QuickMetadataRequest,
     QuickMetadataResponse,
     ReviewFinding,
@@ -13,12 +14,13 @@ from models.schemas import (
     SubmissionRequest,
 )
 from services.ai_reviewer import generate_review_for_files
+from services.empirical_checker import perform_empirical_check
 from services.dedup import cache_finding, is_duplicate_finding
 from services.editor import add_inline_comments
 from services.job_manager import job_manager
 from services.latex_processor import extract_document_metadata, extract_keywords
 from services.paper_info import save_paper_info
-from services.scraper import scrape_overleaf
+from services.scraper import scrape_overleaf, parse_file_order
 from services import overleaf
 
 
@@ -153,7 +155,68 @@ async def delete_job_comments(job_id: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Reference check — Crossref lookup per \bibitem (synchronous, ~2-3min)
+# Multi-file tex collector
+# ---------------------------------------------------------------------------
+
+def _match_ref_to_file(ref: str, candidates: list[str]) -> str | None:
+    """Return the filename in candidates that matches an \\input/\\include reference."""
+    for candidate in candidates:
+        normalized = candidate.replace("./", "")
+        norm_no_ext = normalized[:-4] if normalized.endswith(".tex") else normalized
+        if ref == normalized or ref == norm_no_ext + ".tex" or ref.endswith("/" + normalized):
+            return candidate
+    return None
+
+
+async def _collect_ordered_tex(page, all_files: list[str]) -> str:
+    """
+    Read .tex files one-by-one until the root file (\\documentclass) is found,
+    then follow its \\input/\\include declarations to read the rest in document order.
+    Returns concatenated LaTeX source.
+    """
+    tex_files = [f for f in all_files if f.lower().endswith(".tex")]
+    file_contents: dict[str, str] = {}
+    root_file: str | None = None
+
+    # Phase 1: read files until we find the root
+    for name in tex_files:
+        try:
+            content = await overleaf.open_file(page, name)
+        except Exception:
+            continue
+        file_contents[name] = content
+        if root_file is None and "\\documentclass" in content:
+            root_file = name
+            break
+
+    if root_file is None:
+        return "\n".join(file_contents.values())
+
+    # Phase 2: open each referenced file by its parsed path directly.
+    # open_file handles subdirectory expansion internally, so we don't need to
+    # pre-match against the initial (possibly incomplete) file list.
+    referenced = parse_file_order(file_contents[root_file])
+    ordered: list[str] = [root_file]
+
+    for ref in referenced:
+        # Skip refs we already have (avoids re-opening root if it includes itself)
+        if ref in file_contents or ref in ordered:
+            continue
+        # Also check by bare name in case the list uses a different prefix
+        matched = _match_ref_to_file(ref, [f for f in tex_files if f not in ordered])
+        target = matched or ref
+        if target not in file_contents:
+            try:
+                file_contents[target] = await overleaf.open_file(page, target)
+            except Exception:
+                continue
+        ordered.append(target)
+
+    return "\n".join(file_contents[n] for n in ordered if n in file_contents)
+
+
+# ---------------------------------------------------------------------------
+# Reference check — Crossref lookup per \bibitem
 # ---------------------------------------------------------------------------
 
 class ReferenceCheckRequest(BaseModel):
@@ -168,14 +231,7 @@ async def reference_check(payload: ReferenceCheckRequest) -> dict:
     try:
         session = await overleaf.launch_authenticated_session(str(payload.overleaf_url))
         all_files = await overleaf.list_project_files(session.page)
-        tex_files = [f for f in all_files if f.lower().endswith(".tex")]
-        combined_tex = ""
-        for tex_name in tex_files[:5]:
-            try:
-                content = await overleaf.open_file(session.page, tex_name)
-                combined_tex += "\n" + content
-            except Exception:
-                continue
+        combined_tex = await _collect_ordered_tex(session.page, all_files)
         findings = await check_references(combined_tex)
         return {"findings": [f.model_dump() for f in findings]}
     except Exception as exc:
@@ -190,6 +246,24 @@ async def reference_check(payload: ReferenceCheckRequest) -> dict:
 # Fast metadata extraction — no AI, no Crossref, regex only
 # ---------------------------------------------------------------------------
 
+@router.post("/empirical-check")
+async def empirical_check(payload: EmpiricalCheckRequest) -> dict:
+    """Scrape Overleaf and evaluate the paper against SIGSOFT Empirical Standards."""
+    session = None
+    try:
+        session = await overleaf.launch_authenticated_session(payload.overleaf_url)
+        all_files = await overleaf.list_project_files(session.page)
+        combined_tex = await _collect_ordered_tex(session.page, all_files)
+        results = await perform_empirical_check(combined_tex)
+        return {"results": results}
+    except Exception as exc:
+        print(f"[empirical_check] error: {exc}", flush=True)
+        return {"results": []}
+    finally:
+        if session is not None:
+            await session.close()
+
+
 @router.post("/quick-metadata", response_model=QuickMetadataResponse)
 async def quick_metadata(payload: QuickMetadataRequest) -> QuickMetadataResponse:
     """Scrape Overleaf and return paper metadata via regex only. Never raises."""
@@ -197,15 +271,7 @@ async def quick_metadata(payload: QuickMetadataRequest) -> QuickMetadataResponse
     try:
         session = await overleaf.launch_authenticated_session(str(payload.overleaf_url))
         all_files = await overleaf.list_project_files(session.page)
-        tex_files = [f for f in all_files if f.lower().endswith(".tex")]
-
-        combined_tex = ""
-        for tex_name in tex_files[:5]:
-            try:
-                content = await overleaf.open_file(session.page, tex_name)
-                combined_tex += "\n" + content
-            except Exception:
-                continue
+        combined_tex = await _collect_ordered_tex(session.page, all_files)
 
         metadata = extract_document_metadata(combined_tex)
         keywords = extract_keywords(combined_tex)

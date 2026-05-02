@@ -66,6 +66,33 @@ async def _fill_paper_from_overleaf(paper_id: UUID, overleaf_url: str) -> None:
         logger.warning("DB backfill failed for paper %s: %s", paper_id, exc)
 
 
+async def _run_empirical_check(paper_id: UUID, overleaf_url: str) -> None:
+    """Background task: call agent /empirical-check and store results in DB."""
+    agent_url = f"{settings.overleaf_agent_url}/api/v1/empirical-check"
+    try:
+        async with httpx.AsyncClient(timeout=600.0) as client:
+            resp = await client.post(agent_url, json={"overleaf_url": overleaf_url})
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as exc:
+        logger.warning("empirical-check failed for paper %s: %s", paper_id, exc)
+        return
+    results = data.get("results")
+    if results is None:
+        return
+    try:
+        async with SessionLocal() as db:
+            result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+            paper = result.scalar_one_or_none()
+            if paper is None:
+                return
+            paper.empirical_check_results = results
+            await db.commit()
+            logger.info("Empirical check stored for paper %s (%d standards)", paper_id, len(results))
+    except Exception as exc:
+        logger.warning("DB empirical_check_results write failed for paper %s: %s", paper_id, exc)
+
+
 async def _run_reference_check(paper_id: UUID, overleaf_url: str) -> None:
     """Background task: call agent /reference-check and store findings in DB."""
     agent_url = f"{settings.overleaf_agent_url}/api/v1/reference-check"
@@ -147,6 +174,7 @@ class PaperOut(BaseModel):
     feedback_file_path: Optional[str] = None
     venue_id: Optional[UUID] = None
     reference_findings: Optional[list] = None
+    empirical_check_results: Optional[list] = None
     created_at: Optional[datetime] = None
     submitted_at: Optional[datetime] = None
 
@@ -419,6 +447,60 @@ async def update_paper_status(
         pass
 
     return {"detail": "Status updated", "paper_id": str(paper_id), "status": payload.status}
+
+
+@router.post("/{paper_id}/extract-metadata", status_code=202)
+async def extract_paper_metadata(
+    paper_id: UUID,
+    bg: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Trigger background Overleaf metadata extraction for a paper."""
+    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    paper = result.scalar_one_or_none()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    if not paper.overleaf_link:
+        raise HTTPException(status_code=400, detail="Paper has no Overleaf link")
+    bg.add_task(_fill_paper_from_overleaf, paper_id, paper.overleaf_link)
+    return {"detail": "Metadata extraction started", "paper_id": str(paper_id)}
+
+
+@router.post("/{paper_id}/check-references", status_code=202)
+async def trigger_reference_check(
+    paper_id: UUID,
+    bg: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Trigger background reference check for a paper."""
+    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    paper = result.scalar_one_or_none()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    if not paper.overleaf_link:
+        raise HTTPException(status_code=400, detail="Paper has no Overleaf link")
+    bg.add_task(_run_reference_check, paper_id, paper.overleaf_link)
+    return {"detail": "Reference check started", "paper_id": str(paper_id)}
+
+
+@router.post("/{paper_id}/empirical-check", status_code=202)
+async def trigger_empirical_check(
+    paper_id: UUID,
+    bg: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Trigger background SIGSOFT empirical standards check for a paper."""
+    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    paper = result.scalar_one_or_none()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    if not paper.overleaf_link:
+        raise HTTPException(status_code=400, detail="Paper has no Overleaf link")
+    bg.add_task(_run_empirical_check, paper_id, paper.overleaf_link)
+    return {"detail": "Empirical check started", "paper_id": str(paper_id)}
 
 
 @router.post("/{paper_id}/upload")
