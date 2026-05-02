@@ -89,6 +89,11 @@ async def _purge(conn: asyncpg.Connection) -> None:
     # Delete papers BEFORE labs because papers.lab_id has no ON DELETE CASCADE.
     await conn.execute("DELETE FROM papers WHERE title LIKE $1 || '%'", PAPER_PREFIX)
     # users / labs cascade to memberships, invitations, directors
+    await conn.execute(
+        "DELETE FROM lab_requests WHERE email LIKE $1 || '%' OR lab_name LIKE $2 || '%'",
+        EMAIL_PREFIX,
+        LAB_PREFIX,
+    )
     await conn.execute("DELETE FROM labs WHERE name LIKE $1 || '%'", LAB_PREFIX)
     await conn.execute("DELETE FROM users WHERE email LIKE $1 || '%'", EMAIL_PREFIX)
 
@@ -128,6 +133,50 @@ class Backend:
             await conn.execute(
                 "UPDATE users SET is_email_verified=true WHERE email=$1", email
             )
+
+    async def _approve_lab_request_directly(self, email: str) -> None:
+        """Promote a pending lab_requests row into real User + Lab +
+        LabDirector + LabMember rows. Mirrors what the /admin approval
+        endpoint does, but skips admin auth so tests don't need it."""
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT request_id, password_hash, full_name, lab_name "
+                "FROM lab_requests WHERE email=$1 AND status='pending'",
+                email,
+            )
+            assert row is not None, f"no pending lab_request for {email}"
+            user_id = _uuid.uuid4()
+            lab_id = _uuid.uuid4()
+            async with conn.transaction():
+                await conn.execute(
+                    "INSERT INTO users (user_id, email, password_hash, full_name, "
+                    "is_active, is_email_verified, is_system_admin) "
+                    "VALUES ($1, $2, $3, $4, true, false, false)",
+                    user_id,
+                    email,
+                    row["password_hash"],
+                    row["full_name"],
+                )
+                await conn.execute(
+                    "INSERT INTO labs (lab_id, name) VALUES ($1, $2)",
+                    lab_id,
+                    row["lab_name"],
+                )
+                await conn.execute(
+                    "INSERT INTO lab_members (user_id, lab_id) VALUES ($1, $2)",
+                    user_id,
+                    lab_id,
+                )
+                await conn.execute(
+                    "INSERT INTO lab_directors (user_id, lab_id) VALUES ($1, $2)",
+                    user_id,
+                    lab_id,
+                )
+                await conn.execute(
+                    "UPDATE lab_requests SET status='approved', decided_at=now() "
+                    "WHERE request_id=$1",
+                    row["request_id"],
+                )
 
     async def make_admin(self, email: str) -> None:
         async with self.pool.acquire() as conn:
@@ -171,7 +220,13 @@ class Backend:
         return {"email": email, "token": token, "user": user}
 
     async def register_coordinator(self, *, slug: str = "c") -> dict:
-        """Register a coordinator + lab in one shot, verify, log in."""
+        """Submit a coordinator's lab request, approve it directly via the
+        DB (bypassing admin auth), verify, log in.
+
+        Lab onboarding now goes through an admin-approval flow — this helper
+        materializes the User + Lab + LabDirector rows the same way the
+        admin endpoint does so that the existing test surface keeps working.
+        """
         email = unique_email(slug)
         lab_name = unique_lab()
         r = await self.c.post(
@@ -184,6 +239,7 @@ class Backend:
             },
         )
         assert r.status_code == 201, r.text
+        await self._approve_lab_request_directly(email)
         await self.verify_email_directly(email)
         token, user = await self.login(email)
         assert user["labs"], "coordinator should have one lab after registration"

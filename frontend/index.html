@@ -633,6 +633,69 @@
     </div>
   </div>
 
+  <!-- ===== ADMIN PAGE (hidden — only reachable by visiting /admin) ===== -->
+  <div id="admin-page" class="auth-page hidden">
+    <!-- Login card -->
+    <div id="admin-login-card" class="auth-card">
+      <div class="auth-logo">
+        <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="120" />
+        <img class="r2r-logo r2r-logo-dark"  src="/logo/lightLogo.png" alt="R2R" height="120" />
+      </div>
+      <h2 class="auth-heading">Administrator</h2>
+      <p class="auth-subheading">Enter the admin password to continue.</p>
+
+      <div id="admin-login-error" class="auth-error hidden" style="margin-bottom:12px;"></div>
+
+      <form id="admin-login-form" autocomplete="off">
+        <div class="form-group">
+          <label for="admin-password">Password</label>
+          <input id="admin-password" name="password" type="password" autocomplete="current-password" required />
+        </div>
+        <button type="submit" class="auth-btn" id="admin-login-btn" style="margin-top:8px;">
+          <span class="btn-text">Sign in</span>
+          <span class="btn-spinner hidden"></span>
+        </button>
+      </form>
+    </div>
+
+    <!-- Dashboard card -->
+    <div id="admin-dashboard-card" class="auth-card hidden" style="max-width: 960px; width: 100%;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+        <h2 class="auth-heading" style="margin:0;">Administrator</h2>
+        <button id="admin-logout-btn" class="auth-btn sso-btn" type="button" style="width:auto; padding:8px 16px;">
+          Sign out
+        </button>
+      </div>
+
+      <!-- Tabs -->
+      <div class="auth-tabs" style="margin-bottom:16px;">
+        <button id="admin-tab-requests" class="auth-tab active" type="button" data-tab="requests">
+          Lab Requests
+        </button>
+        <button id="admin-tab-labs" class="auth-tab" type="button" data-tab="labs">
+          All Labs
+        </button>
+      </div>
+
+      <div id="admin-dashboard-error" class="auth-error hidden" style="margin-bottom:12px;"></div>
+      <div id="admin-dashboard-success" class="auth-success hidden" style="margin-bottom:12px;"></div>
+
+      <!-- Requests panel -->
+      <div id="admin-panel-requests" style="display:flex; flex-direction:column; gap:12px;">
+        <div id="admin-requests-list" style="display:flex; flex-direction:column; gap:12px;">
+          <p id="admin-requests-empty" class="auth-subheading">Loading…</p>
+        </div>
+      </div>
+
+      <!-- Labs panel -->
+      <div id="admin-panel-labs" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+        <div id="admin-labs-list" style="display:flex; flex-direction:column; gap:12px;">
+          <p id="admin-labs-empty" class="auth-subheading">Loading…</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
     <!-- ===== DASHBOARD ===== -->
     <div id="dashboard-page" class="dashboard-page hidden">
 
@@ -789,7 +852,7 @@
             <div class="section-header">
               <h2>Submit a Paper</h2>
             </div>
-            <p class="section-desc">Create a new paper draft, attach a PDF, and submit it for review.</p>
+            <p class="section-desc">Fill in your paper details and submit it for coordinator review.</p>
 
             <div id="submit-paper-error" class="form-error hidden"></div>
             <div id="submit-paper-success" class="form-success hidden"></div>
@@ -843,7 +906,6 @@
               </div>
 
               <div class="form-actions" style="margin-top: 8px; border-top: 1px solid var(--gray-200); padding-top: 16px;">
-                <button type="button" id="sp-save-draft" class="btn btn-secondary">Save Draft</button>
                 <button type="submit" id="sp-submit" class="btn btn-primary">Submit for Review</button>
               </div>
             </form>
@@ -944,7 +1006,6 @@
                   <tr>
                     <th>Name</th>
                     <th>Type</th>
-                    <th>Deadline</th>
                     <th>AI Recommended</th>
                   </tr>
                 </thead>
@@ -970,12 +1031,6 @@
                     <label>Type</label>
                     <div class="input-wrapper">
                       <input type="text" id="dash-vm-type" placeholder="e.g. conference, journal, workshop" />
-                    </div>
-                  </div>
-                  <div class="form-group">
-                    <label>Deadline</label>
-                    <div class="input-wrapper">
-                      <input type="datetime-local" id="dash-vm-deadline" />
                     </div>
                   </div>
                   <div class="form-group">
@@ -1386,7 +1441,6 @@
                   <tr>
                     <th>Name</th>
                     <th>Type</th>
-                    <th>Deadline</th>
                     <th>AI Recommended</th>
                   </tr>
                 </thead>
@@ -1411,12 +1465,6 @@
                     <label>Type</label>
                     <div class="input-wrapper">
                       <input type="text" id="vm-type" placeholder="e.g. conference, journal, workshop" />
-                    </div>
-                  </div>
-                  <div class="form-group">
-                    <label>Deadline</label>
-                    <div class="input-wrapper">
-                      <input type="datetime-local" id="vm-deadline" />
                     </div>
                   </div>
                   <div class="form-group">

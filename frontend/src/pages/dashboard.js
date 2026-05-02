@@ -1294,9 +1294,16 @@ function wireDeclineModal() {
   document.getElementById("mp-decline-cancel")?.addEventListener("click", close);
 
   document.getElementById("mp-decline-confirm")?.addEventListener("click", async () => {
-    const reason = document.getElementById("mp-decline-reason")?.value?.trim() || "other";
+    const reason = document.getElementById("mp-decline-reason")?.value?.trim() || "";
     const errEl = document.getElementById("mp-decline-error");
     const confirmBtn = document.getElementById("mp-decline-confirm");
+    if (!reason) {
+      if (errEl) {
+        errEl.textContent = "Please enter a reason for declining.";
+        errEl.classList.remove("hidden");
+      }
+      return;
+    }
     confirmBtn.disabled = true;
     errEl?.classList.add("hidden");
     try {

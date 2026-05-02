@@ -41,7 +41,6 @@ function renderVenues(venues) {
       <tr>
         <td>${escapeHtml(v.name)}</td>
         <td>${escapeHtml(v.type || "—")}</td>
-        <td>${v.deadline ? new Date(v.deadline).toLocaleDateString() : "—"}</td>
         <td>${v.is_ai_recommended ? "Yes" : "No"}</td>
       </tr>`,
     )
@@ -69,7 +68,6 @@ function renderRequests(requests) {
         <div class="am-card-meta">
           Requested by ${escapeHtml(r.requester_name || r.requester_email || "—")} ·
           Type: ${escapeHtml(r.type || "—")} ·
-          Deadline: ${r.deadline ? new Date(r.deadline).toLocaleDateString() : "—"} ·
           AI Recommended: ${r.is_ai_recommended ? "Yes" : "No"}
         </div>
       </div>
@@ -127,11 +125,9 @@ function wireHandlers() {
     try {
       const name = document.getElementById("vm-name").value.trim();
       const type = document.getElementById("vm-type").value.trim() || null;
-      const deadlineRaw = document.getElementById("vm-deadline").value;
-      const deadline = deadlineRaw ? new Date(deadlineRaw).toISOString() : null;
       const is_ai_recommended = document.getElementById("vm-ai").checked;
 
-      await createVenue({ name, type, deadline, is_ai_recommended });
+      await createVenue({ name, type, is_ai_recommended });
       form.reset();
       document.getElementById("vm-modal-create")?.classList.add("hidden");
       await refresh();

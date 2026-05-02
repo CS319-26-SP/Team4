@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     email_from: str = "R2R <noreply@ready2review.com>"
     email_verification_expire_minutes: int = 60 * 24  # 24 hours
 
+    # System admin (single shared password, bcrypt hashed in env).
+    # Generate with: python -c "import bcrypt; print(bcrypt.hashpw(b'YOURPW', bcrypt.gensalt()).decode())"
+    admin_password_hash: str = ""
+    admin_session_expire_minutes: int = 60
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     @model_validator(mode="after")

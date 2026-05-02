@@ -34,8 +34,8 @@ export async function showMyReviews() {
           </select>
         </div>
         <div class="form-group">
-          <label class="am-label">Comments (optional)</label>
-          <textarea id="mr-decline-comments" class="ld-input" rows="3" placeholder="Additional comments..."></textarea>
+          <label class="am-label">Comments</label>
+          <textarea id="mr-decline-comments" class="ld-input" rows="3" placeholder="Explain your reason..."></textarea>
         </div>
         <div class="am-modal-error hidden" id="mr-decline-error"></div>
         <button type="button" class="btn btn-primary lm-modal-submit" id="mr-decline-submit">Decline</button>
@@ -340,9 +340,17 @@ function wireDeclineModal() {
 
   document.getElementById("mr-decline-submit")?.addEventListener("click", async () => {
     const reason = document.getElementById("mr-decline-reason")?.value;
-    const comments = document.getElementById("mr-decline-comments")?.value || null;
+    const comments = (document.getElementById("mr-decline-comments")?.value || "").trim();
     const errorEl = document.getElementById("mr-decline-error");
     const btn = document.getElementById("mr-decline-submit");
+
+    if (!comments) {
+      if (errorEl) {
+        errorEl.textContent = "Please add a comment explaining why you're declining.";
+        errorEl.classList.remove("hidden");
+      }
+      return;
+    }
 
     btn.disabled = true;
     errorEl?.classList.add("hidden");
