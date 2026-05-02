@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 const STORAGE_KEY = "theme";
-const COLORBLIND_KEY = "colorblind";
+const COLORBLIND_KEY = "r2r_colorblind";
 
 // ── Theme ─────────────────────────────────────────────────────────────────
 
@@ -41,21 +41,9 @@ export function initTheme() {
 
 // ── Colorblind mode ───────────────────────────────────────────────────────
 
-export function currentColorblind() {
-  return document.documentElement.getAttribute("data-colorblind") === "true";
-}
-
-export function setColorblind(enabled) {
-  if (enabled) {
-    document.documentElement.setAttribute("data-colorblind", "true");
-  } else {
-    document.documentElement.removeAttribute("data-colorblind");
-  }
-  localStorage.setItem(COLORBLIND_KEY, enabled ? "true" : "false");
-}
-
 export function initColorblind() {
-  if (localStorage.getItem(COLORBLIND_KEY) === "true") {
-    setColorblind(true);
+  const saved = localStorage.getItem(COLORBLIND_KEY);
+  if (saved && saved !== "none") {
+    document.body.setAttribute("data-colorblind", saved);
   }
 }

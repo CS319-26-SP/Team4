@@ -570,6 +570,8 @@ function initDashThemeToggle() {
   clone.addEventListener("click", () => {
     toggleTheme();
     syncIcons();
+    const settingsCheck = document.getElementById("settings-theme-check");
+    if (settingsCheck) settingsCheck.checked = currentTheme() === "dark";
   });
 }
 

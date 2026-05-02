@@ -1963,6 +1963,14 @@ button.pdd-lab-item.active .pdd-lab-item-role {
 .settings-toggle input:checked + .settings-toggle-slider::before { transform: translateX(18px); }
 [data-theme="dark"] .settings-toggle-slider { background: var(--gray-600, #4b5563); }
 
+.settings-cb-select {
+  flex-shrink: 0; padding: 7px 10px; font-size: .8rem; font-family: inherit;
+  border: 1px solid var(--border-input); border-radius: var(--radius-sm);
+  background: var(--bg-input); color: var(--text-primary); outline: none;
+  cursor: pointer; transition: border-color .15s var(--ease); max-width: 210px;
+}
+.settings-cb-select:focus { border-color: var(--brand-400); box-shadow: var(--shadow-focus); }
+
 /* ── Lab memberships list ──────── */
 .settings-labs-wrap { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
 .settings-labs-heading { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); margin-bottom: 8px; }

@@ -1063,12 +1063,14 @@
               <div class="settings-toggle-row">
                 <div class="settings-toggle-info">
                   <span class="settings-toggle-label">Colorblind Mode</span>
-                  <span class="settings-toggle-desc">Replaces red/green with orange/blue for easier distinction</span>
+                  <span class="settings-toggle-desc">Applies an SVG color filter for different types of color vision deficiency</span>
                 </div>
-                <label class="settings-toggle">
-                  <input type="checkbox" id="settings-colorblind-check" />
-                  <span class="settings-toggle-slider"></span>
-                </label>
+                <select id="settings-colorblind-select" class="settings-cb-select">
+                  <option value="none">None</option>
+                  <option value="deuteranopia">Deuteranopia (red-green)</option>
+                  <option value="protanopia">Protanopia (red-green)</option>
+                  <option value="tritanopia">Tritanopia (blue-yellow)</option>
+                </select>
               </div>
             </div>
 

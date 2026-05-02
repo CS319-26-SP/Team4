@@ -1,6 +1,8 @@
 import { apiRequest } from "../services/api.js";
 import { leaveLab } from "../services/lab-api.js";
-import { currentTheme, toggleTheme, currentColorblind, setColorblind } from "../components/theme.js";
+import { currentTheme, toggleTheme } from "../components/theme.js";
+
+const CB_KEY = "r2r_colorblind";
 
 export async function initSettings() {
   let user;
@@ -31,9 +33,13 @@ export async function initSettings() {
 
 // ── Appearance ────────────────────────────────────────────────────────────
 
+function _applyColorBlind(mode) {
+  document.body.removeAttribute("data-colorblind");
+  if (mode && mode !== "none") document.body.setAttribute("data-colorblind", mode);
+}
+
 function wireAppearance() {
   const themeCheck = document.getElementById("settings-theme-check");
-  const cbCheck = document.getElementById("settings-colorblind-check");
 
   if (themeCheck) {
     themeCheck.checked = currentTheme() === "dark";
@@ -47,11 +53,17 @@ function wireAppearance() {
     });
   }
 
-  if (cbCheck) {
-    cbCheck.checked = currentColorblind();
-    const clone = cbCheck.cloneNode(true);
-    cbCheck.parentNode.replaceChild(clone, cbCheck);
-    clone.addEventListener("change", () => setColorblind(clone.checked));
+  const cbSelect = document.getElementById("settings-colorblind-select");
+  if (cbSelect) {
+    cbSelect.value = localStorage.getItem(CB_KEY) || "none";
+    const clone = cbSelect.cloneNode(true);
+    cbSelect.parentNode.replaceChild(clone, cbSelect);
+    clone.value = localStorage.getItem(CB_KEY) || "none";
+    clone.addEventListener("change", () => {
+      const val = clone.value;
+      localStorage.setItem(CB_KEY, val);
+      _applyColorBlind(val);
+    });
   }
 }
 
