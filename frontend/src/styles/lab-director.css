@@ -960,6 +960,12 @@
   color: var(--text-secondary);
   line-height: 1.45;
 }
+.vm-field-hint {
+  margin: 5px 0 0;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
 .lm-modal-close {
   position: absolute;
   top: 12px;

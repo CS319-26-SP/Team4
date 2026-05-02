@@ -14,12 +14,9 @@ export async function initSettings() {
   wireAppearance();
 
   const nameInput = document.getElementById("settings-full-name");
-  const bilkentInput = document.getElementById("settings-bilkent-id");
   if (nameInput) nameInput.value = user.full_name || "";
-  if (bilkentInput) bilkentInput.value = user.bilkent_id || "";
 
   setText("settings-info-email", user.email || "—");
-  setText("settings-info-bilkent", user.bilkent_id || "—");
   setText(
     "settings-info-since",
     user.created_at ? new Date(user.created_at).toLocaleDateString() : "—"
@@ -86,19 +83,15 @@ function wireProfileForm(user) {
     const msgEl = document.getElementById("settings-profile-msg");
     const btn = clone.querySelector("button[type='submit']");
     const fullName = document.getElementById("settings-full-name")?.value ?? "";
-    const bilkentId = document.getElementById("settings-bilkent-id")?.value ?? "";
 
     btn.disabled = true;
     clearMsg(msgEl);
     try {
       await apiRequest("/auth/users/me", {
         method: "PATCH",
-        body: JSON.stringify({ full_name: fullName, bilkent_id: bilkentId }),
+        body: JSON.stringify({ full_name: fullName }),
       });
       showMsg(msgEl, "Profile updated successfully.", true);
-
-      // Update account info display
-      setText("settings-info-bilkent", bilkentId || "—");
 
       // Update topbar / avatar with new name immediately
       const displayName = fullName || user.email;

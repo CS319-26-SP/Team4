@@ -29,7 +29,7 @@ class VenueOut(BaseModel):
 class VenueCreate(BaseModel):
     name: str
     type: Optional[str] = None
-    link: Optional[str] = None
+    link: str
     is_ai_recommended: bool = False
 
 
