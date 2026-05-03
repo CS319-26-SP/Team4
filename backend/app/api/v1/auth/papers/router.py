@@ -1031,6 +1031,8 @@ async def trigger_empirical_check(
         raise HTTPException(status_code=404, detail="Paper not found")
     if not paper.overleaf_link:
         raise HTTPException(status_code=400, detail="Paper has no Overleaf link")
+    paper.empirical_check_results = None
+    await db.commit()
     bg.add_task(_run_empirical_check, paper_id, paper.overleaf_link)
     return {"detail": "Empirical check started", "paper_id": str(paper_id)}
 
