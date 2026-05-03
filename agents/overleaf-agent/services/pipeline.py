@@ -21,6 +21,10 @@ from services.references import (
 )
 from services.sections import Section, parse_sections
 
+# The pipeline stays deliberately linear. Later stages depend on in-memory
+# artifacts from earlier ones, and serial logs are easier to debug than a more
+# parallel orchestration when browser automation or LLM calls misbehave.
+
 
 def _log(msg: str) -> None:
     """Log a message to stdout tagged with the pipeline module prefix.
@@ -232,6 +236,8 @@ async def run(overleaf_url: str, *, add_comments: bool = True) -> PipelineResult
         bib_files = [f for f in all_files if f.lower().endswith(".bib")]
         _log(f"found {len(tex_files)} .tex, {len(bib_files)} .bib: {all_files}")
 
+        # Load project text once so later stages can analyze from memory rather
+        # than repeatedly navigating the Overleaf UI.
         tex_contents: dict[str, str] = {}
         for tex_name in tex_files:
             _log(f"reading {tex_name}...")
@@ -256,6 +262,8 @@ async def run(overleaf_url: str, *, add_comments: bool = True) -> PipelineResult
                 state.inline_refs.extend(parse_inline_bibitems(tex))
             _log(f"inline bibitems scraped: {len(state.inline_refs)}")
 
+        # Prefer .bib references when present; inline \\bibitem parsing is the
+        # compatibility path for simpler LaTeX projects.
         all_refs = state.bib_refs or state.inline_refs
         _log(f"validating {len(all_refs)} references via Crossref...")
         state.ref_checks = await validate_references(all_refs)
@@ -265,6 +273,8 @@ async def run(overleaf_url: str, *, add_comments: bool = True) -> PipelineResult
         from core.config import settings
         _log(f"LLM provider: {settings.ai_provider}")
 
+        # Shared paper memory gives each section review some awareness of what
+        # earlier sections already established.
         memory = PaperMemory()
         total_sections = sum(len(parse_sections(tex, name)) for name, tex in tex_contents.items())
         section_idx = 0
@@ -322,6 +332,9 @@ async def run(overleaf_url: str, *, add_comments: bool = True) -> PipelineResult
         _log(f"review complete: {len(all_findings)} total findings, {sections_failed} sections failed")
 
         if add_comments:
+            # Comments are generated from section findings, but posted in
+            # file-order because the Overleaf editor operates on one open file
+            # at a time.
             _log("posting comments to Overleaf...")
             for tex_name in tex_contents:
                 cited_in_file = _invalid_refs_cited_in(

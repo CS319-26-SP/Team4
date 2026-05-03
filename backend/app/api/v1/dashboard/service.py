@@ -18,6 +18,9 @@ from .schemas import (
     PaperRow,
 )
 
+# Dashboard payloads combine data from several tables under active-lab scope.
+# Some business rules are easier to express in Python after a few focused
+# queries than as one deeply nested SQL statement.
 
 # ---------------------------------------------------------------------------
 # Personal stats
@@ -66,6 +69,8 @@ async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.
     )
     assignments = assignments_q.scalars().all()
 
+    # These assignment IDs define the review work that counts toward this
+    # dashboard view for the active lab.
     assignment_ids = [a.assignment_id for a in assignments]
     pending = sum(1 for a in assignments if a.accepted is None)
 
@@ -137,6 +142,8 @@ async def get_recent_activities(
     Returns:
         A list of at most ``limit`` ``ActivityItem`` objects sorted newest-first.
     """
+    # There is no persisted activity feed; the timeline is synthesized from
+    # submissions, assignments, reviews, and extension decisions.
     activities: list[ActivityItem] = []
 
     # Fetch current user's name once
