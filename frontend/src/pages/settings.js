@@ -1,6 +1,6 @@
 import { apiRequest } from "../services/api.js";
 import { clearToken } from "../services/auth.js";
-import { leaveLab } from "../services/lab-api.js";
+import { leaveLab, getLabAISettings, updateLabAISettings, testLabAISettings } from "../services/lab-api.js";
 import { currentTheme, toggleTheme, colorblindKey } from "../components/theme.js";
 
 export async function initSettings() {
@@ -12,6 +12,10 @@ export async function initSettings() {
   }
 
   wireAppearance();
+  // AI settings is lab-scoped; only visible if caller can access /labs/current/ai-settings
+  // (typically lab coordinator).
+  // eslint-disable-next-line no-void
+  void wireAISettings();
 
   const nameInput = document.getElementById("settings-full-name");
   if (nameInput) nameInput.value = user.full_name || "";
@@ -26,6 +30,139 @@ export async function initSettings() {
   wireProfileForm(user);
   wirePasswordForm();
   wireDeleteAccount();
+}
+
+// ── AI Settings ───────────────────────────────────────────────────────────
+
+function _toggleAIProviderUI(provider) {
+  const apiKeyRow = document.getElementById("settings-ai-api-key-row");
+  const endpointRow = document.getElementById("settings-ai-endpoint-row");
+  const isGemini = (provider || "gemini").toLowerCase() === "gemini";
+  apiKeyRow?.classList.toggle("hidden", !isGemini);
+  endpointRow?.classList.toggle("hidden", isGemini);
+}
+
+function _showAIMsg(text, type) {
+  const el = document.getElementById("settings-ai-msg");
+  if (!el) return;
+  el.textContent = text;
+  el.className = `st-msg ${type}`;
+  el.classList.remove("hidden");
+  setTimeout(() => el.classList.add("hidden"), type === "success" ? 2200 : 4500);
+}
+
+function _readAISettingsForm() {
+  const provider = (document.getElementById("settings-ai-provider")?.value || "gemini").toLowerCase();
+  const model_name = (document.getElementById("settings-ai-model-name")?.value || "").trim();
+  const endpoint_url = (document.getElementById("settings-ai-endpoint-url")?.value || "").trim() || null;
+  const effort = (document.getElementById("settings-ai-effort")?.value || "medium").toLowerCase();
+  const additional_system_instructions =
+    (document.getElementById("settings-ai-system-instructions")?.value || "").trim() || null;
+  const apiKeyRaw = (document.getElementById("settings-ai-api-key")?.value || "").trim();
+  const api_key = apiKeyRaw ? apiKeyRaw : null;
+
+  return {
+    provider,
+    model_name,
+    endpoint_url: provider === "ollama" ? endpoint_url : null,
+    effort,
+    api_key,
+    additional_system_instructions,
+  };
+}
+
+async function wireAISettings() {
+  const card = document.getElementById("settings-ai-card");
+  const heading = document.getElementById("settings-ai-heading");
+  if (!card || !heading) return;
+
+  let current = null;
+  try {
+    current = await getLabAISettings();
+  } catch {
+    // Not available for this user/lab. Keep hidden.
+    return;
+  }
+
+  heading.style.display = "";
+  card.style.display = "";
+
+  const providerEl = document.getElementById("settings-ai-provider");
+  const modelEl = document.getElementById("settings-ai-model-name");
+  const endpointEl = document.getElementById("settings-ai-endpoint-url");
+  const effortEl = document.getElementById("settings-ai-effort");
+  const instrEl = document.getElementById("settings-ai-system-instructions");
+  const apiKeySaved = document.getElementById("settings-ai-api-key-saved");
+  const apiKeyInput = document.getElementById("settings-ai-api-key");
+
+  if (providerEl) providerEl.value = (current.provider || "gemini").toLowerCase();
+  if (modelEl) modelEl.value = current.model_name || "";
+  if (endpointEl) endpointEl.value = current.endpoint_url || "http://localhost:11434";
+  if (effortEl) effortEl.value = (current.effort || "medium").toLowerCase();
+  if (instrEl) instrEl.value = current.additional_system_instructions || "";
+  if (apiKeySaved) apiKeySaved.style.display = current.has_api_key ? "block" : "none";
+  if (apiKeyInput) apiKeyInput.value = "";
+
+  _toggleAIProviderUI(providerEl?.value || "gemini");
+
+  providerEl?.addEventListener("change", (e) => _toggleAIProviderUI(e.target.value));
+
+  document.getElementById("settings-ai-test-btn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("settings-ai-test-btn");
+    const saveBtn = document.getElementById("settings-ai-save-btn");
+    if (btn) btn.disabled = true;
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const payload = _readAISettingsForm();
+      await testLabAISettings(payload);
+      _showAIMsg("Connection successful.", "success");
+    } catch (err) {
+      _showAIMsg(err.message || "Connection failed.", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  });
+
+  const form = document.getElementById("settings-ai-form");
+  form?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("settings-ai-save-btn");
+    const testBtn = document.getElementById("settings-ai-test-btn");
+    if (btn) btn.disabled = true;
+    if (testBtn) testBtn.disabled = true;
+    try {
+      const payload = _readAISettingsForm();
+      if (!payload.model_name) {
+        _showAIMsg("Model name is required.", "error");
+        return;
+      }
+      if (payload.provider === "gemini" && !payload.api_key && !current?.has_api_key) {
+        _showAIMsg("Gemini API key is required.", "error");
+        return;
+      }
+      if (payload.provider === "ollama" && !payload.endpoint_url) {
+        _showAIMsg("Ollama endpoint URL is required.", "error");
+        return;
+      }
+      const res = await updateLabAISettings(payload);
+      current = res;
+      if (apiKeySaved) apiKeySaved.style.display = res.has_api_key ? "block" : "none";
+      if (providerEl) providerEl.value = (res.provider || "gemini").toLowerCase();
+      if (modelEl) modelEl.value = res.model_name || "";
+      if (endpointEl) endpointEl.value = res.endpoint_url || "http://localhost:11434";
+      if (effortEl) effortEl.value = (res.effort || "medium").toLowerCase();
+      if (instrEl) instrEl.value = res.additional_system_instructions || "";
+      if (apiKeyInput) apiKeyInput.value = "";
+      _toggleAIProviderUI(providerEl?.value || "gemini");
+      _showAIMsg("AI settings saved.", "success");
+    } catch (err) {
+      _showAIMsg(err.message || "Failed to save AI settings.", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+      if (testBtn) testBtn.disabled = false;
+    }
+  });
 }
 
 // ── Appearance ────────────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 import uuid
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,9 @@ from app.api.v1.labs.schemas import (
     LabInfoUpdate,
     LabSettingsResponse,
     LabSettingsUpdate,
+    LabAISettingsResponse,
+    LabAISettingsUpdate,
+    LabAISettingsTest,
     LabStatsResponse,
     MemberChartsResponse,
     MemberDirectory,
@@ -27,6 +31,7 @@ from app.api.v1.labs.schemas import (
     MyLabsList,
     UpdateMemberTypeRequest,
 )
+from app.core.config import settings
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
 from app.models.lab import Lab
@@ -283,6 +288,58 @@ async def update_settings(
     db: AsyncSession = Depends(get_db_session),
 ):
     return await service.update_lab_settings(db, lab.lab_id, body.max_review_count)
+
+
+@router.get("/current/ai-settings", response_model=LabAISettingsResponse)
+async def get_ai_settings(
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    return await service.get_lab_ai_settings(db, lab.lab_id)
+
+
+@router.patch("/current/ai-settings", response_model=LabAISettingsResponse)
+async def update_ai_settings(
+    body: LabAISettingsUpdate,
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    return await service.update_lab_ai_settings(
+        db,
+        lab.lab_id,
+        provider=body.provider,
+        model_name=body.model_name,
+        endpoint_url=body.endpoint_url,
+        effort=body.effort,
+        api_key=body.api_key,
+        additional_system_instructions=body.additional_system_instructions,
+    )
+
+
+@router.post("/current/ai-settings/test")
+async def test_ai_settings(
+    body: LabAISettingsTest,
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    agent_url = f"{settings.overleaf_agent_url}/api/v1/ai/test"
+    payload = {
+        "ai_settings": {
+            "provider": body.provider,
+            "api_key": body.api_key,
+            "endpoint_url": body.endpoint_url,
+            "model_name": body.model_name,
+            "effort": body.effort,
+            "additional_system_instructions": body.additional_system_instructions,
+        }
+    }
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(agent_url, json=payload)
+            resp.raise_for_status()
+            return resp.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 # ---------------------------------------------------------------------------

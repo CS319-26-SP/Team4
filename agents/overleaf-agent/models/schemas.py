@@ -5,11 +5,24 @@ from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 T = TypeVar("T")
 
+EffortLevel = Literal["low", "medium", "high"]
+AIProviderName = Literal["gemini", "ollama"]
+
+
+class AISettings(BaseModel):
+    provider: AIProviderName = "gemini"
+    api_key: str | None = None
+    endpoint_url: str | None = None
+    model_name: str = Field(min_length=1, max_length=255)
+    effort: EffortLevel = "medium"
+    additional_system_instructions: str | None = None
+
 
 class SubmissionRequest(BaseModel):
     overleaf_url: HttpUrl
     add_comments: bool = False
     advanced_comments: bool = False
+    ai_settings: AISettings | None = None
 
 
 class ReviewFinding(BaseModel):

@@ -352,6 +352,27 @@ export async function updateLabSettings(data) {
   });
 }
 
+/** GET /labs/current/ai-settings */
+export async function getLabAISettings() {
+  return apiRequest("/labs/current/ai-settings");
+}
+
+/** PATCH /labs/current/ai-settings */
+export async function updateLabAISettings(data) {
+  return apiRequest("/labs/current/ai-settings", {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+/** POST /labs/current/ai-settings/test */
+export async function testLabAISettings(data) {
+  return apiRequest("/labs/current/ai-settings/test", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
 /** GET /labs/current/stats */
 export async function getLabStats() {
   return apiRequest("/labs/current/stats");

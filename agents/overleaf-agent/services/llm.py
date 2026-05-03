@@ -11,6 +11,8 @@ import httpx
 
 from core.config import settings
 from models.schemas import Finding, ReferenceCheck
+from services.ai_context import get_ai_settings
+from services.ai_provider import _guardrailed_prompt
 
 
 @dataclass
@@ -110,16 +112,21 @@ async def _call_gemini(prompt: str, temperature: float) -> str:
     from google import genai
     from google.genai import types
 
-    if not settings.gemini_api_key:
-        raise RuntimeError("GEMINI_API_KEY not set")
+    injected = get_ai_settings()
+    api_key = (injected.api_key if injected and injected.api_key else settings.gemini_api_key) or ""
+    model_name = (injected.model_name if injected else settings.gemini_model) or settings.gemini_model
+    additional = injected.additional_system_instructions if injected else None
+    prompt = _guardrailed_prompt(prompt, additional)
+    if not api_key:
+        raise RuntimeError("Gemini API key not set")
 
-    client = genai.Client(api_key=settings.gemini_api_key)
+    client = genai.Client(api_key=api_key)
     cfg = types.GenerateContentConfig(
         temperature=temperature,
         response_mime_type="application/json",
     )
     resp = await client.aio.models.generate_content(
-        model=settings.gemini_model,
+        model=model_name,
         contents=prompt,
         config=cfg,
     )
@@ -129,9 +136,15 @@ async def _call_gemini(prompt: str, temperature: float) -> str:
 async def _call_ollama(prompt: str, temperature: float) -> str:
     import ollama
 
-    client = ollama.AsyncClient(host=settings.ollama_base_url)
+    injected = get_ai_settings()
+    endpoint = injected.endpoint_url if injected and injected.endpoint_url else settings.ollama_base_url
+    model_name = (injected.model_name if injected else settings.ollama_model) or settings.ollama_model
+    additional = injected.additional_system_instructions if injected else None
+    prompt = _guardrailed_prompt(prompt, additional)
+
+    client = ollama.AsyncClient(host=endpoint)
     resp = await client.generate(
-        model=settings.ollama_model,
+        model=model_name,
         prompt=prompt,
         format="json",
         options={"temperature": temperature},

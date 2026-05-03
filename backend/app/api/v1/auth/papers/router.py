@@ -183,6 +183,7 @@ class PaperOut(BaseModel):
     feedback_file_name: Optional[str] = None
     feedback_file_path: Optional[str] = None
     venue_id: Optional[UUID] = None
+    requirements_link: Optional[str] = None
     created_at: Optional[datetime] = None
     submitted_at: Optional[datetime] = None
 
@@ -224,7 +225,7 @@ async def _load_coauthors(paper_id: UUID, db: AsyncSession) -> list:
     return result.scalars().all()
 
 
-def _paper_out(paper: Paper, coauthors: list) -> PaperOut:
+def _paper_out(paper: Paper, coauthors: list, *, requirements_link: str | None = None) -> PaperOut:
     return PaperOut(
         paper_id=paper.paper_id,
         title=paper.title,
@@ -240,6 +241,7 @@ def _paper_out(paper: Paper, coauthors: list) -> PaperOut:
         file_path=paper.file_path,
         reference_findings=paper.reference_findings,
         empirical_check_results=paper.empirical_check_results,
+        requirements_link=requirements_link,
         created_at=paper.created_at,
         submitted_at=paper.submitted_at,
     )
@@ -387,8 +389,19 @@ async def get_paper(
     paper = result.scalar_one_or_none()
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
+    requirements_link: str | None = None
+    if paper.venue_id:
+        from app.models.venue import Venue
+
+        row = (
+            await db.execute(
+                select(Venue.requirements_link, Venue.link).where(Venue.venue_id == paper.venue_id)
+            )
+        ).first()
+        if row:
+            requirements_link = row[0] or row[1]
     coauthors = await _load_coauthors(paper.paper_id, db)
-    return _paper_out(paper, coauthors)
+    return _paper_out(paper, coauthors, requirements_link=requirements_link)
 
 
 @router.post("", response_model=PaperOut, status_code=201)

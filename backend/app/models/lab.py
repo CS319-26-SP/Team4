@@ -23,6 +23,12 @@ class Lab(Base):
     department: Mapped[str | None] = mapped_column(String(255), nullable=True)
     research_area: Mapped[str | None] = mapped_column(String(255), nullable=True)
     website: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ai_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    ai_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_endpoint_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    ai_model_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ai_effort: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    ai_system_instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class LabMember(Base):

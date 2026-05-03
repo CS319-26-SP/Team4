@@ -834,6 +834,14 @@ async def _open_overleaf_comment_composer(page: Page) -> bool:
     await _ensure_reviewing_mode(page)
     await page.wait_for_timeout(300)
 
+    # Nudge the page so selection-driven tooltips (which rely on selectionchange/mousemove)
+    # have a chance to render in newer Overleaf UIs.
+    try:
+        await page.mouse.move(10, 10)
+        await page.wait_for_timeout(80)
+    except Exception:
+        pass
+
     # Overleaf often shows a floating tooltip before the comment box itself.
     tooltip_selectors = [
         ".review-tooltip-add-comment-button",
@@ -882,8 +890,61 @@ async def _open_overleaf_comment_composer(page: Page) -> bool:
     except Exception:
         pass
 
+    # Fallback: try any visible "comment" button (Overleaf UI variants).
+    try:
+        clicked = await page.evaluate(
+            """
+            () => {
+                const candidates = Array.from(document.querySelectorAll('button, [role="button"]'));
+                for (const el of candidates) {
+                    const style = window.getComputedStyle(el);
+                    if (style.visibility === 'hidden' || style.display === 'none') continue;
+                    const rect = el.getBoundingClientRect();
+                    if (!rect || rect.width < 10 || rect.height < 10) continue;
+
+                    const label = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '') + ' ' + (el.textContent || '')).toLowerCase();
+                    if (!label.includes('comment')) continue;
+                    // Prefer explicit "add comment" actions; skip "comments" sidebars if possible.
+                    if (label.includes('add comment') || label.trim() === 'comment' || label.includes('new comment')) {
+                        el.click();
+                        return true;
+                    }
+                }
+                // Second pass: click anything that looks like an add-comment action.
+                for (const el of candidates) {
+                    const style = window.getComputedStyle(el);
+                    if (style.visibility === 'hidden' || style.display === 'none') continue;
+                    const rect = el.getBoundingClientRect();
+                    if (!rect || rect.width < 10 || rect.height < 10) continue;
+
+                    const label = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '') + ' ' + (el.textContent || '')).toLowerCase();
+                    if (label.includes('add') && label.includes('comment')) {
+                        el.click();
+                        return true;
+                    }
+                }
+                return false;
+            }
+            """
+        )
+        if clicked:
+            await page.wait_for_timeout(500)
+            if await _is_comment_composer_open(page):
+                return True
+    except Exception:
+        pass
+
     # Last resort: keyboard shortcuts
-    for shortcut in ["Meta+Shift+A", "Control+Shift+A", "Meta+Shift+M", "Control+Shift+M"]:
+    for shortcut in [
+        "Meta+Shift+A",
+        "Control+Shift+A",
+        "Meta+Shift+M",
+        "Control+Shift+M",
+        "Meta+Alt+M",
+        "Control+Alt+M",
+        "Meta+Alt+C",
+        "Control+Alt+C",
+    ]:
         try:
             await page.keyboard.press(shortcut)
             await page.wait_for_timeout(500)

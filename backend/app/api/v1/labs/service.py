@@ -265,6 +265,65 @@ async def update_lab_settings(
     return {"max_review_count": lab.max_review_count if lab else max_review_count}
 
 
+def _normalize_ai_settings(lab: Lab | None) -> dict:
+    provider = (lab.ai_provider if lab and lab.ai_provider else "gemini").lower()
+    model_name = lab.ai_model_name if lab and lab.ai_model_name else "gemini-2.5-pro"
+    endpoint_url = lab.ai_endpoint_url if lab else None
+    effort = (lab.ai_effort if lab and lab.ai_effort else "medium").lower()
+    instructions = lab.ai_system_instructions if lab else None
+    has_api_key = bool(lab.ai_api_key) if lab else False
+    return {
+        "provider": provider,
+        "model_name": model_name,
+        "endpoint_url": endpoint_url,
+        "effort": effort,
+        "has_api_key": has_api_key,
+        "additional_system_instructions": instructions,
+    }
+
+
+async def get_lab_ai_settings(db: AsyncSession, lab_id: uuid.UUID) -> dict:
+    lab = (await db.execute(select(Lab).where(Lab.lab_id == lab_id))).scalar_one_or_none()
+    return _normalize_ai_settings(lab)
+
+
+async def update_lab_ai_settings(
+    db: AsyncSession,
+    lab_id: uuid.UUID,
+    provider: str,
+    model_name: str,
+    endpoint_url: str | None,
+    effort: str,
+    api_key: str | None,
+    additional_system_instructions: str | None,
+) -> dict:
+    lab = (await db.execute(select(Lab).where(Lab.lab_id == lab_id))).scalar_one_or_none()
+    if lab:
+        lab.ai_provider = provider.lower()
+        lab.ai_model_name = model_name
+        lab.ai_endpoint_url = endpoint_url
+        lab.ai_effort = effort.lower()
+        lab.ai_system_instructions = additional_system_instructions
+        if api_key:
+            lab.ai_api_key = api_key
+        await db.commit()
+    return _normalize_ai_settings(lab)
+
+
+async def build_agent_ai_settings(db: AsyncSession, lab_id: uuid.UUID) -> dict | None:
+    lab = (await db.execute(select(Lab).where(Lab.lab_id == lab_id))).scalar_one_or_none()
+    if not lab:
+        return None
+    return {
+        "provider": (lab.ai_provider or "gemini").lower(),
+        "api_key": lab.ai_api_key,
+        "endpoint_url": lab.ai_endpoint_url,
+        "model_name": lab.ai_model_name or "gemini-2.5-pro",
+        "effort": (lab.ai_effort or "medium").lower(),
+        "additional_system_instructions": lab.ai_system_instructions,
+    }
+
+
 async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
     member_count = await _count_members(db, lab_id)
     active_invitations = await _count_active_invitations(db, lab_id)

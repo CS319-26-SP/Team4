@@ -34,7 +34,7 @@ class TestCreatePaper:
                 "subject_area": "CS",
                 "keywords": ["testing", "fastapi"],
             },
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         assert r.status_code == 201, r.text
         body = r.json()
@@ -76,7 +76,7 @@ class TestCreatePaper:
                     {"name": "Bob", "email": "bob@example.com"},
                 ],
             },
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         assert r.status_code == 201, r.text
         # Submitter is the only entry in author_ids; co-authors live in
@@ -96,11 +96,11 @@ class TestListAndGetPaper:
         await backend.c.post(
             "/api/v1/auth/papers",
             json={"title": title},
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
 
         r = await backend.c.get(
-            "/api/v1/auth/papers", headers=backend.headers(member["token"])
+            "/api/v1/auth/papers", headers=backend.headers(member["token"], member["lab_id"])
         )
         assert r.status_code == 200
         titles = [p["title"] for p in r.json()]
@@ -114,12 +114,12 @@ class TestListAndGetPaper:
         await backend.c.post(
             "/api/v1/auth/papers",
             json={"title": owner_title},
-            headers=backend.headers(owner["token"]),
+            headers=backend.headers(owner["token"], owner["lab_id"]),
         )
 
         outsider = await backend.add_member_to_lab(coordinator=coordinator, slug="out")
         r = await backend.c.get(
-            "/api/v1/auth/papers", headers=backend.headers(outsider["token"])
+            "/api/v1/auth/papers", headers=backend.headers(outsider["token"], outsider["lab_id"])
         )
         assert r.status_code == 200
         titles = [p["title"] for p in r.json()]
@@ -131,13 +131,13 @@ class TestListAndGetPaper:
         create = await backend.c.post(
             "/api/v1/auth/papers",
             json={"title": title},
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         paper_id = create.json()["paper_id"]
 
         r = await backend.c.get(
             f"/api/v1/auth/papers/{paper_id}",
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         assert r.status_code == 200
         assert r.json()["paper_id"] == paper_id
@@ -164,7 +164,7 @@ class TestUpdatePaper:
         create = await backend.c.post(
             "/api/v1/auth/papers",
             json={"title": unique_paper("v1")},
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         paper_id = create.json()["paper_id"]
 
@@ -172,7 +172,7 @@ class TestUpdatePaper:
         r = await backend.c.put(
             f"/api/v1/auth/papers/{paper_id}",
             json={"title": new_title, "subject_area": "ML"},
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         assert r.status_code == 200, r.text
         body = r.json()
@@ -188,14 +188,14 @@ class TestUpdatePaper:
         create = await backend.c.post(
             "/api/v1/auth/papers",
             json={"title": unique_paper("locked")},
-            headers=backend.headers(owner["token"]),
+            headers=backend.headers(owner["token"], owner["lab_id"]),
         )
         paper_id = create.json()["paper_id"]
 
         r = await backend.c.put(
             f"/api/v1/auth/papers/{paper_id}",
             json={"title": unique_paper("hijack")},
-            headers=backend.headers(outsider["token"]),
+            headers=backend.headers(outsider["token"], outsider["lab_id"]),
         )
         assert r.status_code == 403
 
@@ -221,7 +221,7 @@ class TestPaperStatus:
         create = await backend.c.post(
             "/api/v1/auth/papers",
             json={"title": unique_paper("st")},
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         paper_id = create.json()["paper_id"]
         assert create.json()["submitted_at"] is None
@@ -229,7 +229,7 @@ class TestPaperStatus:
         r = await backend.c.patch(
             f"/api/v1/auth/papers/{paper_id}/status",
             json={"status": "awaiting_assignment"},
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         assert r.status_code == 200
         assert r.json()["status"] == "awaiting_assignment"
@@ -237,7 +237,7 @@ class TestPaperStatus:
         # submitted_at is now stamped
         r = await backend.c.get(
             f"/api/v1/auth/papers/{paper_id}",
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         assert r.json()["submitted_at"] is not None
         assert r.json()["status"] == "awaiting_assignment"
@@ -249,14 +249,14 @@ class TestPaperStatus:
         create = await backend.c.post(
             "/api/v1/auth/papers",
             json={"title": unique_paper("bad")},
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         paper_id = create.json()["paper_id"]
 
         r = await backend.c.patch(
             f"/api/v1/auth/papers/{paper_id}/status",
             json={"status": "totally_made_up"},
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         assert r.status_code == 400
         assert "Invalid status" in r.json()["detail"]
@@ -281,7 +281,7 @@ class TestPaperUpload:
         create = await backend.c.post(
             "/api/v1/auth/papers",
             json={"title": unique_paper("up")},
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         paper_id = create.json()["paper_id"]
 
@@ -291,7 +291,7 @@ class TestPaperUpload:
         r = await backend.c.post(
             f"/api/v1/auth/papers/{paper_id}/upload",
             files={"file": ("manuscript.pdf", io.BytesIO(pdf_bytes), "application/pdf")},
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         assert r.status_code == 200, r.text
         assert r.json()["filename"] == "manuscript.pdf"
@@ -299,7 +299,7 @@ class TestPaperUpload:
         # GET should now show the file_name
         r = await backend.c.get(
             f"/api/v1/auth/papers/{paper_id}",
-            headers=backend.headers(member["token"]),
+            headers=backend.headers(member["token"], member["lab_id"]),
         )
         assert r.json()["file_name"] == "manuscript.pdf"
 
@@ -311,14 +311,14 @@ class TestPaperUpload:
         create = await backend.c.post(
             "/api/v1/auth/papers",
             json={"title": unique_paper("locked-up")},
-            headers=backend.headers(owner["token"]),
+            headers=backend.headers(owner["token"], owner["lab_id"]),
         )
         paper_id = create.json()["paper_id"]
 
         r = await backend.c.post(
             f"/api/v1/auth/papers/{paper_id}/upload",
             files={"file": ("steal.pdf", io.BytesIO(b"%PDF-1.4\n"), "application/pdf")},
-            headers=backend.headers(outsider["token"]),
+            headers=backend.headers(outsider["token"], outsider["lab_id"]),
         )
         assert r.status_code == 403
 

@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
 from models.schemas import (
+    AISettings,
     EmpiricalCheckRequest,
     QuickMetadataRequest,
     QuickMetadataResponse,
@@ -14,6 +15,7 @@ from models.schemas import (
     SubmissionRequest,
     VenueComplianceRequest,
 )
+from services.ai_context import use_ai_settings
 from services.ai_reviewer import generate_review_for_files
 from services.empirical_checker import perform_empirical_check
 from services.dedup import cache_finding, is_duplicate_finding
@@ -58,44 +60,46 @@ async def process_submission(submission_id: str, url: str, add_comments: bool = 
         try:
             job_manager.update_job(submission_id, {"status": "running"})
 
-            ordered_files, page, context = await scrape_overleaf(url)
-            tex_files = [(name, text) for name, text in ordered_files if name.lower().endswith(".tex")]
-            all_file_map = {name: text for name, text in ordered_files}
+            ai_settings = job_manager.get_job(submission_id).get("ai_settings") if job_manager.get_job(submission_id) else None
+            async with use_ai_settings(ai_settings):
+                ordered_files, page, context = await scrape_overleaf(url)
+                tex_files = [(name, text) for name, text in ordered_files if name.lower().endswith(".tex")]
+                all_file_map = {name: text for name, text in ordered_files}
 
-            job_manager.update_progress(submission_id, {"total_files": len(tex_files)})
+                job_manager.update_progress(submission_id, {"total_files": len(tex_files)})
 
-            review_data = await generate_review_for_files(tex_files)
-            review = ReviewResult.model_validate(review_data)
-            job_manager.update_progress(submission_id, {
-                "files_processed": len(tex_files),
-                "total_findings": len(review.findings)
-            })
-            job_manager.update_job(submission_id, {"findings": [finding.model_dump() for finding in review.findings]})
-
-            combined_tex = "\n\n".join(text for _, text in tex_files)
-            empirical_results = await perform_empirical_check(combined_tex)
-
-            if add_comments and page is not None:
-                project_id = _project_id_from_url(url)
-                non_dupe = [
-                    f for f in review.findings
-                    if isinstance(f, ReviewFinding) and not is_duplicate_finding(project_id, f)
-                ]
-                filtered_review = review.model_copy(update={"findings": non_dupe})
-                counts = await add_inline_comments(page, all_file_map, filtered_review)
-                for f in non_dupe:
-                    cache_finding(project_id, submission_id, f)
+                review_data = await generate_review_for_files(tex_files)
+                review = ReviewResult.model_validate(review_data)
                 job_manager.update_progress(submission_id, {
-                    "comments_posted": counts["comments_posted"],
-                    "comments_failed": counts["comments_failed"],
+                    "files_processed": len(tex_files),
+                    "total_findings": len(review.findings)
                 })
+                job_manager.update_job(submission_id, {"findings": [finding.model_dump() for finding in review.findings]})
 
-            job_manager.update_job(submission_id, {
-                "status": "completed",
-                "result": review.model_dump(),
-                "empirical_check_results": empirical_results,
-                "error": None
-            })
+                combined_tex = "\n\n".join(text for _, text in tex_files)
+                empirical_results = await perform_empirical_check(combined_tex)
+
+                if add_comments and page is not None:
+                    project_id = _project_id_from_url(url)
+                    non_dupe = [
+                        f for f in review.findings
+                        if isinstance(f, ReviewFinding) and not is_duplicate_finding(project_id, f)
+                    ]
+                    filtered_review = review.model_copy(update={"findings": non_dupe})
+                    counts = await add_inline_comments(page, all_file_map, filtered_review)
+                    for f in non_dupe:
+                        cache_finding(project_id, submission_id, f)
+                    job_manager.update_progress(submission_id, {
+                        "comments_posted": counts["comments_posted"],
+                        "comments_failed": counts["comments_failed"],
+                    })
+
+                job_manager.update_job(submission_id, {
+                    "status": "completed",
+                    "result": review.model_dump(),
+                    "empirical_check_results": empirical_results,
+                    "error": None
+                })
         except Exception as exc:
             job_manager.update_job(submission_id, {
                 "status": "failed",
@@ -113,6 +117,7 @@ async def process_submission(submission_id: str, url: str, add_comments: bool = 
 async def create_submission(payload: SubmissionRequest) -> dict:
     submission_id = str(uuid.uuid4())
     job_manager.create_job(submission_id, str(payload.overleaf_url))
+    job_manager.update_job(submission_id, {"ai_settings": payload.ai_settings})
 
     task = asyncio.create_task(
         process_submission(
@@ -125,6 +130,70 @@ async def create_submission(payload: SubmissionRequest) -> dict:
     job_manager.set_task(submission_id, task)
 
     return {"job_id": submission_id, "status": "queued"}
+
+
+class AITestRequest(BaseModel):
+    ai_settings: AISettings
+
+
+@router.post("/ai/test")
+async def ai_test(payload: AITestRequest) -> dict:
+    """Validate provider credentials and connectivity.
+
+    - Gemini: checks the API key by attempting a tiny generation.
+    - Ollama: checks endpoint reachability and whether the model can be invoked.
+    """
+    ai = payload.ai_settings
+    provider = (ai.provider or "gemini").lower()
+    if provider == "ollama":
+        endpoint = (ai.endpoint_url or "").rstrip("/")
+        if not endpoint:
+            raise HTTPException(status_code=400, detail="Endpoint URL is required for Ollama.")
+        try:
+            import httpx
+
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    f"{endpoint}/api/generate",
+                    json={
+                        "model": ai.model_name,
+                        "prompt": "ping",
+                        "stream": False,
+                        "options": {"temperature": 0, "num_predict": 16},
+                    },
+                )
+                if resp.status_code == 404:
+                    raise HTTPException(status_code=400, detail="Cannot connect to local Ollama instance.")
+                if resp.status_code >= 400:
+                    body = (resp.text or "").strip()
+                    if "model" in body.lower() and "not found" in body.lower():
+                        raise HTTPException(
+                            status_code=400,
+                            detail="Ollama model not found. Pull it first (e.g., `ollama pull <model>`).",
+                        )
+                    raise HTTPException(status_code=400, detail=body or "Ollama request failed.")
+        except httpx.ConnectError:
+            raise HTTPException(status_code=400, detail="Cannot connect to local Ollama instance.")
+        return {"ok": True}
+
+    if provider == "gemini":
+        if not ai.api_key:
+            raise HTTPException(status_code=400, detail="Invalid API Key")
+        try:
+            from google import genai
+
+            client = genai.Client(api_key=ai.api_key)
+            resp = await client.aio.models.generate_content(model=ai.model_name, contents="ping")
+            if not (resp.text or "").strip():
+                raise HTTPException(status_code=400, detail="Gemini returned an empty response.")
+        except Exception as exc:
+            msg = str(exc)
+            if "401" in msg or "403" in msg or "API key" in msg.lower():
+                raise HTTPException(status_code=400, detail="Invalid API Key")
+            raise HTTPException(status_code=400, detail=msg)
+        return {"ok": True}
+
+    raise HTTPException(status_code=400, detail="Unknown provider.")
 
 
 @router.get("/jobs/{job_id}")
@@ -344,4 +413,3 @@ async def quick_metadata(payload: QuickMetadataRequest) -> QuickMetadataResponse
             await page.close()
         if context is not None:
             await context.close()
-

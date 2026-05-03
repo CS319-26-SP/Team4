@@ -14,6 +14,9 @@ import {
   getLabStats,
   getLabSettings,
   updateLabSettings,
+  getLabAISettings,
+  updateLabAISettings,
+  testLabAISettings,
   updateLabInfo,
   getInvitations,
   createInvitation,
@@ -26,6 +29,7 @@ const _memberCharts = new Map();
 
 let inited = false;
 let maxReviewCount = 7;
+let _aiSettings = null;
 
 /**
  * Called by lab-director-dashboard.js every time the Lab Management section
@@ -48,12 +52,13 @@ export async function showLabManagement(subSection) {
 
 async function refresh() {
   try {
-    const [stats, membersRes, invitesRes, settingsRes, labInfo] = await Promise.all([
+    const [stats, membersRes, invitesRes, settingsRes, labInfo, aiSettingsRes] = await Promise.all([
       getLabStats(),
       getLabMembers(),
       getInvitations(),
       getLabSettings().catch(() => ({ max_review_count: 7 })),
       getCurrentLab().catch(() => null),
+      getLabAISettings().catch(() => null),
     ]);
     maxReviewCount = settingsRes.max_review_count ?? 7;
     renderStats(stats);
@@ -61,6 +66,10 @@ async function refresh() {
     renderInvites(invitesRes.invitations);
     syncSettingsInput();
     if (labInfo) syncLabInfoForm(labInfo);
+    if (aiSettingsRes) {
+      _aiSettings = aiSettingsRes;
+      syncAISettingsForm(aiSettingsRes);
+    }
   } catch (err) {
     console.error("[lab-management] refresh failed:", err);
   }
@@ -81,17 +90,22 @@ async function refreshMembers() {
 
 async function refreshSettings() {
   try {
-    const [stats, invitesRes, settingsRes, labInfo] = await Promise.all([
+    const [stats, invitesRes, settingsRes, labInfo, aiSettingsRes] = await Promise.all([
       getLabStats(),
       getInvitations(),
       getLabSettings().catch(() => ({ max_review_count: 7 })),
       getCurrentLab().catch(() => null),
+      getLabAISettings().catch(() => null),
     ]);
     maxReviewCount = settingsRes.max_review_count ?? 7;
     renderStats(stats);
     renderInvites(invitesRes.invitations);
     syncSettingsInput();
     if (labInfo) syncLabInfoForm(labInfo);
+    if (aiSettingsRes) {
+      _aiSettings = aiSettingsRes;
+      syncAISettingsForm(aiSettingsRes);
+    }
   } catch (err) {
     console.error("[lab-management] refreshSettings failed:", err);
   }
@@ -109,6 +123,68 @@ function syncLabInfoForm(lab) {
 function syncSettingsInput() {
   const input = document.getElementById("lm-max-review-count");
   if (input) input.value = maxReviewCount;
+}
+
+function _toggleAIProviderUI(provider) {
+  const apiKeyRow = document.getElementById("lm-ai-api-key-row");
+  const endpointRow = document.getElementById("lm-ai-endpoint-row");
+  const helpRow = document.getElementById("lm-ai-ollama-help-row");
+
+  const isGemini = (provider || "gemini").toLowerCase() === "gemini";
+  apiKeyRow?.classList.toggle("hidden", !isGemini);
+  endpointRow?.classList.toggle("hidden", isGemini);
+  helpRow?.classList.toggle("hidden", isGemini);
+}
+
+function syncAISettingsForm(ai) {
+  const providerEl = document.getElementById("lm-ai-provider");
+  const modelEl = document.getElementById("lm-ai-model-name");
+  const endpointEl = document.getElementById("lm-ai-endpoint-url");
+  const effortEl = document.getElementById("lm-ai-effort");
+  const instrEl = document.getElementById("lm-ai-system-instructions");
+  const apiKeySaved = document.getElementById("lm-ai-api-key-saved");
+
+  if (providerEl) providerEl.value = (ai.provider || "gemini").toLowerCase();
+  if (modelEl) modelEl.value = ai.model_name || "";
+  if (endpointEl) endpointEl.value = ai.endpoint_url || "http://localhost:11434";
+  if (effortEl) effortEl.value = (ai.effort || "medium").toLowerCase();
+  if (instrEl) instrEl.value = ai.additional_system_instructions || "";
+
+  _toggleAIProviderUI((ai.provider || "gemini").toLowerCase());
+  if (apiKeySaved) apiKeySaved.style.display = ai.has_api_key ? "inline" : "none";
+
+  // Never pre-fill API key
+  const apiKeyInput = document.getElementById("lm-ai-api-key");
+  if (apiKeyInput) apiKeyInput.value = "";
+}
+
+function _readAISettingsFromForm() {
+  const provider = (document.getElementById("lm-ai-provider")?.value || "gemini").toLowerCase();
+  const model_name = (document.getElementById("lm-ai-model-name")?.value || "").trim();
+  const endpoint_url = (document.getElementById("lm-ai-endpoint-url")?.value || "").trim() || null;
+  const effort = (document.getElementById("lm-ai-effort")?.value || "medium").toLowerCase();
+  const additional_system_instructions =
+    (document.getElementById("lm-ai-system-instructions")?.value || "").trim() || null;
+  const apiKeyRaw = (document.getElementById("lm-ai-api-key")?.value || "").trim();
+  const api_key = apiKeyRaw ? apiKeyRaw : null;
+
+  return {
+    provider,
+    model_name,
+    endpoint_url: provider === "ollama" ? endpoint_url : null,
+    effort,
+    api_key,
+    additional_system_instructions,
+  };
+}
+
+function _showAISettingsMsg(text, ok) {
+  const msg = document.getElementById("lm-ai-settings-msg");
+  if (!msg) return;
+  msg.textContent = text;
+  msg.className = `lm-settings-msg ${ok ? "success" : "error"}`;
+  msg.classList.remove("hidden");
+  setTimeout(() => msg.classList.add("hidden"), ok ? 2200 : 4500);
 }
 
 // ── Stats ─────────────────────────────────────────────────────────────────
@@ -474,6 +550,60 @@ function wireStaticHandlers() {
       const text = target.value ?? target.textContent ?? "";
       copyToClipboard(text, btn);
     });
+  });
+
+  // ── AI settings wiring ────────────────────────────────────────────────
+  document.getElementById("lm-ai-provider")?.addEventListener("change", (e) => {
+    _toggleAIProviderUI(e.target.value);
+  });
+
+  document.getElementById("lm-ai-test-btn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("lm-ai-test-btn");
+    const saveBtn = document.getElementById("lm-ai-save-btn");
+    if (btn) btn.disabled = true;
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const payload = _readAISettingsFromForm();
+      await testLabAISettings(payload);
+      _showAISettingsMsg("Connection successful.", true);
+    } catch (err) {
+      _showAISettingsMsg(err?.message || "Connection failed.", false);
+    } finally {
+      if (btn) btn.disabled = false;
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("lm-ai-settings-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("lm-ai-save-btn");
+    const testBtn = document.getElementById("lm-ai-test-btn");
+    if (btn) btn.disabled = true;
+    if (testBtn) testBtn.disabled = true;
+    try {
+      const payload = _readAISettingsFromForm();
+      if (!payload.model_name) {
+        _showAISettingsMsg("Model name is required.", false);
+        return;
+      }
+      if (payload.provider === "gemini" && !payload.api_key && !_aiSettings?.has_api_key) {
+        _showAISettingsMsg("Gemini API key is required.", false);
+        return;
+      }
+      if (payload.provider === "ollama" && !payload.endpoint_url) {
+        _showAISettingsMsg("Ollama endpoint URL is required.", false);
+        return;
+      }
+      const res = await updateLabAISettings(payload);
+      _aiSettings = res;
+      syncAISettingsForm(res);
+      _showAISettingsMsg("AI settings saved.", true);
+    } catch (err) {
+      _showAISettingsMsg(err?.message || "Failed to save AI settings.", false);
+    } finally {
+      if (btn) btn.disabled = false;
+      if (testBtn) testBtn.disabled = false;
+    }
   });
 
   const labInfoForm = document.getElementById("lm-lab-info-form");

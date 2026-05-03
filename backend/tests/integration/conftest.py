@@ -273,7 +273,9 @@ class Backend:
             headers=self.headers(member["token"]),
         )
         assert join.status_code == 200, join.text
+        join_data = join.json()
         member["user_id"] = member["user"]["user_id"]
+        member["lab_id"] = join_data["lab_id"]
         return member
 
     @staticmethod

@@ -117,6 +117,33 @@ class LabSettingsUpdate(BaseModel):
     max_review_count: int = Field(ge=1, le=50)
 
 
+class LabAISettingsResponse(BaseModel):
+    provider: str
+    model_name: str
+    endpoint_url: str | None = None
+    effort: str
+    has_api_key: bool = False
+    additional_system_instructions: str | None = None
+
+
+class LabAISettingsUpdate(BaseModel):
+    provider: str = Field(pattern="^(gemini|ollama)$")
+    model_name: str = Field(min_length=1, max_length=255)
+    endpoint_url: str | None = None
+    effort: str = Field(pattern="^(low|medium|high)$")
+    api_key: str | None = None
+    additional_system_instructions: str | None = None
+
+
+class LabAISettingsTest(BaseModel):
+    provider: str = Field(pattern="^(gemini|ollama)$")
+    model_name: str = Field(min_length=1, max_length=255)
+    endpoint_url: str | None = None
+    effort: str = Field(pattern="^(low|medium|high)$")
+    api_key: str | None = None
+    additional_system_instructions: str | None = None
+
+
 class LabStatsResponse(BaseModel):
     """GET /labs/current/stats — dashboard counters."""
 

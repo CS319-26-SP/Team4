@@ -123,7 +123,9 @@ function renderPaper(paper) {
 
     // Show venue card immediately if all checks already done; otherwise poller reveals it
     if (venueCard) venueCard.style.display = empDone && refDone ? "block" : "none";
-    wireVenueInput(paper);
+    renderVenueRequirements(paper.requirements_link);
+    // Requirement: run automatically on mount/load using DB-sourced requirements_link
+    if (paper.requirements_link) runVenueCheck(paper.requirements_link, paper);
   } else {
     overleafCard.style.display = "none";
     if (venueCard) venueCard.style.display = "none";
@@ -145,7 +147,7 @@ function startEmpiricalPolling({ paperId, previousSignature = null, buttonEl = n
     if (Date.now() - startedAt > maxMs) {
       stopEmpiricalPolling();
       if (buttonEl) buttonEl.disabled = false;
-      setEmpiricalStatus("SIGSOFT check: still running. Refresh later.", "blue");
+      setEmpiricalStatus("Status: Still running. Refresh later.", "blue", { disableRun: false });
       return;
     }
 
@@ -155,7 +157,7 @@ function startEmpiricalPolling({ paperId, previousSignature = null, buttonEl = n
       if (paper?.empirical_check_results && sig && sig !== previousSignature) {
         stopEmpiricalPolling();
         if (buttonEl) buttonEl.disabled = false;
-        setEmpiricalStatus("SIGSOFT check: completed.", "green");
+        setEmpiricalStatus("Status: Completed.", "green", { disableRun: false });
         renderEmpiricalCheck(paper.empirical_check_results, !!paper.overleaf_link, paper.paper_id);
       }
     } catch (_) {
@@ -168,14 +170,17 @@ function startEmpiricalPolling({ paperId, previousSignature = null, buttonEl = n
   _empiricalPollTimer = setInterval(tick, 15000);
 }
 
-function setEmpiricalStatus(text, color) {
-  const el = document.getElementById("pd-empirical-check-status");
+function setEmpiricalStatus(text, color, { disableRun = false } = {}) {
+  const el = document.getElementById("pd-empirical-status-inline");
   if (!el) return;
   const styles = STATUS_COLORS[color] || { bg: "var(--bg-secondary, #f8fafc)", text: "var(--text-primary)" };
   el.textContent = text;
-  el.style.display = "block";
+  el.style.display = text ? "block" : "none";
   el.style.background = styles.bg;
   el.style.color = styles.text;
+
+  const runBtn = document.getElementById("pd-empirical-run-btn");
+  if (runBtn) runBtn.disabled = !!disableRun;
 }
 
 function signature(obj) {
@@ -215,7 +220,7 @@ function startReferencePolling({ paperId, previousSignature = null, buttonEl = n
     if (Date.now() - startedAt > maxMs) {
       stopReferencePolling();
       if (buttonEl) buttonEl.disabled = false;
-      setRefStatus("Reference check: still running. Refresh later.", "blue");
+      setRefStatus("Status: Still running. Refresh later.", "blue", { disableRun: false });
       return;
     }
     try {
@@ -224,7 +229,7 @@ function startReferencePolling({ paperId, previousSignature = null, buttonEl = n
       if (sig !== null && sig !== previousSignature) {
         stopReferencePolling();
         if (buttonEl) buttonEl.disabled = false;
-        setRefStatus("Reference check: completed.", "green");
+        setRefStatus("Status: Completed.", "green", { disableRun: false });
         renderReferenceFindings(paper.reference_findings, !!paper.overleaf_link, paper.paper_id);
       }
     } catch (_) {}
@@ -233,18 +238,21 @@ function startReferencePolling({ paperId, previousSignature = null, buttonEl = n
   _referencePollTimer = setInterval(tick, 15000);
 }
 
-function setRefStatus(text, color) {
-  const el = document.getElementById("pd-ref-check-status");
+function setRefStatus(text, color, { disableRun = false } = {}) {
+  const el = document.getElementById("pd-ref-status-inline");
   if (!el) return;
   const styles = STATUS_COLORS[color] || { bg: "var(--bg-secondary, #f8fafc)", text: "var(--text-primary)" };
   el.textContent = text;
-  el.style.display = "block";
+  el.style.display = text ? "block" : "none";
   el.style.background = styles.bg;
   el.style.color = styles.text;
+
+  const runBtn = document.getElementById("pd-ref-run-btn");
+  if (runBtn) runBtn.disabled = !!disableRun;
 }
 
 function renderReferenceFindings(findings, hasOverleaf, paperId) {
-  const statusEl = document.getElementById("pd-ref-check-status");
+  const statusEl = document.getElementById("pd-ref-status-inline");
   const cardEl = document.getElementById("pd-ref-card");
   const warningEl = document.getElementById("pd-ref-warning");
   const listEl = document.getElementById("pd-ref-list");
@@ -270,26 +278,44 @@ function renderReferenceFindings(findings, hasOverleaf, paperId) {
     clone.addEventListener("click", async () => {
       clone.disabled = true;
       stopAutoPoller();
-      setRefStatus("Reference check: starting…", "blue");
+      setRefStatus("Status: Running…", "blue", { disableRun: true });
       const prevSig = signature(findings);
       try {
         await triggerReferenceCheck(paperId);
-        setRefStatus("Reference check: running…", "blue");
+        setRefStatus("Status: Running…", "blue", { disableRun: true });
         startReferencePolling({ paperId, previousSignature: prevSig, buttonEl: clone });
       } catch (err) {
         clone.disabled = false;
-        setRefStatus(`Reference check: failed to start — ${err.message || "unknown error"}`, "red");
+        setRefStatus(`Status: Failed to start — ${err.message || "unknown error"}`, "red", { disableRun: false });
       }
     });
   }
 
-  if (!Array.isArray(findings) || findings.length === 0) {
+  if (!Array.isArray(findings)) {
+    if (warningEl) warningEl.style.display = "none";
+    const emptyEl = document.createElement("p");
+    const statusText = statusEl?.textContent || "";
+    if (/Status:\s*(Queued|Running)/i.test(statusText)) {
+      emptyEl.textContent = "Status: Running…";
+      if (runBtn) runBtn.disabled = true;
+    } else {
+      emptyEl.textContent = "Not run yet. Click Re-run to start.";
+    }
+    emptyEl.style.cssText = "color:var(--text-secondary); font-size:.875rem; margin:0;";
+    listEl.appendChild(emptyEl);
+    if (!/Status:\s*(Queued|Running)/i.test(statusText)) {
+      setRefStatus("Status: Not run", "blue", { disableRun: false });
+    }
+    return;
+  }
+
+  if (findings.length === 0) {
     if (warningEl) warningEl.style.display = "none";
     const emptyEl = document.createElement("p");
     emptyEl.textContent = "No reference issues found.";
     emptyEl.style.cssText = "color:var(--text-secondary); font-size:.875rem; margin:0;";
     listEl.appendChild(emptyEl);
-    if (statusEl) statusEl.style.display = "none";
+    setRefStatus("", "blue", { disableRun: false });
     return;
   }
 
@@ -350,7 +376,7 @@ function renderReferenceFindings(findings, hasOverleaf, paperId) {
     listEl.appendChild(item);
   }
 
-  if (statusEl) statusEl.style.display = "none";
+  setRefStatus("", "blue", { disableRun: false });
 }
 
 // ---------------------------------------------------------------------------
@@ -386,8 +412,8 @@ function startAutoPoller(paper) {
 
   // Initial status banners — sequential phrasing
   if (metaNeedsUpdate) setMetadataStatus("Extracting metadata from Overleaf…", "blue");
-  if (!empDone) setEmpiricalStatus(metaDone ? "SIGSOFT check: running…" : "SIGSOFT check: queued…", "blue");
-  if (!refDone) setRefStatus(empDone ? "Reference check: running…" : "Reference check: queued…", "blue");
+  if (!empDone) setEmpiricalStatus(metaDone ? "Status: Running…" : "Status: Queued…", "blue", { disableRun: true });
+  if (!refDone) setRefStatus(empDone ? "Status: Running…" : "Status: Queued…", "blue", { disableRun: true });
 
   const tick = async () => {
     if (Date.now() - startedAt > 5 * 60 * 1000) { stopAutoPoller(); return; }
@@ -403,7 +429,7 @@ function startAutoPoller(paper) {
         setText("pd-keywords", p.keywords?.length ? p.keywords.join(", ") : "—");
         renderCoAuthors(p);
         setMetadataStatus("Metadata extracted.", "green");
-        setEmpiricalStatus("SIGSOFT check: running…", "blue");
+        setEmpiricalStatus("Status: Running…", "blue", { disableRun: true });
       }
 
       // Phase 2 — SIGSOFT (runs in parallel with metadata on backend; UI shows it after)
@@ -411,9 +437,9 @@ function startAutoPoller(paper) {
       if (!empDone && newEmpSig !== empSig && Array.isArray(p.empirical_check_results) && p.empirical_check_results.length > 0) {
         empSig = newEmpSig;
         empDone = true;
-        setEmpiricalStatus("SIGSOFT check: completed.", "green");
+        setEmpiricalStatus("Status: Completed.", "green", { disableRun: false });
         renderEmpiricalCheck(p.empirical_check_results, !!p.overleaf_link, p.paper_id);
-        if (!refDone) setRefStatus("Reference check: running…", "blue");
+        if (!refDone) setRefStatus("Status: Running…", "blue", { disableRun: true });
       }
 
       // Phase 3 — reference (shown as running only after SIGSOFT done)
@@ -421,7 +447,7 @@ function startAutoPoller(paper) {
       if (!refDone && newRefSig !== refSig && Array.isArray(p.reference_findings) && p.reference_findings.length > 0) {
         refSig = newRefSig;
         refDone = true;
-        setRefStatus("Reference check: completed.", "green");
+        setRefStatus("Status: Completed.", "green", { disableRun: false });
         renderReferenceFindings(p.reference_findings, !!p.overleaf_link, p.paper_id);
         // Phase 4 — venue card appears ready for URL input
         const venueCard = document.getElementById("pd-venue-card");
@@ -536,19 +562,26 @@ async function runVenueCheck(url, paper) {
   }
 }
 
-function wireVenueInput(paper) {
-  const input = document.getElementById("pd-venue-url-input");
-  if (!input) return;
-  const fresh = input.cloneNode(true);
-  input.parentNode.replaceChild(fresh, input);
-  fresh.addEventListener("blur", () => {
-    const url = fresh.value.trim();
-    if (url) runVenueCheck(url, paper);
-  });
+function renderVenueRequirements(url) {
+  const row = document.getElementById("pd-venue-requirements-row");
+  const textEl = document.getElementById("pd-venue-requirements-link");
+  const openEl = document.getElementById("pd-venue-requirements-open");
+  if (!row || !textEl || !openEl) return;
+
+  const normalized = (url || "").trim();
+  if (!normalized) {
+    textEl.textContent = "No requirements link found for this paper’s venue.";
+    openEl.style.display = "none";
+    return;
+  }
+
+  textEl.textContent = normalized;
+  openEl.href = normalized;
+  openEl.style.display = "inline-flex";
 }
 
 function renderEmpiricalCheck(results, hasOverleaf, paperId) {
-  const statusEl = document.getElementById("pd-empirical-check-status");
+  const statusEl = document.getElementById("pd-empirical-status-inline");
   const cardEl = document.getElementById("pd-empirical-card");
   const summaryEl = document.getElementById("pd-empirical-summary");
   const listEl = document.getElementById("pd-empirical-list");
@@ -578,28 +611,36 @@ function renderEmpiricalCheck(results, hasOverleaf, paperId) {
     clone.addEventListener("click", async () => {
       clone.disabled = true;
       stopAutoPoller();
-      setEmpiricalStatus("SIGSOFT check: starting…", "blue");
+      setEmpiricalStatus("Status: Running…", "blue", { disableRun: true });
       const prevSig = signature(results);
       try {
         await triggerEmpiricalCheck(paperId);
-        setEmpiricalStatus("SIGSOFT check: running…", "blue");
+        setEmpiricalStatus("Status: Running…", "blue", { disableRun: true });
         startEmpiricalPolling({ paperId, previousSignature: prevSig, buttonEl: clone });
       } catch (err) {
         clone.disabled = false;
-        setEmpiricalStatus(`SIGSOFT check: failed to start — ${err.message || "unknown error"}`, "red");
+        setEmpiricalStatus(`Status: Failed to start — ${err.message || "unknown error"}`, "red", { disableRun: false });
       }
     });
   }
 
   if (!Array.isArray(results) || results.length === 0) {
-    summaryEl.textContent = "Not run yet. Click Re-run to start the SIGSOFT check.";
+    const statusText = statusEl?.textContent || "";
+    if (/Status:\s*(Queued|Running)/i.test(statusText)) {
+      summaryEl.textContent = "Status: Running…";
+      if (runBtn) runBtn.disabled = true;
+    } else {
+      summaryEl.textContent = "Not run yet. Click Re-run to start the SIGSOFT check.";
+    }
     listEl.innerHTML = "";
-    statusEl.style.display = "none";
+    if (!/Status:\s*(Queued|Running)/i.test(statusText)) {
+      setEmpiricalStatus("Status: Not run", "blue", { disableRun: false });
+    }
     return;
   }
 
-  // Hide the status banner once we have results.
-  statusEl.style.display = "none";
+  // Hide inline status once we have results.
+  setEmpiricalStatus("", "blue", { disableRun: false });
 
   const standardNames = results.map((r) => r?.standard_name).filter(Boolean);
   const flatChecks = results.flatMap((r) => (Array.isArray(r?.checks) ? r.checks : []));

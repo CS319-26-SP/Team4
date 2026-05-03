@@ -1840,12 +1840,6 @@
               style="display: none; margin-bottom: 16px; padding: 10px 16px; border-radius: 8px; font-size: 0.875rem; font-weight: 500"
             ></div>
 
-            <!-- Reference check status + results -->
-            <div
-              id="pd-ref-check-status"
-              style="display: none; margin-bottom: 16px; padding: 10px 16px; border-radius: 8px; font-size: 0.875rem; font-weight: 500"
-            ></div>
-
             <div id="pd-ref-card" class="ld-card" style="display: none; margin-bottom: 24px">
               <div
                 style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px"
@@ -1853,6 +1847,10 @@
                 <h3 class="ld-card-title" style="margin: 0">Reference Check</h3>
                 <button id="pd-ref-run-btn" type="button" class="btn btn-secondary btn-sm">Re-run</button>
               </div>
+              <div
+                id="pd-ref-status-inline"
+                style="display: none; margin: 10px 0 12px; padding: 10px 14px; border-radius: 8px; font-size: 0.875rem; font-weight: 500"
+              ></div>
               <div
                 id="pd-ref-warning"
                 style="
@@ -1869,12 +1867,6 @@
               <div id="pd-ref-list" style="display: flex; flex-direction: column; gap: 8px"></div>
             </div>
 
-            <!-- Empirical standards check status + results -->
-            <div
-              id="pd-empirical-check-status"
-              style="display: none; margin-bottom: 16px; padding: 10px 16px; border-radius: 8px; font-size: 0.875rem; font-weight: 500"
-            ></div>
-
             <div id="pd-empirical-card" class="ld-card" style="display: none; margin-bottom: 24px">
               <div
                 style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px"
@@ -1882,6 +1874,10 @@
                 <h3 class="ld-card-title" style="margin: 0">SIGSOFT Empirical Standards Check</h3>
                 <button id="pd-empirical-run-btn" type="button" class="btn btn-secondary btn-sm">Re-run</button>
               </div>
+              <div
+                id="pd-empirical-status-inline"
+                style="display: none; margin: 10px 0 12px; padding: 10px 14px; border-radius: 8px; font-size: 0.875rem; font-weight: 500"
+              ></div>
               <div
                 id="pd-empirical-summary"
                 style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 14px"
@@ -1898,24 +1894,42 @@
             <div id="pd-venue-card" class="ld-card" style="display: none; margin-bottom: 24px">
               <h3 class="ld-card-title" style="margin-bottom: 6px">Venue Compliance Check</h3>
               <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 10px">
-                Paste the conference call-for-papers URL — check runs automatically.
+                Runs automatically using the venue requirements link stored in the database.
               </p>
-              <input
-                type="url"
-                id="pd-venue-url-input"
-                placeholder="https://conf.researchr.org/track/..."
+              <div
+                id="pd-venue-requirements-row"
                 style="
-                  width: 100%;
-                  padding: 8px 12px;
-                  border-radius: 8px;
-                  border: 1px solid var(--border-input);
-                  background: var(--bg-input);
-                  color: var(--text-primary);
-                  font-size: 0.875rem;
-                  box-sizing: border-box;
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  gap: 10px;
+                  padding: 10px 12px;
+                  border-radius: 10px;
+                  border: 1px solid var(--border-card);
+                  background: var(--bg-page);
                   margin-bottom: 10px;
                 "
-              />
+              >
+                <div style="min-width: 0">
+                  <div style="font-size: 0.78rem; font-weight: 600; color: var(--text-secondary)">
+                    Requirements link
+                  </div>
+                  <div
+                    id="pd-venue-requirements-link"
+                    style="font-size: 0.9rem; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis"
+                  >
+                    —
+                  </div>
+                </div>
+                <a
+                  id="pd-venue-requirements-open"
+                  href="#"
+                  target="_blank"
+                  class="btn btn-secondary btn-sm"
+                  style="flex-shrink: 0"
+                  >Open</a
+                >
+              </div>
               <div id="pd-venue-compliance-list" style="display: flex; flex-direction: column; gap: 8px"></div>
             </div>
           </section>
@@ -2077,6 +2091,99 @@
                   <option value="tritanopia">Tritanopia (blue-yellow)</option>
                 </select>
               </div>
+            </div>
+
+            <h3 class="ld-settings-heading" id="settings-ai-heading" style="display: none">AI Settings</h3>
+            <div class="ld-card settings-card" id="settings-ai-card" style="display: none">
+              <p class="section-desc" style="margin: 0 0 12px">
+                Configure the AI provider used by the review agent for your lab.
+              </p>
+
+              <form id="settings-ai-form" class="ld-form" style="margin-top: 0">
+                <div class="ld-field">
+                  <label for="settings-ai-provider">AI Provider</label>
+                  <select id="settings-ai-provider" class="ld-input">
+                    <option value="gemini">Gemini</option>
+                    <option value="ollama">Ollama</option>
+                  </select>
+                </div>
+
+                <div class="ld-field" id="settings-ai-api-key-row">
+                  <label for="settings-ai-api-key">
+                    API Key
+                    <small style="font-weight: 400; color: var(--text-secondary)"
+                      >(leave blank to keep existing)</small
+                    >
+                  </label>
+                  <input
+                    type="password"
+                    id="settings-ai-api-key"
+                    class="ld-input"
+                    autocomplete="off"
+                    placeholder="Enter a new Gemini API key"
+                  />
+                  <small
+                    id="settings-ai-api-key-saved"
+                    style="display: none; margin-top: 6px; color: var(--text-secondary)"
+                    >Key saved ✓</small
+                  >
+                </div>
+
+                <div class="ld-field hidden" id="settings-ai-endpoint-row">
+                  <label for="settings-ai-endpoint-url">Endpoint URL</label>
+                  <input
+                    type="url"
+                    id="settings-ai-endpoint-url"
+                    class="ld-input"
+                    value="http://localhost:11434"
+                    placeholder="http://localhost:11434"
+                  />
+                  <small style="display: block; margin-top: 6px; color: var(--text-secondary)"
+                    >Install Ollama locally, then run <code>ollama pull mistral</code>. Ensure this
+                    endpoint is reachable from the server running the agent.</small
+                  >
+                </div>
+
+                <div class="ld-field">
+                  <label for="settings-ai-model-name">Model Name</label>
+                  <input
+                    type="text"
+                    id="settings-ai-model-name"
+                    class="ld-input"
+                    placeholder="gemini-2.5-pro"
+                  />
+                </div>
+
+                <div class="ld-field">
+                  <label for="settings-ai-effort">Effort Level</label>
+                  <select id="settings-ai-effort" class="ld-input">
+                    <option value="low">Low</option>
+                    <option value="medium" selected>Medium</option>
+                    <option value="high">High</option>
+                  </select>
+                </div>
+
+                <div class="ld-field">
+                  <label for="settings-ai-system-instructions">Additional System Instructions</label>
+                  <textarea
+                    id="settings-ai-system-instructions"
+                    class="ld-input"
+                    rows="4"
+                    placeholder="Optional preferences appended as “User Preferences”."
+                    style="resize: vertical"
+                  ></textarea>
+                </div>
+
+                <div class="st-form-footer">
+                  <p id="settings-ai-msg" class="st-msg hidden"></p>
+                  <button type="button" class="ld-btn secondary" id="settings-ai-test-btn">
+                    Test Connection
+                  </button>
+                  <button type="submit" class="ld-btn" id="settings-ai-save-btn">
+                    Save AI Settings
+                  </button>
+                </div>
+              </form>
             </div>
 
             <h3 class="ld-settings-heading">Profile</h3>
@@ -2760,6 +2867,131 @@
                   </div>
                 </div>
                 <div id="lm-settings-msg" class="lm-settings-msg hidden"></div>
+              </form>
+            </div>
+
+            <!-- AI Settings card -->
+            <div class="ld-subsection ld-card">
+              <div class="lm-subsection-header">
+                <h3 class="ld-subsection-title">AI Settings</h3>
+              </div>
+              <form id="lm-ai-settings-form" class="lm-settings-form">
+                <div class="lm-settings-row">
+                  <label for="lm-ai-provider" class="lm-settings-label">
+                    AI Provider
+                    <span class="lm-settings-hint">Choose the LLM provider used by the review agent.</span>
+                  </label>
+                  <div class="lm-settings-input-wrap">
+                    <select id="lm-ai-provider" class="lm-settings-input" style="min-width: 220px">
+                      <option value="gemini">Gemini</option>
+                      <option value="ollama">Ollama</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="lm-settings-row" id="lm-ai-api-key-row">
+                  <label for="lm-ai-api-key" class="lm-settings-label">
+                    API Key
+                    <span class="lm-settings-hint"
+                      >Stored securely on the server. Leave blank to keep the existing key.</span
+                    >
+                  </label>
+                  <div class="lm-settings-input-wrap">
+                    <input
+                      type="password"
+                      id="lm-ai-api-key"
+                      class="lm-settings-input"
+                      autocomplete="off"
+                      placeholder="Enter a new Gemini API key"
+                    />
+                    <span
+                      id="lm-ai-api-key-saved"
+                      class="lm-settings-hint"
+                      style="margin-left: 10px; display: none"
+                      >Key saved ✓</span
+                    >
+                  </div>
+                </div>
+
+                <div class="lm-settings-row hidden" id="lm-ai-endpoint-row">
+                  <label for="lm-ai-endpoint-url" class="lm-settings-label">
+                    Endpoint URL
+                    <span class="lm-settings-hint">Default: http://localhost:11434</span>
+                  </label>
+                  <div class="lm-settings-input-wrap">
+                    <input
+                      type="url"
+                      id="lm-ai-endpoint-url"
+                      class="lm-settings-input"
+                      value="http://localhost:11434"
+                      placeholder="http://localhost:11434"
+                    />
+                  </div>
+                </div>
+                <div class="lm-settings-row hidden" id="lm-ai-ollama-help-row">
+                  <div class="lm-settings-label" style="line-height: 1.5">
+                    <span class="lm-settings-hint">
+                      To run Ollama locally: install Ollama, start it, then pull a model (e.g.
+                      <code>ollama pull mistral</code>). Ensure the endpoint is reachable from the
+                      server running the agent.
+                    </span>
+                  </div>
+                </div>
+
+                <div class="lm-settings-row">
+                  <label for="lm-ai-model-name" class="lm-settings-label">
+                    Model Name
+                    <span class="lm-settings-hint">Example: gemini-2.5-pro or mistral:latest</span>
+                  </label>
+                  <div class="lm-settings-input-wrap">
+                    <input
+                      type="text"
+                      id="lm-ai-model-name"
+                      class="lm-settings-input"
+                      placeholder="gemini-2.5-pro"
+                    />
+                  </div>
+                </div>
+
+                <div class="lm-settings-row">
+                  <label for="lm-ai-effort" class="lm-settings-label">
+                    Effort Level
+                    <span class="lm-settings-hint">Controls how much work the model does per request.</span>
+                  </label>
+                  <div class="lm-settings-input-wrap">
+                    <select id="lm-ai-effort" class="lm-settings-input" style="min-width: 220px">
+                      <option value="low">Low</option>
+                      <option value="medium" selected>Medium</option>
+                      <option value="high">High</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="lm-settings-row" style="align-items: flex-start">
+                  <label for="lm-ai-system-instructions" class="lm-settings-label">
+                    Additional System Instructions
+                    <span class="lm-settings-hint"
+                      >Optional. Appended as “User Preferences” — core guardrails remain unchanged.</span
+                    >
+                  </label>
+                  <div class="lm-settings-input-wrap" style="flex-direction: column; align-items: stretch; gap: 10px">
+                    <textarea
+                      id="lm-ai-system-instructions"
+                      class="lm-settings-input"
+                      rows="4"
+                      placeholder="E.g., prefer concise comments, focus on citation accuracy, avoid overly harsh language."
+                      style="resize: vertical"
+                    ></textarea>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap">
+                      <button type="button" class="ld-btn secondary" id="lm-ai-test-btn">
+                        Test Connection
+                      </button>
+                      <button type="submit" class="ld-btn" id="lm-ai-save-btn">Save AI Settings</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="lm-ai-settings-msg" class="lm-settings-msg hidden"></div>
               </form>
             </div>
 

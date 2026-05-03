@@ -30,21 +30,21 @@ async def _ready_for_review(
     paper = await backend.c.post(
         "/api/v1/auth/papers",
         json={"title": unique_paper("rev")},
-        headers=backend.headers(author["token"]),
+        headers=backend.headers(author["token"], author["lab_id"]),
     )
     paper_id = paper.json()["paper_id"]
 
     create = await backend.c.post(
         "/api/v1/auth/assignments",
         json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-        headers=backend.headers(coordinator["token"]),
+        headers=backend.headers(coordinator["token"], coordinator["lab_id"]),
     )
     assignment_id = create.json()["assignment_id"]
 
     if accept:
         ok = await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/accept",
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], reviewer["lab_id"]),
         )
         assert ok.status_code == 200
     return author, reviewer, assignment_id
@@ -67,7 +67,7 @@ class TestSubmitReview:
                 "confidential_remarks": "minor concerns",
                 "recommendation": "accept",
             },
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], reviewer["lab_id"]),
         )
         assert r.status_code == 201, r.text
         body = r.json()
@@ -86,7 +86,7 @@ class TestSubmitReview:
         r = await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/review",
             json={"score": 7, "recommendation": "revision"},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], reviewer["lab_id"]),
         )
         assert r.status_code == 400
         assert "accepted" in r.json()["detail"].lower()
@@ -113,14 +113,14 @@ class TestSubmitReview:
         first = await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/review",
             json={"score": 7, "recommendation": "accept"},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], reviewer["lab_id"]),
         )
         assert first.status_code == 201
 
         second = await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/review",
             json={"score": 4, "recommendation": "reject"},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], reviewer["lab_id"]),
         )
         assert second.status_code == 409
         assert "already" in second.json()["detail"].lower()
@@ -145,12 +145,12 @@ class TestGetReview:
         await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/review",
             json={"score": 9, "recommendation": "accept", "comments": "great"},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], reviewer["lab_id"]),
         )
 
         r = await backend.c.get(
             f"/api/v1/auth/assignments/{assignment_id}/review",
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], reviewer["lab_id"]),
         )
         assert r.status_code == 200
         body = r.json()
@@ -163,6 +163,6 @@ class TestGetReview:
         _a, reviewer, assignment_id = await _ready_for_review(backend, coordinator)
         r = await backend.c.get(
             f"/api/v1/auth/assignments/{assignment_id}/review",
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], reviewer["lab_id"]),
         )
         assert r.status_code == 404
