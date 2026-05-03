@@ -63,6 +63,9 @@ services:
       VITE_AGENT_BASE: ${VITE_AGENT_BASE:-http://localhost:8001}
     ports:
       - "5173:5173"
+    volumes:
+      - ./frontend/src:/usr/src/app/src
+      - ./frontend/index.html:/usr/src/app/index.html
     depends_on:
       fastapi-app:
         condition: service_healthy

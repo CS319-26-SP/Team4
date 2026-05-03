@@ -10,7 +10,9 @@ from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
 from app.models.user import User
 from app.models.assignment import Assignment
+from app.models.paper import Paper
 from app.models.review import Review
+from app.utils.email import send_review_submitted_email
 
 router = APIRouter()
 
@@ -73,6 +75,22 @@ async def submit_review(
     db.add(review)
     await db.commit()
     await db.refresh(review)
+
+    # Notify every surviving author. paper.author_ids may carry UUIDs of
+    # deleted accounts; the IN query simply skips those.
+    paper_result = await db.execute(
+        select(Paper).where(Paper.paper_id == assignment.paper_id)
+    )
+    paper = paper_result.scalar_one_or_none()
+    if paper and paper.author_ids:
+        authors_result = await db.execute(
+            select(User).where(User.user_id.in_(paper.author_ids))
+        )
+        for author in authors_result.scalars().all():
+            send_review_submitted_email(
+                author.email, author.full_name, paper.title, payload.recommendation
+            )
+
     return review
 
 

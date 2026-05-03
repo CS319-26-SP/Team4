@@ -38,10 +38,15 @@ _ALL_COMPETITIVE_IDS = [
 ]
 
 
-def _month_start() -> datetime:
-    """First day 00:00 UTC of the current calendar month."""
+def _period_start() -> datetime:
+    """First day 00:00 UTC of the month 3 calendar months ago (rolling 3-month window)."""
     now = datetime.now(timezone.utc)
-    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    month = now.month - 3
+    year = now.year
+    if month <= 0:
+        month += 12
+        year -= 1
+    return now.replace(year=year, month=month, day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
 # ---------------------------------------------------------------------------
@@ -67,10 +72,10 @@ async def _get_display_names(
 async def _monthly_top_submitter(
     db: AsyncSession, lab_id: uuid.UUID, member_ids: set[uuid.UUID]
 ) -> tuple[list[uuid.UUID], int]:
-    """Author(s) who submitted the most papers this month."""
+    """Author(s) who submitted the most papers in the last 3 months."""
     if not member_ids:
         return [], 0
-    month_start = _month_start()
+    month_start = _period_start()
     q = await db.execute(
         select(Paper).where(
             and_(Paper.lab_id == lab_id, Paper.submitted_at >= month_start)
@@ -171,10 +176,10 @@ async def _highest_evaluation_score(
 async def _monthly_top_reviewer(
     db: AsyncSession, lab_id: uuid.UUID, member_ids: set[uuid.UUID]
 ) -> tuple[list[uuid.UUID], int]:
-    """Reviewer(s) who submitted the most reviews this month."""
+    """Reviewer(s) who submitted the most reviews in the last 3 months."""
     if not member_ids:
         return [], 0
-    month_start = _month_start()
+    month_start = _period_start()
     q = await db.execute(
         select(
             Assignment.reviewer_id,
@@ -298,8 +303,8 @@ async def compute_lab_leaderboard(
             badge=_def(_PAPER_MILL_ID),
             holders=_holders(submitter_winners),
             metric_value=(
-                f"{submitter_count} paper(s) submitted this month"
-                if submitter_winners else "No submissions yet this month"
+                f"{submitter_count} paper(s) submitted in the last 3 months"
+                if submitter_winners else "No submissions yet in the last 3 months"
             ),
         ),
         LeaderboardEntry(
@@ -322,8 +327,8 @@ async def compute_lab_leaderboard(
             badge=_def(_THE_GRIND_ID),
             holders=_holders(grind_winners),
             metric_value=(
-                f"{grind_count} review(s) submitted this month"
-                if grind_winners else "No reviews submitted yet this month"
+                f"{grind_count} review(s) submitted in the last 3 months"
+                if grind_winners else "No reviews submitted yet in the last 3 months"
             ),
         ),
         LeaderboardEntry(
@@ -339,7 +344,7 @@ async def compute_lab_leaderboard(
     return LabLeaderboard(
         lab_id=lab_id,
         lab_name=lab.name,
-        period_start=_month_start(),
+        period_start=_period_start(),
         entries=entries,
     )
 
@@ -390,6 +395,34 @@ async def award_lab_badges(
 
     await db.commit()
     return BadgeRefreshResponse(lab_id=lab_id, awarded=awarded, revoked=revoked)
+
+
+async def get_user_competitive_badges_live(
+    db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID
+) -> list[Badge]:
+    """Live-compute which competitive badges this user currently holds in a lab.
+
+    Runs the same winner logic as the leaderboard but returns only the badges
+    where user_id is among the current winners.  Nothing is written to the DB.
+    """
+    member_ids = await _get_member_ids(db, lab_id)
+
+    badge_winners: dict[uuid.UUID, list[uuid.UUID]] = {
+        _PAPER_MILL_ID:   (await _monthly_top_submitter(db, lab_id, member_ids))[0],
+        _GOLDEN_RATIO_ID: (await _highest_acceptance_rate(db, lab_id, member_ids))[0],
+        _THE_SAGE_ID:     (await _highest_evaluation_score(db, lab_id, member_ids))[0],
+        _THE_GRIND_ID:    (await _monthly_top_reviewer(db, lab_id, member_ids))[0],
+        _THE_ATLAS_ID:    (await _highest_workload(db, lab_id, member_ids))[0],
+    }
+
+    earned_ids = [bid for bid, winners in badge_winners.items() if user_id in winners]
+    if not earned_ids:
+        return []
+
+    badge_q = await db.execute(
+        select(Badge).where(Badge.badge_id.in_(earned_ids))
+    )
+    return list(badge_q.scalars().all())
 
 
 async def get_user_badges(

@@ -58,7 +58,7 @@ export function showCheckEmailScreen(email) {
 
   // ── Resend button handler ───────────────────────────────────────────
   const resendBtn = document.getElementById("resend-btn");
-  const banner    = document.getElementById("check-email-banner");
+  const banner = document.getElementById("check-email-banner");
 
   resendBtn.addEventListener("click", async () => {
     resendBtn.disabled = true;

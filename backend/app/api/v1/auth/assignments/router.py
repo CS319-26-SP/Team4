@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import exists, func as sqlfunc, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel
 from typing import Optional
@@ -8,10 +9,13 @@ from datetime import datetime, timedelta, timezone, date
 
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
+from app.models.lab import Lab, LabDirector, LabMember
 from app.models.user import User
 from app.models.assignment import Assignment
 from app.models.paper import Paper
-from app.models.lab import LabDirector, LabMember
+from app.models.review import Review
+from app.api.v1.labs.dependencies import get_active_lab
+from app.utils.email import send_reviewer_assigned_email, send_deadline_extended_email
 
 router = APIRouter()
 
@@ -37,6 +41,7 @@ class AssignmentOut(BaseModel):
     extension_approved: Optional[bool] = None
     extension_days: Optional[int] = None
     extension_reason: Optional[str] = None
+    is_force_assigned: bool = False
 
 
 class DeclinePayload(BaseModel):
@@ -63,12 +68,15 @@ def _derive_status(assignment: Assignment) -> str:
     """Derive a human-readable status from the Assignment model fields.
 
     The Assignment model has no 'status' column — state is derived:
+      - accepted IS NULL + extension pending → extension_requested
       - accepted IS NULL  → pending
       - accepted = TRUE   → in_progress
       - accepted = FALSE  → declined
       - extension_requested = TRUE → extension_requested
     """
     if assignment.accepted is None:
+        if assignment.extension_requested and assignment.extension_approved is None:
+            return "extension_requested"
         return "pending"
     if assignment.accepted is False:
         return "declined"
@@ -86,14 +94,15 @@ def _derive_status(assignment: Assignment) -> str:
 @router.get("", response_model=list[AssignmentOut])
 async def list_assignments(
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """List all assignments for the current reviewer."""
+    """List assignments for the current reviewer, scoped to the active lab."""
     stmt = (
         select(Assignment, Paper.title, Paper.version, User.email, User.full_name)
         .join(Paper, Paper.paper_id == Assignment.paper_id)
         .outerjoin(User, User.user_id == Assignment.reviewer_id)
-        .where(Assignment.reviewer_id == current_user.user_id)
+        .where(Assignment.reviewer_id == current_user.user_id, Paper.lab_id == active_lab.lab_id)
         .order_by(Assignment.created_at.desc())
     )
     result = await db.execute(stmt)
@@ -117,6 +126,7 @@ async def list_assignments(
             extension_approved=a.extension_approved,
             extension_days=a.extension_days,
             extension_reason=a.extension_reason,
+            is_force_assigned=a.is_force_assigned or False,
         )
         for a, title, version, email, name in rows
     ]
@@ -163,17 +173,23 @@ async def create_assignment(
     if not reviewer:
         raise HTTPException(status_code=404, detail="Reviewer user not found")
 
-    # 4. Verify the reviewer is a member of the same lab
+    # 4. Verify the reviewer is a non-guest member of the same lab
     member_result = await db.execute(
         select(LabMember).where(
             LabMember.user_id == payload.reviewer_id,
             LabMember.lab_id == paper.lab_id,
         )
     )
-    if member_result.scalar_one_or_none() is None:
+    reviewer_member = member_result.scalar_one_or_none()
+    if reviewer_member is None:
         raise HTTPException(
             status_code=400,
             detail="Reviewer must be a member of the paper's lab",
+        )
+    if reviewer_member.member_type == "guest":
+        raise HTTPException(
+            status_code=400,
+            detail="Guest members cannot be assigned as reviewers",
         )
 
     # 5. Prevent authors from reviewing their own paper
@@ -183,32 +199,82 @@ async def create_assignment(
             detail="An author of the paper cannot be assigned as its reviewer",
         )
 
-    # 6. Prevent duplicate assignment (same reviewer + same paper)
-    dup_result = await db.execute(
-        select(Assignment).where(
-            Assignment.paper_id == payload.paper_id,
-            Assignment.reviewer_id == payload.reviewer_id,
-        )
-    )
-    if dup_result.scalar_one_or_none() is not None:
+    # 6. Prevent duplicate assignment in the *current* submission round.
+    # After a resubmit, paper.submitted_at is bumped — older assignments belong
+    # to a previous round and must not block a fresh re-assignment.
+    dup_filters = [
+        Assignment.paper_id == payload.paper_id,
+        Assignment.reviewer_id == payload.reviewer_id,
+    ]
+    if paper.submitted_at is not None:
+        dup_filters.append(Assignment.created_at >= paper.submitted_at)
+    dup_result = await db.execute(select(Assignment).where(*dup_filters))
+    if dup_result.scalars().first() is not None:
         raise HTTPException(
             status_code=409,
             detail="This reviewer is already assigned to this paper",
         )
 
+    # 6.5. Enforce per-lab reviewer load cap (lab.max_review_count).
+    # "Open" = not declined (accepted IS NULL or TRUE) and no review submitted
+    # yet. The Lab.max_review_count column was added in migration 0022 but
+    # was never enforced — without this, a coordinator can pile arbitrary
+    # papers on one reviewer.
+    lab_cap = (
+        await db.execute(select(Lab.max_review_count).where(Lab.lab_id == paper.lab_id))
+    ).scalar_one_or_none() or 7
+
+    open_count = (
+        await db.execute(
+            select(sqlfunc.count(Assignment.assignment_id))
+            .select_from(Assignment)
+            .join(Paper, Paper.paper_id == Assignment.paper_id)
+            .where(
+                Assignment.reviewer_id == payload.reviewer_id,
+                Paper.lab_id == paper.lab_id,
+                Assignment.accepted.is_not(False),
+                ~exists().where(Review.assignment_id == Assignment.assignment_id),
+            )
+        )
+    ).scalar_one()
+
+    if open_count >= lab_cap:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"This reviewer already has {open_count} open assignment(s); "
+                f"the lab limit is {lab_cap}."
+            ),
+        )
+
     # 7. Default deadline to 14 days from now if not provided
     deadline = payload.deadline or (datetime.now(timezone.utc) + timedelta(days=14))
 
-    # 8. Create the assignment
+    # 8. Create the assignment. The partial unique index on
+    # (paper_id, reviewer_id, paper_version) — added in migration 0025 —
+    # closes the SELECT-then-INSERT race where two coordinators could
+    # create duplicate assignments in parallel. Translate the resulting
+    # IntegrityError into the same 409 the dup-check would have raised.
     assignment = Assignment(
         paper_id=payload.paper_id,
         reviewer_id=payload.reviewer_id,
         assigned_by=current_user.user_id,
         deadline=deadline,
+        paper_version=paper.version or "v1.0",
     )
     db.add(assignment)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This reviewer is already assigned to this paper",
+        )
     await db.refresh(assignment)
+
+    deadline_str = assignment.deadline.strftime("%B %d, %Y") if assignment.deadline else "TBD"
+    send_reviewer_assigned_email(reviewer.email, reviewer.full_name, paper.title, deadline_str)
 
     return AssignmentOut(
         assignment_id=assignment.assignment_id,
@@ -276,6 +342,7 @@ async def list_lab_assignments(
             extension_approved=a.extension_approved,
             extension_days=a.extension_days,
             extension_reason=a.extension_reason,
+            is_force_assigned=a.is_force_assigned or False,
         )
         for a, title, version, email, name in rows
     ]
@@ -323,6 +390,12 @@ async def decline_assignment(
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
+    if assignment.is_force_assigned:
+        raise HTTPException(
+            status_code=403,
+            detail="This assignment was force-assigned and cannot be declined. You may request an extension or accept it.",
+        )
+
     assignment.accepted = False
     assignment.decline_reason = payload.reason
     assignment.decline_comments = payload.comments
@@ -349,8 +422,20 @@ async def request_extension(
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found")
 
+    if assignment.accepted is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Extensions can only be requested before accepting an assignment. Once accepted, the deadline is final.",
+        )
+
+    if not assignment.extension_requested and assignment.extension_approved is False:
+        raise HTTPException(
+            status_code=400,
+            detail="Your extension request was already rejected for this assignment. No further extensions can be requested.",
+        )
+
     assignment.extension_requested = True
-    assignment.extension_approved = None   # clear any previous decision so status resolves correctly
+    assignment.extension_approved = None
     assignment.extension_reason = payload.reason
     assignment.extension_days = payload.days
     await db.commit()
@@ -399,6 +484,13 @@ async def force_assign(
     assignment.accepted = None
     assignment.decline_reason = None
     assignment.decline_comments = None
+    assignment.is_force_assigned = True
+    # Clear any stale extension state so the reviewer starts fresh
+    assignment.extension_requested = False
+    assignment.extension_approved = None
+    assignment.extension_reason = None
+    assignment.extension_days = None
+    assignment.extension_decided_at = None
     await db.commit()
     return {"detail": "Assignment force-reassigned to pending"}
 
@@ -431,16 +523,30 @@ async def accept_extension(
     if dir_result.scalar_one_or_none() is None:
         raise HTTPException(status_code=403, detail="Only the lab director can accept extensions")
 
-    assignment.deadline = datetime(
+    new_dt = datetime(
         payload.new_deadline.year,
         payload.new_deadline.month,
         payload.new_deadline.day,
-        23, 59, 59,
+        12, 0, 0,
         tzinfo=timezone.utc,
     )
+    assignment.deadline = new_dt
     assignment.extension_approved = True
     assignment.extension_requested = False
+    assignment.extension_decided_at = datetime.now(timezone.utc)
     await db.commit()
+
+    # Notify reviewer
+    reviewer_result = await db.execute(select(User).where(User.user_id == assignment.reviewer_id))
+    reviewer = reviewer_result.scalar_one_or_none()
+    paper_result = await db.execute(select(Paper).where(Paper.paper_id == assignment.paper_id))
+    paper = paper_result.scalar_one_or_none()
+    if reviewer and paper:
+        send_deadline_extended_email(
+            reviewer.email, reviewer.full_name,
+            paper.title, new_dt.strftime("%B %d, %Y"),
+        )
+
     return {"detail": "Extension accepted", "new_deadline": assignment.deadline.isoformat()}
 
 
@@ -473,5 +579,6 @@ async def reject_extension(
 
     assignment.extension_approved = False
     assignment.extension_requested = False
+    assignment.extension_decided_at = datetime.now(timezone.utc)
     await db.commit()
     return {"detail": "Extension rejected"}

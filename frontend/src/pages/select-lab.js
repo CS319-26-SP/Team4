@@ -57,7 +57,7 @@ export function showSelectLabPage(user, { onSelected, onNoLabs, onLogout }) {
         <div class="lab-card-body">
           <div class="lab-card-name">${escapeHtml(lab.name)}</div>
           <div class="lab-card-meta">
-            ${lab.is_director ? '<span class="lab-card-badge">Director</span>' : '<span class="lab-card-badge muted">Member</span>'}
+            ${lab.is_director ? '<span class="lab-card-badge">Director</span>' : lab.member_type === "guest" ? '<span class="lab-card-badge guest">Guest</span>' : '<span class="lab-card-badge muted">Member</span>'}
             <span class="lab-card-date">Joined ${formatDate(lab.joined_at)}</span>
           </div>
         </div>
@@ -83,7 +83,14 @@ export function showSelectLabPage(user, { onSelected, onNoLabs, onLogout }) {
   page.classList.remove("hidden");
   if (window.gsap) {
     window.gsap.from(".select-lab-card", { y: 40, opacity: 0, duration: 0.6, ease: "power3.out" });
-    window.gsap.from(".lab-card", { y: 20, opacity: 0, duration: 0.4, stagger: 0.08, delay: 0.2, ease: "power3.out" });
+    window.gsap.from(".lab-card", {
+      y: 20,
+      opacity: 0,
+      duration: 0.4,
+      stagger: 0.08,
+      delay: 0.2,
+      ease: "power3.out",
+    });
   }
 }
 
@@ -91,11 +98,15 @@ function pick(lab, onSelected) {
   localStorage.setItem("active_lab_id", lab.lab_id);
   localStorage.setItem("active_lab_name", lab.name);
   localStorage.setItem("active_lab_is_director", lab.is_director ? "1" : "0");
+  localStorage.setItem("active_lab_member_type", lab.member_type || "member");
   onSelected?.(lab);
 }
 
 function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  return String(s).replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
+  );
 }
 
 function formatDate(iso) {

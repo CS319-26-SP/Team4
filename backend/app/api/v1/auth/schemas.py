@@ -90,6 +90,7 @@ class UserResponse(BaseModel):
     is_email_verified: bool = False
     full_name: str | None = None
     bilkent_id: str | None = None
+    created_at: datetime | None = None
     labs: list[LabMembershipResponse] = []
 
     model_config = {"from_attributes": True}
@@ -105,6 +106,15 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse | None = None
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 class MessageResponse(BaseModel):

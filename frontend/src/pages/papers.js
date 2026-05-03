@@ -66,8 +66,8 @@ export async function updatePaperStatus(paperId, status) {
  * Upload a PDF file for a paper.
  * Note: uses standard fetch to handle FormData boundary correctly,
  * effectively bridging what apiRequest does but dropping application/json.
- * @param {string} paperId 
- * @param {File} file 
+ * @param {string} paperId
+ * @param {File} file
  * @returns {Promise<Object>} Upload response
  */
 export async function uploadPaperFile(paperId, file) {

@@ -15,7 +15,10 @@ async function refresh() {
     const venues = await getVenues();
     renderVenues(venues);
   } catch (err) {
+    // Most common cause: user has no active lab and the backend rejects
+    // the request. Render empty so a previous user's venues don't linger.
     console.error("[author-venue] refresh failed:", err);
+    renderVenues([]);
   }
 }
 
@@ -37,8 +40,7 @@ function renderVenues(venues) {
       <tr>
         <td>${escapeHtml(v.name)}</td>
         <td>${escapeHtml(v.type || "—")}</td>
-        <td>${v.deadline ? new Date(v.deadline).toLocaleDateString() : "—"}</td>
-        <td>${v.is_ai_recommended ? "Yes" : "No"}</td>
+        <td>${v.link ? `<a href="${escapeHtml(v.link)}" target="_blank" rel="noopener noreferrer" class="vm-venue-link">${escapeHtml(v.link)}</a>` : "—"}</td>
       </tr>`,
     )
     .join("");
@@ -66,11 +68,8 @@ function wireHandlers() {
     try {
       const name = document.getElementById("dash-vm-name").value.trim();
       const type = document.getElementById("dash-vm-type").value.trim() || null;
-      const deadlineRaw = document.getElementById("dash-vm-deadline").value;
-      const deadline = deadlineRaw ? new Date(deadlineRaw).toISOString() : null;
-      const is_ai_recommended = document.getElementById("dash-vm-ai").checked;
-
-      await createVenueRequest({ name, type, deadline, is_ai_recommended });
+      const link = document.getElementById("dash-vm-link").value.trim() || null;
+      await createVenueRequest({ name, type, link });
       form.reset();
       closeModal();
       if (successMsg) {

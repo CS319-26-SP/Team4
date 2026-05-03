@@ -14,6 +14,15 @@ class ReviewerBrief(BaseModel):
     assignment_id: uuid.UUID | None = None
     extension_days: int | None = None
     extension_reason: str | None = None
+    is_force_assigned: bool = False
+    decline_reason: str | None = None
+    decline_comments: str | None = None
+    paper_version: str | None = None  # which submission round this assignment belongs to
+    review_submitted_at: datetime | None = None
+    assigned_at: datetime | None = None  # Assignment.created_at — when reviewer was invited
+    # Average evaluation score (1–5) the author gave the reviewer via the
+    # Evaluate Reviewer flow. None until the author has evaluated.
+    evaluation_score: float | None = None
 
 
 class LabPaperOut(BaseModel):
@@ -30,11 +39,16 @@ class LabPaperOut(BaseModel):
     reviewer_id: uuid.UUID | None = None
     decline_info: str | None = None   # e.g. "Jane Doe: conflicting interests"
     extension_days: int | None = None
+    extension_reason: str | None = None
     assignment_id: uuid.UUID | None = None
     reviewers: list[ReviewerBrief] = []  # all assigned reviewers with individual statuses
     overleaf_link: str | None = None
     author_name: str | None = None
-    uploader_id: uuid.UUID | None = None  # author_ids[0] — excluded from reviewer list
+    uploader_id: uuid.UUID | None = None  # author_ids[0] — kept for compat
+    author_ids: list[uuid.UUID] = []     # all system-user authors — excluded from reviewer list
+    venue_id: uuid.UUID | None = None
+    venue_name: str | None = None
+    feedback_file_name: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -58,6 +72,18 @@ class LabResponse(BaseModel):
     created_at: datetime
     member_count: int
     director: DirectorBrief | None = None
+    university: str | None = None
+    department: str | None = None
+    research_area: str | None = None
+    website: str | None = None
+
+
+class LabInfoUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    university: str | None = Field(default=None, max_length=255)
+    department: str | None = Field(default=None, max_length=255)
+    research_area: str | None = Field(default=None, max_length=255)
+    website: str | None = Field(default=None, max_length=255)
 
 
 class LabMemberResponse(BaseModel):
@@ -69,12 +95,26 @@ class LabMemberResponse(BaseModel):
     is_director: bool
     joined_at: datetime
     current_workload: int = 0
+    member_type: str = "member"
+    published_papers_count: int = 0
 
 
 class LabMembersList(BaseModel):
     """Envelope for GET /labs/current/members."""
 
     members: list[LabMemberResponse] = []
+
+
+class UpdateMemberTypeRequest(BaseModel):
+    member_type: str = Field(pattern="^(member|guest)$")
+
+
+class LabSettingsResponse(BaseModel):
+    max_review_count: int
+
+
+class LabSettingsUpdate(BaseModel):
+    max_review_count: int = Field(ge=1, le=50)
 
 
 class LabStatsResponse(BaseModel):
@@ -84,6 +124,7 @@ class LabStatsResponse(BaseModel):
     pending_reviews: int
     total_papers: int
     active_invitations: int
+    on_time_reviews: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -96,12 +137,27 @@ class MyLabResponse(BaseModel):
     name: str
     is_director: bool
     joined_at: datetime
+    member_type: str = "member"
 
 
 class MyLabsList(BaseModel):
     """Envelope for GET /labs/my-labs."""
 
     labs: list[MyLabResponse] = []
+
+
+class MemberDirectoryEntry(BaseModel):
+    """Minimal member info visible to all lab members (for co-author picker)."""
+
+    user_id: uuid.UUID
+    full_name: str | None = None
+    email: str
+    member_type: str = "member"
+    is_director: bool = False
+
+
+class MemberDirectory(BaseModel):
+    members: list[MemberDirectoryEntry] = []
 
 
 # ---------------------------------------------------------------------------
@@ -120,6 +176,7 @@ class InvitationResponse(BaseModel):
     uses_count: int
     revoked: bool
     is_usable: bool
+    member_type: str = "member"
 
 
 class InvitationsList(BaseModel):
@@ -134,6 +191,7 @@ class InvitationCreateRequest(BaseModel):
 
     max_uses: int | None = Field(default=None, ge=1, le=10_000)
     expires_in_days: int | None = Field(default=None, ge=1, le=365)
+    member_type: str = Field(default="member", pattern="^(member|guest)$")
 
 
 # ---------------------------------------------------------------------------
@@ -145,6 +203,7 @@ class InvitationPreviewResponse(BaseModel):
     lab_name: str
     director_name: str | None = None
     is_usable: bool
+    member_type: str = "member"
 
 
 class JoinByCodeRequest(BaseModel):
@@ -161,3 +220,38 @@ class JoinResponse(BaseModel):
     lab_id: uuid.UUID
     lab_name: str
     joined_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Charts
+# ---------------------------------------------------------------------------
+class PaperStatusCount(BaseModel):
+    status: str
+    count: int
+
+
+class ReviewerPointsEntry(BaseModel):
+    user_id: uuid.UUID
+    name: str
+    reviewer_point: float
+    reviews_completed: int
+
+
+class LabChartsResponse(BaseModel):
+    paper_status: list[PaperStatusCount]
+    reviewer_points: list[ReviewerPointsEntry]
+
+
+class EvaluationTrendPoint(BaseModel):
+    month: str  # "YYYY-MM"
+    avg_score: float
+
+
+class ReviewActivityPoint(BaseModel):
+    month: str
+    count: int
+
+
+class MemberChartsResponse(BaseModel):
+    evaluation_trend: list[EvaluationTrendPoint]
+    review_activity: list[ReviewActivityPoint]

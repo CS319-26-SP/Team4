@@ -127,6 +127,7 @@
   margin-bottom: 20px;
   color: var(--brand-600);
 }
+.auth-logo img { width: 260px !important; height: auto !important; }
 
 .auth-logo-text {
   font-size: 1.5rem;
@@ -437,10 +438,12 @@
    -------------------------------------------------------------------- */
 .reg-coordinator-fields { display: none; }
 .auth-page[data-auth-mode="coordinator"] .reg-researcher-fields { display: none; }
-.auth-page[data-auth-mode="coordinator"] .reg-coordinator-fields { display: block; }
+.auth-page[data-auth-mode="coordinator"] .reg-coordinator-fields { display: flex; flex-direction: column; gap: 16px; }
+.auth-page.register-active[data-auth-mode="coordinator"] .reg-shared-fields { display: flex; flex-direction: column; gap: 16px; }
+.auth-page.register-active[data-auth-mode="reviewer"] .reg-shared-fields { display: flex; flex-direction: column; gap: 16px; }
 
 .coord-note {
-  margin-top: 6px;
+  display: none;
   padding: 10px 12px;
   background: rgba(167, 139, 250, 0.08);
   border: 1px solid rgba(167, 139, 250, 0.25);
@@ -449,13 +452,22 @@
   color: rgba(255, 255, 255, 0.75);
   line-height: 1.45;
 }
+.auth-page[data-auth-mode="coordinator"] .coord-note { display: block; }
 
 /* --------------------------------------------------------------------
-   Register form — wider card with 2-panel grid layout
+   Register form — coordinator: compact 2-column; reviewer: login-sized
    -------------------------------------------------------------------- */
-.auth-page.register-active .auth-card {
+.auth-page.register-active[data-auth-mode="coordinator"] .auth-card {
   max-width: 820px;
-  padding: 36px 44px 32px;
+  padding: 20px 40px 20px;
+}
+.auth-page.register-active[data-auth-mode="coordinator"] .auth-logo { margin-bottom: 10px; }
+.auth-page.register-active[data-auth-mode="coordinator"] .auth-logo img { width: 160px !important; }
+.auth-page.register-active[data-auth-mode="coordinator"] .auth-subheading { margin-bottom: 14px; }
+
+.auth-page.register-active[data-auth-mode="reviewer"] .auth-card {
+  max-width: 480px;
+  padding: 40px 36px 36px;
 }
 
 .reg-panel-title {
@@ -468,48 +480,27 @@
   padding-bottom: 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
+.auth-page[data-auth-mode="reviewer"] .reg-panel-title { display: none; }
 .title-coordinator { display: none; }
 .auth-page[data-auth-mode="coordinator"] .title-reviewer { display: none; }
 .auth-page[data-auth-mode="coordinator"] .title-coordinator { display: inline; }
 
-/* Two-panel grid: left = shared, right = researcher/coordinator fields */
-.auth-page.register-active #register-form {
+.auth-page.register-active[data-auth-mode="coordinator"] #register-form {
   display: grid;
   grid-template-columns: 1fr 1fr;
   column-gap: 32px;
   row-gap: 4px;
   align-items: start;
 }
-.auth-page.register-active #register-form > .reg-shared-fields {
-  grid-column: 1;
-  grid-row: 1;
-}
-.auth-page.register-active[data-auth-mode="reviewer"] #register-form > .reg-researcher-fields {
-  grid-column: 2;
-  grid-row: 1;
-}
-.auth-page.register-active[data-auth-mode="coordinator"] #register-form > .reg-coordinator-fields {
-  grid-column: 2;
-  grid-row: 1;
-}
-.auth-page.register-active #register-form > button[type="submit"] {
-  grid-column: 1 / -1;
-  margin-top: 8px;
-}
+.auth-page.register-active[data-auth-mode="coordinator"] #register-form > .reg-shared-fields { grid-column: 1; grid-row: 1; }
+.auth-page.register-active[data-auth-mode="coordinator"] #register-form > .reg-coordinator-fields { grid-column: 2; grid-row: 1; }
+.auth-page.register-active[data-auth-mode="coordinator"] #register-form > button[type="submit"] { grid-column: 1 / -1; margin-top: 8px; }
 
-/* In coordinator mode the submit button layout on reviewer fields stays
-   hidden — ensure it doesn't reserve a grid cell. Already handled by
-   display:none on the hidden wrapper via reg-researcher-fields rule. */
+.auth-page.register-active[data-auth-mode="reviewer"] #register-form { display: flex; flex-direction: column; gap: 16px; }
 
 @media (max-width: 780px) {
-  .auth-page.register-active .auth-card {
-    max-width: 480px;
-    padding: 32px 24px 28px;
-  }
-  .auth-page.register-active #register-form {
-    display: flex;
-    flex-direction: column;
-  }
+  .auth-page.register-active[data-auth-mode="coordinator"] .auth-card { max-width: 480px; padding: 24px 20px 20px; }
+  .auth-page.register-active[data-auth-mode="coordinator"] #register-form { display: flex; flex-direction: column; }
 }
 
 /* --------------------------------------------------------------------

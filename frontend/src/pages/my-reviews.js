@@ -34,8 +34,8 @@ export async function showMyReviews() {
           </select>
         </div>
         <div class="form-group">
-          <label class="am-label">Comments (optional)</label>
-          <textarea id="mr-decline-comments" class="ld-input" rows="3" placeholder="Additional comments..."></textarea>
+          <label class="am-label">Comments</label>
+          <textarea id="mr-decline-comments" class="ld-input" rows="3" placeholder="Explain your reason..."></textarea>
         </div>
         <div class="am-modal-error hidden" id="mr-decline-error"></div>
         <button type="button" class="btn btn-primary lm-modal-submit" id="mr-decline-submit">Decline</button>
@@ -95,24 +95,43 @@ async function loadMyAssignments() {
       return;
     }
 
-    list.innerHTML = assignments.map((a) => {
-      const deadline = a.deadline ? new Date(a.deadline).toLocaleDateString() : "No deadline";
-      const actions = buildActions(a);
-      return `
+    list.innerHTML = assignments
+      .map((a) => {
+        const deadline = a.deadline ? new Date(a.deadline).toLocaleDateString() : "No deadline";
+        const actions = buildActions(a);
+
+        // Extra badges for pending state
+        let extraBadges = "";
+        if (a.status === "pending") {
+          if (a.is_force_assigned) {
+            extraBadges += `<span class="mr-force-badge">Force Assigned</span>`;
+          }
+          if (a.extension_requested) {
+            extraBadges += `<span class="mr-ext-pending-badge">Extension pending review</span>`;
+          } else if (a.extension_approved === false) {
+            extraBadges += `<span class="mr-ext-denied-badge">Extension denied</span>`;
+          }
+        }
+
+        return `
         <div class="mr-card" data-id="${a.assignment_id}">
           <div class="mr-card-top">
             <div class="mr-card-info">
               <span class="mr-card-title">${esc(a.title)}</span>
               <span class="mr-card-meta">Version ${esc(a.version)} &middot; Deadline: ${deadline}</span>
             </div>
-            <span class="am-status ${a.status}">${a.status.replace(/_/g, " ")}</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+              ${extraBadges}
+              <span class="am-status ${a.status}">${a.status.replace(/_/g, " ")}</span>
+            </div>
           </div>
           <div class="mr-card-actions">
             <button class="btn btn-ghost btn-sm mr-view-paper" data-paper-id="${a.paper_id}">View Paper</button>
             ${actions}
           </div>
         </div>`;
-    }).join("");
+      })
+      .join("");
 
     wireCardActions(assignments);
   } catch {
@@ -122,23 +141,46 @@ async function loadMyAssignments() {
 
 function buildActions(a) {
   if (a.status === "pending") {
+    const isForceAssigned = !!a.is_force_assigned;
+    const extensionRejected = a.extension_approved === false && !a.extension_requested;
+    const extensionPending = !!a.extension_requested;
+
+    const declineBtn = isForceAssigned
+      ? ""
+      : `
+      <button class="btn btn-secondary btn-sm mr-decline" data-id="${a.assignment_id}">Decline</button>`;
+
+    let extensionSection = "";
+    if (extensionRejected) {
+      extensionSection = `<span class="mr-ext-denied-inline">Extension denied — original deadline applies. No further extension can be requested.</span>`;
+    } else if (extensionPending) {
+      extensionSection = `
+        <button class="btn btn-ghost btn-sm mr-extension"
+          data-id="${a.assignment_id}"
+          data-deadline="${a.deadline || ""}"
+          data-pending="1"
+          data-ext-reason="${(a.extension_reason || "").replace(/"/g, "&quot;")}"
+          data-ext-days="${a.extension_days || ""}">Edit Extension Request</button>`;
+    } else {
+      extensionSection = `
+        <button class="btn btn-ghost btn-sm mr-extension"
+          data-id="${a.assignment_id}"
+          data-deadline="${a.deadline || ""}"
+          data-pending="0"
+          data-ext-reason=""
+          data-ext-days="">Request Extension</button>`;
+    }
+
     return `
       <button class="btn btn-primary btn-sm mr-accept" data-id="${a.assignment_id}">Accept</button>
-      <button class="btn btn-secondary btn-sm mr-decline" data-id="${a.assignment_id}">Decline</button>`;
+      ${declineBtn}
+      ${extensionSection}`;
   }
 
-  if (a.status === "extension_requested") {
-    return `<div class="mr-ext-banner pending">Extension request sent — waiting for coordinator decision.</div>`;
-  }
-
-  if (a.status === "in_progress") {
+  if (a.status === "extension_requested" || a.status === "in_progress") {
     let extensionBanner = "";
     if (a.extension_approved === true) {
-      const dl = a.deadline ? new Date(a.deadline).toLocaleDateString() : "—";
-      extensionBanner = `<div class="mr-ext-banner accepted">Extension accepted · New deadline: ${dl}</div>`;
-    } else if (a.extension_approved === false) {
-      const dl = a.deadline ? new Date(a.deadline).toLocaleDateString() : "—";
-      extensionBanner = `<div class="mr-ext-banner declined">Extension declined · Deadline remains: ${dl}</div>`;
+      extensionBanner = `<div class="mr-ext-banner accepted">Extension accepted — new deadline applies.</div>`;
     }
 
     return `
@@ -161,7 +203,6 @@ function buildActions(a) {
         <textarea class="ld-input mr-comments-area" rows="2" placeholder="Comments (optional)..." style="margin-top:8px;width:100%;box-sizing:border-box;"></textarea>
         <div class="mr-card-actions" style="margin-top:8px;">
           <button class="btn btn-primary btn-sm mr-submit-review" data-id="${a.assignment_id}">Submit Review</button>
-          <button class="btn btn-ghost btn-sm mr-extension" data-id="${a.assignment_id}" data-deadline="${a.deadline || ''}">Request Extension</button>
         </div>
       </div>`;
   }
@@ -211,35 +252,99 @@ function wireCardActions(assignments) {
   // Extension — open modal and configure date picker against the current deadline
   document.querySelectorAll(".mr-extension").forEach((btn) => {
     btn.addEventListener("click", () => {
-      currentAssignmentId = btn.dataset.id;
-      currentExtensionDeadline = btn.dataset.deadline || null;
-
-      const deadlineInput = document.getElementById("mr-ext-new-deadline");
-      const descEl = document.getElementById("mr-ext-current-dl");
-      const errorEl = document.getElementById("mr-ext-error");
-
-      errorEl?.classList.add("hidden");
-      if (deadlineInput) deadlineInput.value = "";
-
-      if (currentExtensionDeadline) {
-        const currentDl = new Date(currentExtensionDeadline);
-        // Minimum selectable date is one day after the current deadline
-        const minDate = new Date(currentDl);
-        minDate.setDate(minDate.getDate() + 1);
-        if (deadlineInput) deadlineInput.min = minDate.toISOString().split("T")[0];
-        if (descEl) descEl.textContent = `Current deadline: ${currentDl.toLocaleDateString()}`;
-      } else {
-        if (deadlineInput) deadlineInput.min = "";
-        if (descEl) descEl.textContent = "";
+      if (btn.dataset.pending === "1") {
+        showMrExtInfoPopup(btn);
+        return;
       }
-
-      document.getElementById("mr-ext-modal")?.classList.remove("hidden");
+      openMrExtModal(btn);
     });
   });
 
   wireDeclineModal();
   wireExtensionModal();
   wireReviewModal();
+}
+
+function showMrExtInfoPopup(btn) {
+  let popup = document.getElementById("mr-ext-info-modal");
+  if (!popup) {
+    popup = document.createElement("div");
+    popup.id = "mr-ext-info-modal";
+    popup.className = "lm-modal";
+    popup.innerHTML = `
+      <div class="lm-modal-backdrop"></div>
+      <div class="lm-modal-card" style="max-width:420px;text-align:left;">
+        <button type="button" class="lm-modal-close" id="mr-ext-info-close">&times;</button>
+        <h3 style="margin-bottom:12px;">Extension Already Requested</h3>
+        <div id="mr-ext-info-body" style="margin-bottom:18px;"></div>
+        <p style="color:var(--text-secondary);font-size:.85rem;margin:0 0 18px;">Would you like to modify this request?</p>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" class="btn btn-secondary" id="mr-ext-info-close2">Close</button>
+          <button type="button" class="btn btn-primary" id="mr-ext-info-edit">Edit Request</button>
+        </div>
+      </div>`;
+    document.body.appendChild(popup);
+  }
+
+  const dl = btn.dataset.deadline ? new Date(btn.dataset.deadline).toLocaleDateString() : "—";
+  const days = btn.dataset.extDays ? `${btn.dataset.extDays} days` : "—";
+  const reason = btn.dataset.extReason || "—";
+  const body = document.getElementById("mr-ext-info-body");
+  if (body) {
+    body.innerHTML = `
+      <div class="ext-info-row"><span class="ext-info-label">Current deadline</span><span class="ext-info-val">${dl}</span></div>
+      <div class="ext-info-row"><span class="ext-info-label">Requested extra</span><span class="ext-info-val">${days}</span></div>
+      <div class="ext-info-row"><span class="ext-info-label">Reason</span><span class="ext-info-val" style="white-space:pre-wrap;">${esc(reason)}</span></div>`;
+  }
+
+  popup.classList.remove("hidden");
+  const close = () => popup.classList.add("hidden");
+  document.getElementById("mr-ext-info-close")?.addEventListener("click", close, { once: true });
+  document.getElementById("mr-ext-info-close2")?.addEventListener("click", close, { once: true });
+  popup.querySelector(".lm-modal-backdrop")?.addEventListener("click", close, { once: true });
+  document.getElementById("mr-ext-info-edit")?.addEventListener(
+    "click",
+    () => {
+      close();
+      openMrExtModal(btn);
+    },
+    { once: true }
+  );
+}
+
+function openMrExtModal(btn) {
+  currentAssignmentId = btn.dataset.id;
+  currentExtensionDeadline = btn.dataset.deadline || null;
+  const modal = document.getElementById("mr-ext-modal");
+  const deadlineInput = document.getElementById("mr-ext-new-deadline");
+  const descEl = document.getElementById("mr-ext-current-dl");
+  const reasonInput = document.getElementById("mr-ext-reason");
+  const errorEl = document.getElementById("mr-ext-error");
+  errorEl?.classList.add("hidden");
+  if (reasonInput) reasonInput.value = btn.dataset.extReason || "";
+  if (currentExtensionDeadline) {
+    const currentDl = new Date(currentExtensionDeadline);
+    const minDate = new Date(currentDl);
+    minDate.setDate(minDate.getDate() + 1);
+    if (deadlineInput) {
+      deadlineInput.min = minDate.toISOString().split("T")[0];
+      deadlineInput.value = btn.dataset.extDays
+        ? (() => {
+            const d = new Date(currentDl);
+            d.setDate(d.getDate() + parseInt(btn.dataset.extDays));
+            return d.toISOString().split("T")[0];
+          })()
+        : "";
+    }
+    if (descEl) descEl.textContent = `Current deadline: ${currentDl.toLocaleDateString()}`;
+  } else {
+    if (deadlineInput) {
+      deadlineInput.min = "";
+      deadlineInput.value = "";
+    }
+    if (descEl) descEl.textContent = "";
+  }
+  modal?.classList.remove("hidden");
 }
 
 function wireDeclineModal() {
@@ -250,9 +355,17 @@ function wireDeclineModal() {
 
   document.getElementById("mr-decline-submit")?.addEventListener("click", async () => {
     const reason = document.getElementById("mr-decline-reason")?.value;
-    const comments = document.getElementById("mr-decline-comments")?.value || null;
+    const comments = (document.getElementById("mr-decline-comments")?.value || "").trim();
     const errorEl = document.getElementById("mr-decline-error");
     const btn = document.getElementById("mr-decline-submit");
+
+    if (!comments) {
+      if (errorEl) {
+        errorEl.textContent = "Please add a comment explaining why you're declining.";
+        errorEl.classList.remove("hidden");
+      }
+      return;
+    }
 
     btn.disabled = true;
     errorEl?.classList.add("hidden");
@@ -261,7 +374,10 @@ function wireDeclineModal() {
       close();
       await loadMyAssignments();
     } catch (err) {
-      if (errorEl) { errorEl.textContent = err.message; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = err.message;
+        errorEl.classList.remove("hidden");
+      }
     } finally {
       btn.disabled = false;
     }
@@ -283,23 +399,32 @@ function wireExtensionModal() {
     errorEl?.classList.add("hidden");
 
     if (!newDeadlineStr) {
-      if (errorEl) { errorEl.textContent = "Please select a new deadline."; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = "Please select a new deadline.";
+        errorEl.classList.remove("hidden");
+      }
       return;
     }
     if (!reason.trim()) {
-      if (errorEl) { errorEl.textContent = "Please provide a reason."; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = "Please provide a reason.";
+        errorEl.classList.remove("hidden");
+      }
       return;
     }
 
     // Normalize both to local midnight to avoid timezone off-by-one
-    const [ey, em, ed] = newDeadlineStr.split('-').map(Number);
+    const [ey, em, ed] = newDeadlineStr.split("-").map(Number);
     const newDateLocal = new Date(ey, em - 1, ed);
     const base = currentExtensionDeadline ? new Date(currentExtensionDeadline) : new Date();
     const baseLocal = new Date(base.getFullYear(), base.getMonth(), base.getDate());
     const days = Math.round((newDateLocal - baseLocal) / (1000 * 60 * 60 * 24));
 
     if (days <= 0) {
-      if (errorEl) { errorEl.textContent = "New deadline must be after the current deadline."; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = "New deadline must be after the current deadline.";
+        errorEl.classList.remove("hidden");
+      }
       return;
     }
 
@@ -309,7 +434,10 @@ function wireExtensionModal() {
       close();
       await loadMyAssignments();
     } catch (err) {
-      if (errorEl) { errorEl.textContent = err.message; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = err.message;
+        errorEl.classList.remove("hidden");
+      }
     } finally {
       btn.disabled = false;
     }
@@ -338,7 +466,10 @@ function wireReviewModal() {
       close();
       await loadMyAssignments();
     } catch (err) {
-      if (errorEl) { errorEl.textContent = err.message; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = err.message;
+        errorEl.classList.remove("hidden");
+      }
     } finally {
       btn.disabled = false;
     }
