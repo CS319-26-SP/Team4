@@ -120,7 +120,7 @@ async def _run_reference_check(paper_id: UUID, overleaf_url: str) -> None:
         logger.warning("reference-check failed for paper %s: %s", paper_id, exc)
         return
     findings = data.get("findings")
-    if not findings:
+    if findings is None:
         return
     try:
         async with SessionLocal() as db:
@@ -685,6 +685,8 @@ async def trigger_reference_check(
         raise HTTPException(status_code=404, detail="Paper not found")
     if not paper.overleaf_link:
         raise HTTPException(status_code=400, detail="Paper has no Overleaf link")
+    paper.reference_findings = None
+    await db.commit()
     bg.add_task(_run_reference_check, paper_id, paper.overleaf_link)
     return {"detail": "Reference check started", "paper_id": str(paper_id)}
 
