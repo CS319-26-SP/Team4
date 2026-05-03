@@ -10,9 +10,8 @@ import { showError, showSuccess, hideMessages } from "../components/banner.js";
  *
  * Reads the hidden `data-auth-mode` attribute on `#auth-page` to determine
  * whether the sign-in attempt is for a coordinator or a reviewer/author.
- * On success, persists the "remember me" preference to `localStorage` and
- * invokes the provided callback after a short delay so the success banner
- * is visible.
+ * On success, invokes the provided callback after a short delay so the
+ * success banner is visible.
  *
  * @param {Function} onLoginSuccess - Callback invoked with the authenticated
  *   user object once login succeeds and the role check passes.
@@ -28,7 +27,6 @@ export function initLoginForm(onLoginSuccess) {
 
     const email = document.getElementById("login-email").value.trim();
     const password = document.getElementById("login-password").value;
-    const remember = document.getElementById("login-remember")?.checked || false;
     const mode = document.getElementById("auth-page")?.dataset.authMode || "reviewer";
 
     if (!email || !password) {
@@ -53,7 +51,6 @@ export function initLoginForm(onLoginSuccess) {
         showError("Lab coordinators must use the coordinator sign-in.");
         return;
       }
-      localStorage.setItem("remember_me", remember ? "1" : "0");
       showSuccess("Login successful! Redirecting…");
       setTimeout(() => onLoginSuccess(user), 400);
     } catch (err) {

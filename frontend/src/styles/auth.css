@@ -527,32 +527,8 @@
 }
 
 /* --------------------------------------------------------------------
-   Login form extras — remember me, divider, SSO button
+   Login form extras — divider, SSO button
    -------------------------------------------------------------------- */
-.form-options {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: -4px;
-}
-.remember-me {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.75);
-  cursor: pointer;
-  user-select: none;
-}
-.remember-me input[type="checkbox"] {
-  width: 15px;
-  height: 15px;
-  accent-color: #a78bfa;
-  cursor: pointer;
-  margin: 0;
-}
-.remember-me span { line-height: 1; }
-
 .auth-divider {
   display: flex;
   align-items: center;
@@ -715,8 +691,6 @@
   color: #334155;
   border-color: #cbd5e1;
 }
-
-[data-theme="light"] .remember-me { color: #64748b; }
 
 [data-theme="light"] .auth-divider { color: #94a3b8; }
 [data-theme="light"] .auth-divider::before,
