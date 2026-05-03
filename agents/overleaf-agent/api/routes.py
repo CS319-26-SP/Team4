@@ -12,6 +12,9 @@ from models.schemas import (
     ReviewResult,
     SubmissionRequest,
     VenueComplianceRequest,
+    VenueRecommendRequest,
+    VenueRecommendResponse,
+    VenueRecommendation,
 )
 from services.ai_context import use_ai_settings
 from services.ai_reviewer import generate_review_for_files
@@ -436,3 +439,59 @@ async def quick_metadata(payload: QuickMetadataRequest) -> QuickMetadataResponse
             await page.close()
         if context is not None:
             await context.close()
+
+
+@router.post("/venue-recommend", response_model=VenueRecommendResponse)
+async def venue_recommend(payload: VenueRecommendRequest) -> VenueRecommendResponse:
+    """Rank the provided venues for a paper using Gemini. Returns up to 3 ranked recommendations."""
+    from services.ai_provider import ai_provider
+    from services.json_utils import extract_json_object
+
+    if not payload.venues:
+        return VenueRecommendResponse(recommendations=[])
+
+    venue_list_text = "\n".join(
+        f'- id={v.venue_id} | name="{v.name}"'
+        + (f' | type={v.type}' if v.type else "")
+        for v in payload.venues
+    )
+
+    prompt = f"""You are an academic publication advisor helping a researcher pick the best venue for their paper.
+
+Paper details:
+- Title: {payload.title or "(not provided)"}
+- Abstract: {payload.abstract or "(not provided)"}
+- Subject area: {payload.subject_area or "(not provided)"}
+- Keywords: {", ".join(payload.keywords) if payload.keywords else "(not provided)"}
+
+Available venues:
+{venue_list_text}
+
+Rank the TOP 3 most suitable venues for this paper (or fewer if there are fewer than 3 venues).
+For each recommendation explain in ONE concise sentence why it fits.
+
+Return ONLY a valid JSON object — no prose, no markdown fences:
+{{
+  "recommendations": [
+    {{"venue_id": "<id>", "name": "<name>", "reason": "<one sentence>"}},
+    ...
+  ]
+}}
+
+JSON only:"""
+
+    try:
+        response = await ai_provider.generate_text(prompt)
+        data = extract_json_object(response)
+        recs = []
+        for item in data.get("recommendations", []):
+            vid = str(item.get("venue_id", ""))
+            name = str(item.get("name", ""))
+            reason = str(item.get("reason", ""))
+            if vid and name:
+                recs.append(VenueRecommendation(venue_id=vid, name=name, reason=reason))
+        return VenueRecommendResponse(recommendations=recs[:3])
+    except Exception as exc:
+        print(f"[venue_recommend] error: {exc}", flush=True)
+        return VenueRecommendResponse(recommendations=[])
+

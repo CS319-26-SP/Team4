@@ -65,6 +65,9 @@ class PaperRow(BaseModel):
     venue_id: uuid.UUID | None = None
     feedback_file_name: str | None = None
     all_reviews_done: bool = False  # author-only: every accepted assignment has a submitted review
+    short_description: str | None = None
+    subject_area: str | None = None
+    keywords: list[str] | None = None
 
     model_config = {"from_attributes": True}
 

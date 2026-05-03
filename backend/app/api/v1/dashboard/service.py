@@ -412,6 +412,9 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUI
                 venue_id=p.venue_id,
                 feedback_file_name=p.feedback_file_name,
                 all_reviews_done=all_reviews_done,
+                short_description=p.short_description,
+                subject_area=p.subject_area,
+                keywords=p.keywords,
             )
         )
 

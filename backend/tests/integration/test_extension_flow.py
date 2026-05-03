@@ -16,9 +16,10 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
 async def _assignment_in_progress(
-    backend: Backend, coordinator: dict
+    backend: Backend, coordinator: dict, *, accept: bool = False
 ) -> tuple[dict, dict, str, str]:
-    """Set up: author + reviewer in coord's lab, paper, assignment, accepted.
+    """Set up: author + reviewer in coord's lab, paper, assignment.
+    By default does NOT accept (extension must be requested before accepting).
     Returns (author, reviewer, paper_id, assignment_id)."""
     author = await backend.add_member_to_lab(coordinator=coordinator, slug="ea")
     reviewer = await backend.add_member_to_lab(coordinator=coordinator, slug="er")
@@ -37,11 +38,12 @@ async def _assignment_in_progress(
     )
     assignment_id = create.json()["assignment_id"]
 
-    accept = await backend.c.patch(
-        f"/api/v1/auth/assignments/{assignment_id}/accept",
-        headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
-    )
-    assert accept.status_code == 200
+    if accept:
+        ok = await backend.c.patch(
+            f"/api/v1/auth/assignments/{assignment_id}/accept",
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
+        )
+        assert ok.status_code == 200
 
     return author, reviewer, paper_id, assignment_id
 
