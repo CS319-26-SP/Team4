@@ -607,6 +607,85 @@ def send_deadline_extended_email(
 
 
 # ---------------------------------------------------------------------------
+# ── LAB REQUEST ─────────────────────────────────────────────────────────────
+# ---------------------------------------------------------------------------
+
+def send_lab_request_notification(
+    *,
+    requester_name: str,
+    requester_email: str,
+    lab_name: str,
+    university: str,
+    department: str,
+    research_area: str,
+    notes: str | None,
+) -> None:
+    """Notify the support inbox when a new lab request is submitted."""
+    notes_row = ""
+    if notes:
+        notes_row = f"""
+            <tr>
+              <td style="padding:10px 0;border-top:1px solid #f4f4f5;">
+                <p style="margin:0 0 4px;font-size:11px;font-weight:700;
+                           letter-spacing:.1em;text-transform:uppercase;color:#7c3aed;">Notes</p>
+                <p style="margin:0;font-size:14px;color:#3f3f46;">{notes}</p>
+              </td>
+            </tr>"""
+
+    html = _base_html(
+        icon="🏛️",
+        headline="New Lab Request Submitted",
+        subheadline="A coordinator has requested a new lab instance on R2R",
+        body_html=f"""
+          <p style="margin:0 0 16px;font-size:15px;color:#3f3f46;line-height:1.7;">
+            A new lab request is awaiting your review. Details below:
+          </p>
+          <div style="background:#f5f3ff;border:1px solid #ede9fe;border-radius:10px;padding:16px 20px;">
+            <table cellpadding="0" cellspacing="0" width="100%">
+              <tr>
+                <td style="padding:10px 0;border-bottom:1px solid #f4f4f5;">
+                  <p style="margin:0 0 4px;font-size:11px;font-weight:700;
+                             letter-spacing:.1em;text-transform:uppercase;color:#7c3aed;">Coordinator</p>
+                  <p style="margin:0;font-size:14px;font-weight:600;color:#18181b;">{requester_name}</p>
+                  <p style="margin:2px 0 0;font-size:13px;color:#71717a;">{requester_email}</p>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:10px 0;border-bottom:1px solid #f4f4f5;">
+                  <p style="margin:0 0 4px;font-size:11px;font-weight:700;
+                             letter-spacing:.1em;text-transform:uppercase;color:#7c3aed;">Lab Name</p>
+                  <p style="margin:0;font-size:14px;font-weight:600;color:#18181b;">{lab_name}</p>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:10px 0;border-bottom:1px solid #f4f4f5;">
+                  <p style="margin:0 0 4px;font-size:11px;font-weight:700;
+                             letter-spacing:.1em;text-transform:uppercase;color:#7c3aed;">Institution</p>
+                  <p style="margin:0;font-size:14px;color:#3f3f46;">{university} — {department}</p>
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:10px 0;border-bottom:1px solid #f4f4f5;">
+                  <p style="margin:0 0 4px;font-size:11px;font-weight:700;
+                             letter-spacing:.1em;text-transform:uppercase;color:#7c3aed;">Research Area</p>
+                  <p style="margin:0;font-size:14px;color:#3f3f46;">{research_area}</p>
+                </td>
+              </tr>
+              {notes_row}
+            </table>
+          </div>""",
+        cta_text="Review in Admin Panel",
+        cta_url=settings.frontend_base_url,
+        footer_note="This notification was sent automatically when the lab request was submitted.",
+    )
+    _send(
+        to_email="ready2reviewsupport@gmail.com",
+        subject=f"[R2R] New lab request — {lab_name}",
+        html=html,
+    )
+
+
+# ---------------------------------------------------------------------------
 # ── SYSTEM ──────────────────────────────────────────────────────────────────
 # ---------------------------------------------------------------------------
 

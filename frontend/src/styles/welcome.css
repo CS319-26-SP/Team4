@@ -57,7 +57,7 @@
   display: flex;
   flex-direction: column;
   padding: 2rem 4rem;
-  max-width: 1300px; /* Slightly narrower */
+  max-width: 1480px;
   margin: 0 auto;
   width: 100%;
   box-sizing: border-box;
@@ -125,9 +125,9 @@
 /* Main Content Area */
 .welcome-main {
   display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
+  grid-template-columns: 1fr 1.4fr;
   align-items: start;
-  gap: 6rem;
+  gap: 4rem;
   padding: 3rem 0 8rem 0;
 }
 
@@ -325,6 +325,26 @@
   font-weight: 400;
   font-size: 0.72rem;
   margin-left: 4px;
+}
+
+/* Two-column layout for the lab request form */
+.form-two-col-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2rem;
+  margin-bottom: 1.5rem;
+}
+
+.form-col {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 860px) {
+  .form-two-col-layout {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
 }
 
 /* Two-column rows inside the glass card */

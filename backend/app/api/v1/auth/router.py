@@ -17,6 +17,7 @@ from app.api.v1.auth.schemas import (
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
 from app.models.user import User
+from app.utils.email import send_lab_request_notification
 
 router = APIRouter()
 
@@ -109,6 +110,15 @@ async def register_coordinator(
         research_area=body.research_area,
         team_size=body.team_size,
         website=body.website,
+        notes=body.notes,
+    )
+    send_lab_request_notification(
+        requester_name=body.full_name,
+        requester_email=body.email,
+        lab_name=body.lab_name,
+        university=body.university,
+        department=body.department,
+        research_area=body.research_area,
         notes=body.notes,
     )
     return MessageResponse(

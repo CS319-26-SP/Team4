@@ -134,142 +134,150 @@
               <div id="welcome-form-alert" class="hidden"></div>
 
               <form id="lab-request-form" novalidate>
-                <div class="form-section-label">Coordinator Account</div>
+                <div class="form-two-col-layout">
+                  <!-- Left: Coordinator Account -->
+                  <div class="form-col">
+                    <div class="form-section-label">Coordinator Account</div>
 
-                <div class="form-row-2col">
-                  <div class="form-group">
-                    <label>Full Name</label>
-                    <input
-                      type="text"
-                      id="req-name"
-                      placeholder="Dr. Jane Doe"
-                      required
-                      autocomplete="name"
-                    />
-                  </div>
-                  <div class="form-group">
-                    <label>Title</label>
-                    <select id="req-title" required>
-                      <option value="">Select</option>
-                      <option value="prof">Prof.</option>
-                      <option value="assoc_prof">Assoc. Prof.</option>
-                      <option value="asst_prof">Asst. Prof.</option>
-                      <option value="dr">Dr.</option>
-                      <option value="other">Other</option>
-                    </select>
-                  </div>
-                </div>
+                    <div class="form-row-2col">
+                      <div class="form-group">
+                        <label>Full Name</label>
+                        <input
+                          type="text"
+                          id="req-name"
+                          placeholder="Dr. Jane Doe"
+                          required
+                          autocomplete="name"
+                        />
+                      </div>
+                      <div class="form-group">
+                        <label>Title</label>
+                        <select id="req-title" required>
+                          <option value="">Select</option>
+                          <option value="prof">Prof.</option>
+                          <option value="assoc_prof">Assoc. Prof.</option>
+                          <option value="asst_prof">Asst. Prof.</option>
+                          <option value="dr">Dr.</option>
+                          <option value="other">Other</option>
+                        </select>
+                      </div>
+                    </div>
 
-                <div class="form-group">
-                  <label>Institutional Email</label>
-                  <input
-                    type="email"
-                    id="req-email"
-                    placeholder="coordinator@university.edu"
-                    required
-                    autocomplete="email"
-                  />
-                </div>
-
-                <div class="form-row-2col">
-                  <div class="form-group">
-                    <label>Password</label>
-                    <input
-                      type="password"
-                      id="req-password"
-                      placeholder="Min. 8 chars"
-                      required
-                      minlength="8"
-                      autocomplete="new-password"
-                    />
-                  </div>
-                  <div class="form-group">
-                    <label>Confirm Password</label>
-                    <input
-                      type="password"
-                      id="req-confirm"
-                      placeholder="••••••••"
-                      required
-                      minlength="8"
-                      autocomplete="new-password"
-                    />
-                  </div>
-                </div>
-
-                <div class="form-section-label">Lab Details</div>
-
-                <div class="form-group">
-                  <label for="req-uni">University / Institution</label>
-                  <div class="uni-combo" id="req-uni-combo-wrap">
-                    <input
-                      type="text"
-                      id="req-uni"
-                      placeholder="Search or type your institution…"
-                      autocomplete="off"
-                      required
-                      minlength="4"
-                    />
-                    <ul
-                      class="uni-dropdown hidden"
-                      id="req-uni-dropdown"
-                      role="listbox"
-                      aria-label="University suggestions"
-                    ></ul>
-                  </div>
-                </div>
-
-                <div class="form-row-2col">
-                  <div class="form-group">
-                    <label>Department / Faculty</label>
-                    <div class="uni-combo" id="req-dept-combo-wrap">
+                    <div class="form-group">
+                      <label>Institutional Email</label>
                       <input
-                        type="text"
-                        id="req-department"
-                        placeholder="e.g. Computer Engineering"
-                        autocomplete="off"
+                        type="email"
+                        id="req-email"
+                        placeholder="coordinator@university.edu"
                         required
+                        autocomplete="email"
                       />
-                      <ul
-                        class="uni-dropdown hidden"
-                        id="req-dept-dropdown"
-                        role="listbox"
-                        aria-label="Department suggestions"
-                      ></ul>
+                    </div>
+
+                    <div class="form-row-2col">
+                      <div class="form-group">
+                        <label>Password</label>
+                        <input
+                          type="password"
+                          id="req-password"
+                          placeholder="Min. 8 chars"
+                          required
+                          minlength="8"
+                          autocomplete="new-password"
+                        />
+                      </div>
+                      <div class="form-group">
+                        <label>Confirm Password</label>
+                        <input
+                          type="password"
+                          id="req-confirm"
+                          placeholder="••••••••"
+                          required
+                          minlength="8"
+                          autocomplete="new-password"
+                        />
+                      </div>
                     </div>
                   </div>
-                  <div class="form-group">
-                    <label>Lab Name</label>
-                    <input
-                      type="text"
-                      id="req-lab"
-                      placeholder="e.g. Quantum Computing Lab"
-                      required
-                    />
+
+                  <!-- Right: Lab Details -->
+                  <div class="form-col">
+                    <div class="form-section-label">Lab Details</div>
+
+                    <div class="form-group">
+                      <label for="req-uni">University / Institution</label>
+                      <div class="uni-combo" id="req-uni-combo-wrap">
+                        <input
+                          type="text"
+                          id="req-uni"
+                          placeholder="Search or type your institution…"
+                          autocomplete="off"
+                          required
+                          minlength="4"
+                        />
+                        <ul
+                          class="uni-dropdown hidden"
+                          id="req-uni-dropdown"
+                          role="listbox"
+                          aria-label="University suggestions"
+                        ></ul>
+                      </div>
+                    </div>
+
+                    <div class="form-row-2col">
+                      <div class="form-group">
+                        <label>Department / Faculty</label>
+                        <div class="uni-combo" id="req-dept-combo-wrap">
+                          <input
+                            type="text"
+                            id="req-department"
+                            placeholder="e.g. Computer Engineering"
+                            autocomplete="off"
+                            required
+                          />
+                          <ul
+                            class="uni-dropdown hidden"
+                            id="req-dept-dropdown"
+                            role="listbox"
+                            aria-label="Department suggestions"
+                          ></ul>
+                        </div>
+                      </div>
+                      <div class="form-group">
+                        <label>Lab Name</label>
+                        <input
+                          type="text"
+                          id="req-lab"
+                          placeholder="e.g. Quantum Computing Lab"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div class="form-group">
+                      <label>Primary Research Area</label>
+                      <input
+                        type="text"
+                        id="req-area"
+                        placeholder="e.g. Distributed Systems, NLP, Photonics"
+                        required
+                      />
+                    </div>
+
+                    <div class="form-group">
+                      <label>Lab Website <span class="optional">(optional)</span></label>
+                      <input type="url" id="req-website" placeholder="https://lab.university.edu" />
+                    </div>
+
+                    <div class="form-group">
+                      <label>Notes for Administrator <span class="optional">(optional)</span></label>
+                      <textarea
+                        id="req-notes"
+                        rows="3"
+                        placeholder="Anything the admin should know — timeline, funding source, affiliations…"
+                      ></textarea>
+                    </div>
                   </div>
-                </div>
-
-                <div class="form-group">
-                  <label>Primary Research Area</label>
-                  <input
-                    type="text"
-                    id="req-area"
-                    placeholder="e.g. Distributed Systems, NLP, Photonics"
-                    required
-                  />
-                </div>
-
-                <div class="form-group">
-                  <label>Lab Website <span class="optional">(optional)</span></label>
-                  <input type="url" id="req-website" placeholder="https://lab.university.edu" />
-                </div>
-
-                <div class="form-group">
-                  <label>Notes for Administrator <span class="optional">(optional)</span></label>
-                  <textarea
-                    id="req-notes"
-                    rows="3"
-                    placeholder="Anything the admin should know — timeline, funding source, affiliations…"
-                  ></textarea>
                 </div>
 
                 <button type="submit" class="solid-btn">
