@@ -22,8 +22,22 @@ import { showPaperDetails } from "./paper-details.js";
 const _AGENT_BASE = import.meta.env.VITE_AGENT_BASE ?? "http://localhost:8001";
 const _cardPollers = {}; // paperId → intervalId
 
+/**
+ * Generates the localStorage key used to persist an AI review job for a paper card.
+ *
+ * @param {string} paperId - UUID of the paper.
+ * @returns {string} The localStorage key string.
+ */
 function _aiJobKey(paperId) { return `ai_review_job_${paperId}`; }
 
+/**
+ * Updates the AI review status badge displayed on a paper card.
+ *
+ * @param {string} paperId - UUID of the paper whose badge should be updated.
+ * @param {string} text - Text content to display inside the badge.
+ * @param {"blue"|"green"|"red"} color - Semantic colour token for the badge style.
+ * @returns {void}
+ */
 function _setCardStatus(paperId, text, color) {
   const badge = document.getElementById(`ai-badge-${paperId}`);
   if (!badge) return;
@@ -37,10 +51,25 @@ function _setCardStatus(paperId, text, color) {
   badge.textContent = text;
 }
 
+/**
+ * Clears an active polling interval for a paper's AI review job and removes
+ * it from the pollers registry.
+ *
+ * @param {string} paperId - UUID of the paper whose poller should be stopped.
+ * @returns {void}
+ */
 function _stopCardPoll(paperId) {
   if (_cardPollers[paperId]) { clearInterval(_cardPollers[paperId]); delete _cardPollers[paperId]; }
 }
 
+/**
+ * Polls the agent API for the current status of an AI review job and updates
+ * the corresponding card badge. Stops polling on terminal states (completed/failed).
+ *
+ * @param {string} paperId - UUID of the paper being reviewed.
+ * @param {string} jobId - Agent job ID returned when the review was submitted.
+ * @returns {Promise<void>}
+ */
 async function _pollCard(paperId, jobId) {
   try {
     const res = await fetch(`${_AGENT_BASE}/api/v1/jobs/${jobId}`);
@@ -67,6 +96,14 @@ async function _pollCard(paperId, jobId) {
   } catch { /* keep polling on network hiccup */ }
 }
 
+/**
+ * Submits a new AI review job for a paper, stores the resulting job ID in
+ * localStorage, and begins polling for status updates every 4 seconds.
+ *
+ * @param {string} paperId - UUID of the paper to review.
+ * @param {string} overleafUrl - Overleaf project URL used by the agent to scrape source files.
+ * @returns {Promise<void>}
+ */
 async function _triggerAiReview(paperId, overleafUrl) {
   _stopCardPoll(paperId);
   localStorage.removeItem(_aiJobKey(paperId));
@@ -90,6 +127,15 @@ async function _triggerAiReview(paperId, overleafUrl) {
   }
 }
 
+/**
+ * Resumes polling for an AI review job that was previously started and is
+ * still in progress (i.e. its job ID is persisted in localStorage). Called
+ * whenever a paper card is (re)rendered so in-flight jobs survive page
+ * navigation.
+ *
+ * @param {string} paperId - UUID of the paper to check for an active job.
+ * @returns {void}
+ */
 function _resumeCardJobIfActive(paperId) {
   const jobId = localStorage.getItem(_aiJobKey(paperId));
   if (!jobId) return;
@@ -118,6 +164,14 @@ let cachedUser = null;
 
 // ── UI micro-interaction helpers ───────────────────────────────────────────
 
+/**
+ * Applies a staggered GSAP entrance animation to all matching child elements
+ * inside a container. Silently no-ops when GSAP is not loaded.
+ *
+ * @param {Element} container - Parent DOM element whose children will be animated.
+ * @param {string} [selector=".mp-card"] - CSS selector used to pick the items to animate.
+ * @returns {void}
+ */
 function staggerItems(container, selector = ".mp-card") {
   if (!window.gsap) return;
   const items = container.querySelectorAll(selector);
@@ -128,6 +182,12 @@ function staggerItems(container, selector = ".mp-card") {
   });
 }
 
+/**
+ * Replaces the stat-grid contents with four skeleton placeholder cards while
+ * real data is being fetched from the API.
+ *
+ * @returns {void}
+ */
 function showStatSkeletons() {
   const grid = document.getElementById("stat-grid");
   if (!grid) return;
@@ -139,6 +199,12 @@ function showStatSkeletons() {
     </div>`).join("");
 }
 
+/**
+ * Replaces the activity-list contents with four skeleton placeholder rows
+ * while real activity data is being fetched from the API.
+ *
+ * @returns {void}
+ */
 function showActivitySkeletons() {
   const list = document.getElementById("activity-list");
   if (!list) return;
@@ -153,6 +219,13 @@ function showActivitySkeletons() {
     </div>`).join("");
 }
 
+/**
+ * Event handler for the custom "papers-updated" window event. Re-fetches
+ * dashboard data, re-renders the papers table, and navigates to the papers
+ * section.
+ *
+ * @returns {Promise<void>}
+ */
 async function _onPapersUpdated() {
   try {
     const data = await apiRequest("/dashboard");
@@ -165,6 +238,16 @@ async function _onPapersUpdated() {
 }
 
 // ── Public entry point ─────────────────────────────────────────────────────
+
+/**
+ * Main entry point for the member dashboard. Fetches the authenticated user,
+ * shows the dashboard page, populates user info, wires all navigation and
+ * interaction handlers, then loads and renders dashboard data.
+ *
+ * @param {Function} onLogout - Callback invoked when the user clicks "Logout".
+ * @param {Function} onSwitchLab - Callback invoked when the user switches active lab.
+ * @returns {Promise<void>}
+ */
 export async function showDashboard(onLogout, onSwitchLab) {
   let user;
   try {
@@ -238,6 +321,14 @@ export async function showDashboard(onLogout, onSwitchLab) {
 }
 
 // ── User info ──────────────────────────────────────────────────────────────
+
+/**
+ * Populates the dashboard topbar and sidebar with the authenticated user's
+ * display name, initials avatar, and active lab name.
+ *
+ * @param {{ full_name?: string, email: string }} user - Authenticated user object.
+ * @returns {void}
+ */
 function populateUserInfo(user) {
   const displayName = user.full_name || user.email;
   const initials = displayName
@@ -255,6 +346,12 @@ function populateUserInfo(user) {
   setText("dash-lab-name", labName || "R2R");
 }
 
+/**
+ * Populates the dashboard topbar with the active lab name and the user's
+ * role label (Lab Coordinator or Author) derived from localStorage.
+ *
+ * @returns {void}
+ */
 function populateDashTopbarLab() {
   const labName = localStorage.getItem("active_lab_name") || "Lab";
   const isDir = localStorage.getItem("active_lab_is_director") === "1";
@@ -263,6 +360,14 @@ function populateDashTopbarLab() {
   setText("dash-topbar-role", role);
 }
 
+/**
+ * No-op placeholder that previously wired the lab-switcher button. The
+ * lab switcher is now embedded inside the profile dropdown, so this function
+ * is intentionally empty.
+ *
+ * @param {Function} onSwitchLab - Callback for lab switch (unused).
+ * @returns {void}
+ */
 function wireDashSwitchLab(onSwitchLab) {
   // lab switcher is now embedded inside the profile dropdown
 }
@@ -270,6 +375,17 @@ function wireDashSwitchLab(onSwitchLab) {
 // ── Profile dropdown ────────────────────────────────────────────────────────
 let _profileDropdownAbort = null;
 
+/**
+ * Initialises the profile dropdown button. Clones the button to clear stale
+ * event listeners from previous lab switches, then attaches a click handler
+ * that renders the dropdown contents and toggles its visibility. Registers a
+ * document-level click listener (via AbortController) to close the dropdown
+ * when the user clicks outside of it.
+ *
+ * @param {{ full_name?: string, email: string, labs?: Array, is_system_admin?: boolean }} user - Authenticated user object.
+ * @param {Function} onSwitchLab - Callback invoked when the user switches active lab.
+ * @returns {void}
+ */
 function initProfileDropdown(user, onSwitchLab) {
   const btn = document.getElementById("dash-profile-btn");
   const dropdown = document.getElementById("dash-profile-dropdown");
@@ -307,6 +423,18 @@ function initProfileDropdown(user, onSwitchLab) {
   );
 }
 
+/**
+ * Renders the inner HTML of the profile dropdown with role-appropriate
+ * content. Directors see a lab switcher and an invite-code generator;
+ * non-directors see a lab switcher and a join-by-code form.
+ *
+ * @param {HTMLElement} dropdown - The dropdown container element to populate.
+ * @param {{ full_name?: string, email: string, labs?: Array }} user - Authenticated user object.
+ * @param {boolean} isDirector - Whether the user is a director of the active lab.
+ * @param {string} labName - Display name of the currently active lab.
+ * @param {Function} onSwitchLab - Callback invoked when the user switches active lab.
+ * @returns {void}
+ */
 function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab) {
   const labs = user.labs || [];
 
@@ -500,6 +628,14 @@ function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab)
 }
 
 // ── Role-based sidebar items ───────────────────────────────────────────────
+
+/**
+ * Shows or hides role-specific sidebar navigation items based on the
+ * authenticated user's roles (system admin, lab director, guest).
+ *
+ * @param {{ is_system_admin?: boolean }} user - Authenticated user object.
+ * @returns {void}
+ */
 function showRoleSidebar(user) {
   document.querySelectorAll("[class*='sidebar-role-']").forEach((el) => el.classList.add("hidden"));
 
@@ -527,6 +663,18 @@ function showRoleSidebar(user) {
 }
 
 // ── Sidebar navigation ─────────────────────────────────────────────────────
+
+/**
+ * Navigates the dashboard to the specified section. Updates the active
+ * sidebar link, hides all other sections, shows the target section,
+ * triggers any section-specific initialisation (e.g. paper submission,
+ * venues, games, settings), and pushes or replaces the browser hash.
+ *
+ * @param {string} section - Section identifier (e.g. "overview", "papers", "game").
+ * @param {{ pushHash?: boolean }} [options] - Navigation options.
+ * @param {boolean} [options.pushHash=true] - When true, push a new history entry; otherwise replace.
+ * @returns {void}
+ */
 function navigateToSection(section, { pushHash = true } = {}) {
   document
     .querySelectorAll(".sidebar-link[data-section]")
@@ -582,6 +730,12 @@ function navigateToSection(section, { pushHash = true } = {}) {
   }
 }
 
+/**
+ * Attaches click listeners to all sidebar navigation links and restores the
+ * active section from the URL hash on initial load (falling back to "papers").
+ *
+ * @returns {void}
+ */
 function initSidebarNav() {
   const links = document.querySelectorAll(".sidebar-link[data-section]");
   links.forEach((link) => {
@@ -606,6 +760,14 @@ function initSidebarNav() {
 }
 
 let _popStateAbort = null;
+
+/**
+ * Registers a popstate listener so browser back/forward navigation updates
+ * the visible dashboard section. Any previously registered listener is
+ * aborted first to prevent duplicate handlers across lab switches.
+ *
+ * @returns {void}
+ */
 function initPopStateNav() {
   if (_popStateAbort) _popStateAbort.abort();
   _popStateAbort = new AbortController();
@@ -629,6 +791,12 @@ function initPopStateNav() {
   );
 }
 
+/**
+ * Wires the mobile sidebar toggle button to open/close the sidebar drawer.
+ * The button is cloned to remove stale listeners from prior sessions.
+ *
+ * @returns {void}
+ */
 function initSidebarToggle() {
   const btn = document.getElementById("sidebar-toggle");
   const sidebar = document.getElementById("dash-sidebar");
@@ -641,12 +809,24 @@ function initSidebarToggle() {
   });
 }
 
+/**
+ * Wires the sidebar theme-toggle button and synchronises the sun/moon icon
+ * visibility with the current theme. The button is cloned to remove stale
+ * listeners from prior sessions.
+ *
+ * @returns {void}
+ */
 function initDashThemeToggle() {
   const btn = document.getElementById("sidebar-theme-toggle");
   if (!btn) return;
   const clone = btn.cloneNode(true);
   btn.parentNode.replaceChild(clone, btn);
 
+  /**
+   * Syncs the sun and moon icon visibility to reflect the current theme.
+   *
+   * @returns {void}
+   */
   function syncIcons() {
     const isDark = currentTheme() === "dark";
     document.getElementById("dash-icon-sun")?.classList.toggle("hidden", isDark);
@@ -663,6 +843,14 @@ function initDashThemeToggle() {
 }
 
 // ── Logout ─────────────────────────────────────────────────────────────────
+
+/**
+ * Wires the logout button to invoke the provided callback. The button is
+ * cloned to remove stale event listeners from prior sessions.
+ *
+ * @param {Function} onLogout - Callback to invoke when the user clicks "Logout".
+ * @returns {void}
+ */
 function wireLogout(onLogout) {
   const logoutBtn = document.getElementById("logout-btn");
   if (!logoutBtn) return;
@@ -675,6 +863,16 @@ function wireLogout(onLogout) {
 }
 
 // ── Overview rendering ─────────────────────────────────────────────────────
+
+/**
+ * Renders the overview section with stat cards, competitive badges, admin
+ * stats (if applicable), lab director stats (if applicable), and recent
+ * activities.
+ *
+ * @param {Object|null} data - Dashboard API response, or null if unavailable.
+ * @param {{ is_system_admin?: boolean }} user - Authenticated user object.
+ * @returns {void}
+ */
 function renderOverview(data, user) {
   const stats = data?.stats || {};
   const isGuest = data?.member_type === "guest";
@@ -797,12 +995,25 @@ const POSITIVE_ACTIVITY_TYPES = new Set([
   "status_change",
 ]);
 
+/**
+ * Returns the CSS class string for an activity timeline dot based on the
+ * activity's semantic type.
+ *
+ * @param {string} type - Activity type identifier (e.g. "submission", "extension_declined").
+ * @returns {string} CSS class string for the dot element.
+ */
 function getActivityDotClass(type) {
   if (NEGATIVE_ACTIVITY_TYPES.has(type)) return "activity-dot dot-negative";
   if (POSITIVE_ACTIVITY_TYPES.has(type)) return "activity-dot dot-positive";
   return `activity-dot ${type}`;
 }
 
+/**
+ * Retrieves the set of activity keys that the user has already viewed,
+ * persisted under "read_activities" in localStorage.
+ *
+ * @returns {Set<string>} Set of read activity key strings.
+ */
 function getReadActivities() {
   try {
     return new Set(JSON.parse(localStorage.getItem("read_activities") || "[]"));
@@ -811,16 +1022,37 @@ function getReadActivities() {
   }
 }
 
+/**
+ * Marks a single activity as read by adding its key to the "read_activities"
+ * set in localStorage.
+ *
+ * @param {string} key - Unique key identifying the activity (from {@link activityKey}).
+ * @returns {void}
+ */
 function markActivityRead(key) {
   const read = getReadActivities();
   read.add(key);
   localStorage.setItem("read_activities", JSON.stringify([...read]));
 }
 
+/**
+ * Generates a unique string key for an activity item by combining its type,
+ * title, and timestamp.
+ *
+ * @param {{ type: string, title: string, timestamp: string }} a - Activity object.
+ * @returns {string} Unique key for the activity.
+ */
 function activityKey(a) {
   return `${a.type}:${a.title}:${a.timestamp}`;
 }
 
+/**
+ * Renders the list of recent activities into the activity feed element,
+ * applying read/unread styling to each item.
+ *
+ * @param {Array<{ type: string, title: string, details: string, timestamp?: string }>} activities - Array of activity objects from the API.
+ * @returns {void}
+ */
 function renderActivities(activities) {
   const list = document.getElementById("activity-list");
   if (!list) return;
@@ -857,6 +1089,13 @@ function renderActivities(activities) {
   staggerItems(list, ".activity-item");
 }
 
+/**
+ * Marks all currently visible activity items as read, updates their CSS
+ * classes to reflect the read state, removes unread indicator dots, and
+ * refreshes sidebar badge counts.
+ *
+ * @returns {void}
+ */
 function markAllActivitiesRead() {
   const list = document.getElementById("activity-list");
   if (!list) return;
@@ -870,6 +1109,13 @@ function markAllActivitiesRead() {
 }
 
 // ── Sidebar badges ─────────────────────────────────────────────────────────
+
+/**
+ * Counts the number of activity items currently rendered in the feed that
+ * have not yet been read by the user.
+ *
+ * @returns {number} Count of unread activity items.
+ */
 function countUnreadActivities() {
   const read = getReadActivities();
   const items = document.querySelectorAll(".activity-item[data-key]");
@@ -880,6 +1126,13 @@ function countUnreadActivities() {
   return count;
 }
 
+/**
+ * Calculates pending review request counts and unread activity counts, then
+ * updates the numeric badges on the relevant sidebar navigation links.
+ *
+ * @param {Array<Object>} papers - Array of paper objects from the dashboard API.
+ * @returns {void}
+ */
 function updateSidebarBadges(papers) {
   const list = papers || [];
   // Reviewer: pending assignment requests
@@ -897,6 +1150,14 @@ function updateSidebarBadges(papers) {
   setBadge('[data-section="overview"]', unread);
 }
 
+/**
+ * Adds or removes a numeric badge on a sidebar link element. The badge is
+ * appended as a child `<span>` and removed when the count drops to zero.
+ *
+ * @param {string} selector - CSS selector string identifying the sidebar link element.
+ * @param {number} count - Badge value; 0 or below removes the badge.
+ * @returns {void}
+ */
 function setBadge(selector, count) {
   const btn = document.querySelector(selector);
   if (!btn) return;
@@ -916,25 +1177,78 @@ function setBadge(selector, count) {
 // ── Papers section ─────────────────────────────────────────────────────────
 const FINAL_STATUSES = new Set(["accepted", "rejected", "published"]);
 
+/**
+ * Returns true when the paper is authored by the current user and has been published.
+ *
+ * @param {Object} p - Paper object from the dashboard API.
+ * @returns {boolean}
+ */
 function isPublishedPaper(p) {
   return p.role === "author" && p.status === "published";
 }
+
+/**
+ * Returns true when the paper is authored by the current user and has been rejected.
+ *
+ * @param {Object} p - Paper object from the dashboard API.
+ * @returns {boolean}
+ */
 function isRejectedPaper(p) {
   return p.role === "author" && p.status === "rejected";
 }
+
+/**
+ * Returns true when all assigned reviewers have submitted their reviews and
+ * the author has not yet made a final decision (publish or reject).
+ *
+ * @param {Object} p - Paper object from the dashboard API.
+ * @returns {boolean}
+ */
 function isCompletePaper(p) {
   // All reviewers submitted reviews — author can evaluate them and mark Published/Rejected.
   return p.role === "author" && !!p.all_reviews_done && !FINAL_STATUSES.has(p.status);
 }
+
+/**
+ * Returns true when the paper is still actively being authored (no final
+ * status, no reviews done yet).
+ *
+ * @param {Object} p - Paper object from the dashboard API.
+ * @returns {boolean}
+ */
 function isAuthorPaper(p) {
   return p.role === "author" && !FINAL_STATUSES.has(p.status) && !p.all_reviews_done;
 }
+
+/**
+ * Returns true when the current user is a reviewer with a pending (not yet
+ * accepted or declined) assignment on this paper.
+ *
+ * @param {Object} p - Paper object from the dashboard API.
+ * @returns {boolean}
+ */
 function isPendingRequest(p) {
   return p.role === "reviewer" && p.assignment_status === "pending";
 }
+
+/**
+ * Returns true when the current user has an active (accepted) review in
+ * progress for this paper.
+ *
+ * @param {Object} p - Paper object from the dashboard API.
+ * @returns {boolean}
+ */
 function isActiveReview(p) {
   return p.role === "reviewer" && p.assignment_status === "in_progress";
 }
+
+/**
+ * Returns true when a paper does not fit any other specific category and
+ * should appear in the catch-all "History" list.
+ *
+ * @param {Object} p - Paper object from the dashboard API.
+ * @returns {boolean}
+ */
 function isHistoryPaper(p) {
   return (
     !isAuthorPaper(p) &&
@@ -946,6 +1260,16 @@ function isHistoryPaper(p) {
   );
 }
 
+/**
+ * Renders the full papers section by categorising papers into author,
+ * pending-request, active-review, awaiting-decision, published, rejected,
+ * and history lists, then injecting shared modals and wiring all button
+ * interactions.
+ *
+ * @param {Array<Object>} papers - Array of paper objects from the dashboard API.
+ * @param {string} memberType - The current user's membership type (e.g. "member", "guest").
+ * @returns {void}
+ */
 function renderPapersTable(papers, memberType) {
   allPapers = papers || [];
   updateSidebarBadges(allPapers);
@@ -1140,6 +1464,20 @@ function renderPapersTable(papers, memberType) {
   wireEvalModal();
 }
 
+/**
+ * Renders a list of paper cards into the specified container, wires the view,
+ * AI-review, reviewer-action, evaluate, mark-decision, and resubmit buttons,
+ * and resumes any active AI review jobs.
+ *
+ * @param {string} containerId - ID of the container element to render into.
+ * @param {Array<Object>} papers - Papers to render as cards.
+ * @param {boolean} showEvaluate - Whether to show the "Evaluate Reviewer" button.
+ * @param {Object} [opts] - Optional rendering flags.
+ * @param {boolean} [opts.showMarkDecision=false] - Show published/rejected decision buttons.
+ * @param {boolean} [opts.showResubmit=false] - Show the resubmit button for rejected papers.
+ * @param {boolean} [opts.showAiReview=true] - Show the AI review button when an Overleaf link exists.
+ * @returns {void}
+ */
 function renderPaperCards(containerId, papers, showEvaluate, opts = {}) {
   if (!papers.length) return;
   const container = document.getElementById(containerId);
@@ -1225,6 +1563,13 @@ function renderPaperCards(containerId, papers, showEvaluate, opts = {}) {
   wireResubmitButtons(container);
 }
 
+/**
+ * Wires "Mark as Published" and "Mark as Rejected" buttons within a container.
+ * Calls the status update API on click and re-renders the papers table on success.
+ *
+ * @param {Element} container - Container element holding the decision buttons.
+ * @returns {void}
+ */
 function wireMarkDecisionButtons(container) {
   container.querySelectorAll(".mp-mark-published").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -1259,6 +1604,13 @@ function wireMarkDecisionButtons(container) {
   });
 }
 
+/**
+ * Wires "Resubmit" buttons within a container. On click, navigates to the
+ * submit-paper section and prefills the form with the rejected paper's data.
+ *
+ * @param {Element} container - Container element holding the resubmit buttons.
+ * @returns {void}
+ */
 function wireResubmitButtons(container) {
   container.querySelectorAll(".mp-resubmit-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1272,6 +1624,14 @@ function wireResubmitButtons(container) {
   });
 }
 
+/**
+ * Generates an HTML badge string indicating the review deadline. Urgent
+ * styling (red with warning icon) is applied when the deadline is within
+ * 3 days or has already passed.
+ *
+ * @param {string} deadline - ISO 8601 deadline string.
+ * @returns {string} HTML string for the deadline badge, or empty string if no deadline.
+ */
 function deadlineBadge(deadline) {
   if (!deadline) return "";
   const ms = new Date(deadline) - Date.now();
@@ -1286,6 +1646,14 @@ function deadlineBadge(deadline) {
   return `<span class="mp-deadline">Due ${label}</span>`;
 }
 
+/**
+ * Builds the HTML string for reviewer action buttons (accept, decline,
+ * submit review, request extension) appropriate for the given paper's
+ * current assignment status.
+ *
+ * @param {Object} p - Paper object from the dashboard API.
+ * @returns {string} HTML string containing zero or more action buttons.
+ */
 function buildReviewerActions(p) {
   if (p.role !== "reviewer") return "";
   if (p.assignment_status === "pending") {
@@ -1314,6 +1682,13 @@ function buildReviewerActions(p) {
   return "";
 }
 
+/**
+ * Wires accept, decline, submit-review, and extension-request buttons inside
+ * a paper-list container to their respective modal triggers and API calls.
+ *
+ * @param {Element} container - Container element holding the reviewer action buttons.
+ * @returns {void}
+ */
 function wireReviewerButtons(container) {
   container.querySelectorAll(".mp-accept-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -1399,6 +1774,14 @@ function wireReviewerButtons(container) {
   });
 }
 
+/**
+ * Opens the extension-request modal and pre-fills it with data from the
+ * originating button's data attributes (existing reason, current deadline,
+ * previously requested days).
+ *
+ * @param {HTMLButtonElement} btn - The extension-request button that was clicked.
+ * @returns {void}
+ */
 function openExtModal(btn) {
   const modal = document.getElementById("mp-ext-modal");
   if (!modal) return;
@@ -1430,6 +1813,13 @@ function openExtModal(btn) {
   modal.classList.remove("hidden");
 }
 
+/**
+ * Wires the decline-assignment modal's close, cancel, and confirm buttons.
+ * On confirm, calls the decline API with the provided reason and refreshes
+ * the papers table.
+ *
+ * @returns {void}
+ */
 function wireDeclineModal() {
   const modal = document.getElementById("mp-decline-modal");
   if (!modal) return;
@@ -1473,6 +1863,14 @@ function wireDeclineModal() {
   });
 }
 
+/**
+ * Wires the deadline-extension request modal's close, cancel, and confirm
+ * buttons. Validates that a reason and a future date are provided, calculates
+ * the number of extra days, calls the extension API, and refreshes the papers
+ * table on success.
+ *
+ * @returns {void}
+ */
 function wireExtModal() {
   const modal = document.getElementById("mp-ext-modal");
   if (!modal) return;
@@ -1544,6 +1942,13 @@ function wireExtModal() {
   });
 }
 
+/**
+ * Wires "Evaluate Reviewer" buttons within a container to open the evaluation
+ * modal for the corresponding paper.
+ *
+ * @param {Element} container - Container element holding the evaluate buttons.
+ * @returns {void}
+ */
 function wireEvaluateButtons(container) {
   container.querySelectorAll(".mp-evaluate-btn").forEach((btn) => {
     btn.addEventListener("click", () => openEvalModal(btn.dataset.paperId, btn.dataset.paperTitle));
@@ -1552,6 +1957,16 @@ function wireEvaluateButtons(container) {
 
 let evalQuestions = [];
 
+/**
+ * Opens the reviewer-evaluation modal for a given paper. Fetches evaluation
+ * questions and the list of unevaluated reviewers, then renders a star-rating
+ * form for each question and optionally a reviewer picker if multiple
+ * reviewers are pending.
+ *
+ * @param {string} paperId - UUID of the paper whose reviewers should be evaluated.
+ * @param {string} paperTitle - Display title shown in the modal subtitle.
+ * @returns {Promise<void>}
+ */
 async function openEvalModal(paperId, paperTitle) {
   const modal = document.getElementById("mp-eval-modal");
   if (!modal) return;
@@ -1640,12 +2055,27 @@ async function openEvalModal(paperId, paperTitle) {
   }
 }
 
+/**
+ * Highlights star buttons up to and including the specified value by toggling
+ * the "active" class on each star in a star-rating group.
+ *
+ * @param {Element} starsEl - The star-group container element.
+ * @param {number} upTo - The star value up to which buttons should be highlighted.
+ * @returns {void}
+ */
 function hlStars(starsEl, upTo) {
   starsEl
     .querySelectorAll(".er-star")
     .forEach((b) => b.classList.toggle("active", +b.dataset.value <= upTo));
 }
 
+/**
+ * Wires the reviewer-evaluation modal's close, cancel, and submit buttons.
+ * On submit, validates that all questions have been rated, calls the
+ * evaluation API, and refreshes the papers table on success.
+ *
+ * @returns {void}
+ */
 function wireEvalModal() {
   const modal = document.getElementById("mp-eval-modal");
   const close = () => modal?.classList.add("hidden");
@@ -1693,6 +2123,13 @@ function wireEvalModal() {
   });
 }
 
+/**
+ * Wires the submit-review confirmation modal's close, cancel, and confirm
+ * buttons. On confirm, submits the review via the API and refreshes the
+ * papers table on success.
+ *
+ * @returns {void}
+ */
 function wireSubmitModal() {
   const modal = document.getElementById("mp-submit-modal");
   const close = () => modal?.classList.add("hidden");
@@ -1730,6 +2167,14 @@ function wireSubmitModal() {
 // re-init so the previous user's grid / state isn't shown.
 let gamesInitialisedFor = { quiz: null, wordle: null };
 
+/**
+ * Initialises the games hub section. Resets game state to prevent stale DOM
+ * from a previous user's session, restores the default tab (quiz), re-wires
+ * the tab switcher buttons with fresh listeners, and lazily initialises the
+ * default game.
+ *
+ * @returns {void}
+ */
 function initGamesHub() {
   // Always reset on entry: clears stale DOM from a previous user's session
   // that would otherwise stay visible after a same-page login switch.
@@ -1759,6 +2204,14 @@ function initGamesHub() {
   lazyInitGame("quiz");
 }
 
+/**
+ * Lazily initialises a game tab the first time it is opened for the current
+ * user. Skips re-initialisation if the game was already set up for the same
+ * user ID in this session.
+ *
+ * @param {"quiz"|"wordle"} name - Identifier of the game tab to initialise.
+ * @returns {void}
+ */
 function lazyInitGame(name) {
   const currentUser = localStorage.getItem("r2r_user_id") || "anon";
   if (name === "quiz" && gamesInitialisedFor.quiz !== currentUser) {
@@ -1771,17 +2224,39 @@ function lazyInitGame(name) {
   }
 }
 
+/**
+ * Sets the text content of a DOM element identified by its ID.
+ *
+ * @param {string} id - The DOM element ID.
+ * @param {string|number} text - The text content to set.
+ * @returns {void}
+ */
 function setText(id, text) {
   const el = document.getElementById(id);
   if (el) el.textContent = text;
 }
 
+/**
+ * Safely escapes a string for HTML insertion by delegating to the browser's
+ * text-node serialization.
+ *
+ * @param {string} str - The raw string to escape.
+ * @returns {string} HTML-escaped string.
+ */
 function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str || "";
   return div.innerHTML;
 }
 
+/**
+ * Formats an ISO 8601 timestamp as a human-readable relative time string
+ * (e.g. "Just now", "5m ago", "2h ago", "3d ago") or falls back to a
+ * localised date string for timestamps older than one week.
+ *
+ * @param {string} iso - ISO 8601 timestamp string.
+ * @returns {string} Human-readable relative time string.
+ */
 function formatRelativeTime(iso) {
   const date = new Date(iso);
   const now = new Date();
