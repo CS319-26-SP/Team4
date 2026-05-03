@@ -13,10 +13,17 @@
   padding: 24px;
   position: relative;
   overflow: hidden;
-  background-color: #050510;
+  background-color: var(--welcome-bg, #050510);
   background-image:
     radial-gradient(circle at 15% 50%, rgba(167, 139, 250, 0.05) 0%, transparent 40%),
     radial-gradient(circle at 85% 90%, rgba(167, 139, 250, 0.03) 0%, transparent 60%);
+  transition: background-color 0.3s ease;
+}
+
+[data-theme="light"] .auth-page {
+  background-image:
+    radial-gradient(circle at 15% 50%, rgba(167, 139, 250, 0.08) 0%, transparent 40%),
+    radial-gradient(circle at 85% 90%, rgba(167, 139, 250, 0.05) 0%, transparent 60%);
 }
 
 /* Atmospheric blur orb — mirrors .bg-orb from welcome */
@@ -29,7 +36,7 @@
   height: 50vw;
   background: #a78bfa;
   filter: blur(80px);
-  opacity: 0.12;
+  opacity: var(--w-orb-opacity, 0.12);
   will-change: transform;
   transform: translateZ(0);
   border-radius: 50%;
@@ -66,6 +73,7 @@
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
   padding: 40px 36px 36px;
   color: #f3f4f6;
+  transition: background 0.3s ease, border-color 0.3s ease, color 0.3s ease;
 
   --bg-input: #1c1f2e;
   --border-input: #2a2e3f;
@@ -76,6 +84,23 @@
   --shadow-focus: 0 0 0 3px rgba(139,92,246,.25);
   --gray-100: #1e2536;
   --bg-card: #151823;
+}
+
+[data-theme="light"] .auth-card {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(139, 92, 246, 0.15);
+  box-shadow: 0 25px 50px -12px rgba(139, 92, 246, 0.12);
+  color: #0f172a;
+
+  --bg-input: #f8f7ff;
+  --border-input: rgba(139, 92, 246, 0.2);
+  --text-primary: #0f172a;
+  --text-secondary: #64748b;
+  --text-placeholder: #94a3b8;
+  --brand-400: #a78bfa;
+  --shadow-focus: 0 0 0 3px rgba(139,92,246,.15);
+  --gray-100: #f1f0fe;
+  --bg-card: #faf9ff;
 }
 
 .select-lab-card {
@@ -676,4 +701,86 @@
 .uni-dropdown li.active {
   background: rgba(167, 139, 250, 0.15);
   color: #c4b5fd;
+}
+
+/* ── Light mode overrides for hardcoded-dark elements ────────────────── */
+
+[data-theme="light"] .auth-page::before { opacity: 0.07; }
+[data-theme="light"] .auth-page::after  { opacity: 0.2; }
+
+[data-theme="light"] .auth-back-btn {
+  border-color: rgba(139, 92, 246, 0.2);
+  color: #64748b;
+}
+[data-theme="light"] .auth-back-btn:hover {
+  background: rgba(139, 92, 246, 0.06);
+  color: #7c3aed;
+  border-color: rgba(139, 92, 246, 0.35);
+}
+
+[data-theme="light"] .remember-me { color: #64748b; }
+
+[data-theme="light"] .auth-divider { color: #94a3b8; }
+[data-theme="light"] .auth-divider::before,
+[data-theme="light"] .auth-divider::after { background: rgba(139, 92, 246, 0.12); }
+
+[data-theme="light"] .sso-btn {
+  color: #334155;
+  border-color: rgba(139, 92, 246, 0.2);
+}
+[data-theme="light"] .sso-btn:hover {
+  background: rgba(139, 92, 246, 0.06);
+  border-color: rgba(139, 92, 246, 0.35);
+  color: #0f172a;
+}
+
+[data-theme="light"] .coord-note {
+  background: rgba(167, 139, 250, 0.06);
+  color: #64748b;
+}
+
+[data-theme="light"] .reg-panel-title {
+  border-bottom-color: rgba(139, 92, 246, 0.12);
+}
+
+[data-theme="light"] .lab-card {
+  background: rgba(139, 92, 246, 0.03);
+  border-color: rgba(139, 92, 246, 0.12);
+  color: #0f172a;
+}
+[data-theme="light"] .lab-card:hover {
+  background: rgba(139, 92, 246, 0.07);
+}
+[data-theme="light"] .lab-card-name { color: #0f172a; }
+[data-theme="light"] .lab-card-meta { color: #64748b; }
+[data-theme="light"] .lab-card-arrow { color: #94a3b8; }
+[data-theme="light"] .lab-card:hover .lab-card-arrow { color: #7c3aed; }
+[data-theme="light"] .lab-card-badge.muted {
+  background: rgba(139, 92, 246, 0.06);
+  border-color: rgba(139, 92, 246, 0.15);
+  color: #6d28d9;
+}
+
+/* Auth page theme toggle button */
+.auth-theme-toggle {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--w-toggle-border, rgba(255,255,255,0.12));
+  background: var(--w-toggle-bg, rgba(255,255,255,0.06));
+  color: var(--w-toggle-color, #a0a0ab);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  z-index: 2;
+}
+.auth-theme-toggle:hover {
+  background: var(--w-toggle-hover-bg, rgba(167,139,250,0.15));
+  color: var(--w-toggle-hover-color, #c4b5fd);
+  border-color: #a78bfa;
 }
