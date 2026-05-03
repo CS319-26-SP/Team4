@@ -1116,8 +1116,8 @@ button.pdd-lab-item.active .pdd-lab-item-role {
   gap: 16px;
 }
 .mp-eval-q-card {
-  background: var(--bg-input);
-  border: 1px solid var(--border-input);
+  background: var(--bg-page);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 14px 16px;
   display: flex; flex-direction: column; gap: 8px;

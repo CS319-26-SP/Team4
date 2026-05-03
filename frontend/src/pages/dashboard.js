@@ -1560,7 +1560,7 @@ async function openEvalModal(paperId, paperTitle) {
   modal.classList.remove("hidden");
 
   try {
-    if (!evalQuestions.length) evalQuestions = await getEvaluationQuestions();
+    evalQuestions = await getEvaluationQuestions();
     const reviewers = await getReviewersToEvaluate(paperId);
 
     if (!reviewers.length) {
