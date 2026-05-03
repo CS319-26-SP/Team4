@@ -65,14 +65,25 @@ class AssignmentCreate(BaseModel):
 # ---------------------------------------------------------------------------
 
 def _derive_status(assignment: Assignment) -> str:
-    """Derive a human-readable status from the Assignment model fields.
+    """Derive the display status string for an assignment.
 
-    The Assignment model has no 'status' column — state is derived:
-      - accepted IS NULL + extension pending → extension_requested
-      - accepted IS NULL  → pending
-      - accepted = TRUE   → in_progress
-      - accepted = FALSE  → declined
-      - extension_requested = TRUE → extension_requested
+    The ``Assignment`` model has no stored ``status`` column; the value is
+    computed from a combination of ``accepted``, ``extension_requested``, and
+    ``extension_approved`` fields according to the following rules:
+
+    - ``accepted IS NULL`` and an extension is pending → ``"extension_requested"``
+    - ``accepted IS NULL`` (no action taken yet) → ``"pending"``
+    - ``accepted = FALSE`` → ``"declined"``
+    - ``accepted = TRUE`` and an extension is pending → ``"extension_requested"``
+    - ``accepted = TRUE`` (no pending extension) → ``"in_progress"``
+
+    Args:
+        assignment: The :class:`~app.models.assignment.Assignment` ORM object
+            whose fields are used to compute the status.
+
+    Returns:
+        A lowercase status string, one of ``"pending"``, ``"in_progress"``,
+        ``"declined"``, or ``"extension_requested"``.
     """
     if assignment.accepted is None:
         if assignment.extension_requested and assignment.extension_approved is None:
@@ -97,7 +108,24 @@ async def list_assignments(
     active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """List assignments for the current reviewer, scoped to the active lab."""
+    """List all assignments belonging to the current reviewer in the active lab.
+
+    Fetches every :class:`~app.models.assignment.Assignment` where the
+    authenticated user is the reviewer and the associated paper belongs to the
+    currently active lab.  Results are ordered by creation date, newest first.
+
+    Args:
+        current_user: The authenticated user, injected by
+            :func:`~app.core.dependencies.get_current_user`.
+        active_lab: The lab currently selected by the client, injected by
+            :func:`~app.api.v1.labs.dependencies.get_active_lab`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        A list of :class:`AssignmentOut` objects representing the caller's
+        assignments in the active lab, sorted by ``created_at`` descending.
+    """
     stmt = (
         select(Assignment, Paper.title, Paper.version, User.email, User.full_name)
         .join(Paper, Paper.paper_id == Assignment.paper_id)
@@ -139,10 +167,41 @@ async def create_assignment(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Assign a reviewer to a paper (Lab Coordinator only).
+    """Create a new reviewer assignment for a paper (Lab Coordinator only).
 
-    The caller must be a lab director for the lab that owns the paper.
-    The reviewer must be a member of the same lab.
+    Validates the full chain of constraints before persisting:
+
+    1. The target paper must exist.
+    2. The caller must be a lab director of the paper's lab.
+    3. The nominated reviewer must exist as a user.
+    4. The reviewer must be a non-guest member of the paper's lab.
+    5. The reviewer must not be an author of the paper.
+    6. No active assignment for this reviewer/paper pair may already exist in
+       the current submission round.
+    7. The reviewer must not have reached the lab's open-assignment cap
+       (defaults to 7 if ``Lab.max_review_count`` is unset).
+
+    If no deadline is supplied it defaults to 14 days from the current UTC
+    time.  A notification email is sent to the reviewer on success.
+
+    Args:
+        payload: The request body containing ``paper_id``, ``reviewer_id``,
+            and an optional ``deadline``.
+        current_user: The authenticated user making the request, injected by
+            :func:`~app.core.dependencies.get_current_user`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        The newly created :class:`AssignmentOut` with HTTP 201.
+
+    Raises:
+        HTTPException: 403 if the caller is not the lab director.
+        HTTPException: 404 if the paper or reviewer does not exist.
+        HTTPException: 400 if the reviewer is a guest, is an author of the
+            paper, or if the assignment cannot be created for any other reason.
+        HTTPException: 409 if a duplicate assignment exists or the reviewer is
+            at the lab's open-assignment cap.
     """
     # 1. Verify the paper exists and get its lab_id
     paper_result = await db.execute(
@@ -298,10 +357,24 @@ async def list_lab_assignments(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """List all assignments for papers in the director's lab.
+    """List every assignment for all papers in the calling director's lab.
 
-    Only accessible by lab directors. Returns every assignment for
-    every paper belonging to the caller's lab.
+    Accessible only to lab directors.  Returns every
+    :class:`~app.models.assignment.Assignment` associated with papers that
+    belong to any lab the caller directs, ordered by creation date descending.
+
+    Args:
+        current_user: The authenticated user making the request, injected by
+            :func:`~app.core.dependencies.get_current_user`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        A list of :class:`AssignmentOut` objects for all papers in the
+        director's lab(s), sorted by ``created_at`` descending.
+
+    Raises:
+        HTTPException: 403 if the caller is not a director of any lab.
     """
     # Get the lab(s) the user directs
     director_result = await db.execute(
@@ -355,7 +428,26 @@ async def accept_assignment(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Accept a review assignment."""
+    """Accept a pending review assignment.
+
+    Sets ``Assignment.accepted = True`` for the specified assignment,
+    transitioning its derived status from ``"pending"`` to ``"in_progress"``.
+    The caller must be the reviewer named on the assignment.
+
+    Args:
+        assignment_id: UUID of the assignment to accept.
+        current_user: The authenticated reviewer, injected by
+            :func:`~app.core.dependencies.get_current_user`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        A JSON object ``{"detail": "Assignment accepted"}``.
+
+    Raises:
+        HTTPException: 404 if the assignment does not exist or does not
+            belong to the current user.
+    """
     result = await db.execute(
         select(Assignment).where(
             Assignment.assignment_id == assignment_id,
@@ -379,7 +471,30 @@ async def decline_assignment(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Decline a review assignment with a reason."""
+    """Decline a review assignment, recording the reason.
+
+    Sets ``Assignment.accepted = False`` and persists the reviewer's decline
+    reason and optional comments.  Force-assigned assignments cannot be
+    declined — the reviewer must either accept or request an extension.
+
+    Args:
+        assignment_id: UUID of the assignment to decline.
+        payload: The request body containing a mandatory ``reason`` and an
+            optional ``comments`` string.
+        current_user: The authenticated reviewer, injected by
+            :func:`~app.core.dependencies.get_current_user`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        A JSON object ``{"detail": "Assignment declined"}``.
+
+    Raises:
+        HTTPException: 403 if the assignment is force-assigned and therefore
+            cannot be declined.
+        HTTPException: 404 if the assignment does not exist or does not
+            belong to the current user.
+    """
     result = await db.execute(
         select(Assignment).where(
             Assignment.assignment_id == assignment_id,
@@ -411,7 +526,31 @@ async def request_extension(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Request a deadline extension for an assignment."""
+    """Request a deadline extension for a pending assignment.
+
+    Extensions may only be requested while the assignment has not yet been
+    accepted (``accepted IS NULL``).  A previously rejected extension request
+    cannot be re-submitted for the same assignment.
+
+    Args:
+        assignment_id: UUID of the assignment for which the extension is
+            requested.
+        payload: The request body containing a ``reason`` string and the
+            desired number of additional ``days``.
+        current_user: The authenticated reviewer, injected by
+            :func:`~app.core.dependencies.get_current_user`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        A JSON object ``{"detail": "Extension requested", "days": <int>}``.
+
+    Raises:
+        HTTPException: 400 if the assignment has already been accepted, or
+            if a previous extension request for this assignment was rejected.
+        HTTPException: 404 if the assignment does not exist or does not
+            belong to the current user.
+    """
     result = await db.execute(
         select(Assignment).where(
             Assignment.assignment_id == assignment_id,
@@ -454,10 +593,28 @@ async def force_assign(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Reset a declined assignment back to pending (Lab Coordinator only).
+    """Reset a declined assignment to pending and mark it as force-assigned.
 
-    Allows the coordinator to force-reassign a paper to the reviewer who
-    previously declined it, bypassing the normal accept/decline flow.
+    Allows a lab coordinator to override a reviewer's decline and re-queue the
+    assignment.  Once force-assigned, the reviewer can no longer decline it —
+    they must either accept or request an extension.  Any stale extension state
+    is cleared so the reviewer starts the new round fresh.
+
+    Args:
+        assignment_id: UUID of the previously declined assignment to reset.
+        current_user: The authenticated lab director making the request,
+            injected by :func:`~app.core.dependencies.get_current_user`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        A JSON object ``{"detail": "Assignment force-reassigned to pending"}``.
+
+    Raises:
+        HTTPException: 400 if the assignment has not been declined.
+        HTTPException: 403 if the caller is not the lab director of the
+            paper's lab.
+        HTTPException: 404 if the assignment does not exist.
     """
     result = await db.execute(
         select(Assignment, Paper.lab_id)
@@ -503,7 +660,31 @@ async def accept_extension(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Accept a reviewer's extension request and extend the deadline."""
+    """Accept a reviewer's extension request and update the assignment deadline.
+
+    Sets ``Assignment.extension_approved = True``, clears the pending flag, and
+    updates ``Assignment.deadline`` to midnight UTC on the provided date.  A
+    notification email is dispatched to the reviewer on success.
+
+    Args:
+        assignment_id: UUID of the assignment whose extension request is being
+            accepted.
+        payload: The request body containing the ``new_deadline`` date and an
+            optional coordinator ``note``.
+        current_user: The authenticated lab director making the decision,
+            injected by :func:`~app.core.dependencies.get_current_user`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        A JSON object ``{"detail": "Extension accepted", "new_deadline": <iso>}``
+        where ``new_deadline`` is the new deadline in ISO 8601 format.
+
+    Raises:
+        HTTPException: 403 if the caller is not the lab director of the
+            paper's lab.
+        HTTPException: 404 if the assignment does not exist.
+    """
     result = await db.execute(
         select(Assignment, Paper.lab_id)
         .join(Paper, Paper.paper_id == Assignment.paper_id)
@@ -557,7 +738,28 @@ async def reject_extension(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Reject a reviewer's extension request."""
+    """Reject a reviewer's pending deadline extension request.
+
+    Sets ``Assignment.extension_approved = False`` and clears the pending flag.
+    The original deadline is preserved.  Once rejected, the reviewer cannot
+    submit another extension request for the same assignment.
+
+    Args:
+        assignment_id: UUID of the assignment whose extension request is being
+            rejected.
+        current_user: The authenticated lab director making the decision,
+            injected by :func:`~app.core.dependencies.get_current_user`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        A JSON object ``{"detail": "Extension rejected"}``.
+
+    Raises:
+        HTTPException: 403 if the caller is not the lab director of the
+            paper's lab.
+        HTTPException: 404 if the assignment does not exist.
+    """
     result = await db.execute(
         select(Assignment, Paper.lab_id)
         .join(Paper, Paper.paper_id == Assignment.paper_id)

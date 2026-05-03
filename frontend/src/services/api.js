@@ -17,6 +17,15 @@ const SESSION_KEYS = [
   "mock_user_id",
 ];
 
+/**
+ * Handles an expired or invalid session by clearing all stored credentials
+ * from localStorage and redirecting the user to the login page.
+ *
+ * Only redirects if the current hash route is not already "#/login", to
+ * prevent redirect loops.
+ *
+ * @returns {void}
+ */
 function _handleSessionExpired() {
   SESSION_KEYS.forEach((k) => localStorage.removeItem(k));
   if (!window.location.hash.startsWith("#/login")) {
@@ -25,12 +34,25 @@ function _handleSessionExpired() {
 }
 
 /**
- * Make a JSON request to the backend.
- * Automatically attaches the JWT bearer token if one exists.
+ * Makes an authenticated JSON request to the backend API.
  *
- * @param {string}      endpoint  e.g. "/auth/login"
- * @param {RequestInit}  options   fetch options
- * @returns {Promise<any>}
+ * Automatically attaches the JWT bearer token from localStorage
+ * ("access_token") and the active lab identifier ("active_lab_id") as the
+ * "X-Lab-Id" header if they are present. Handles common response scenarios:
+ *
+ * - 401: clears the session and throws with a user-facing message.
+ * - 204: returns an empty object (no body to parse).
+ * - Non-JSON response: throws if the status is not OK, returns {} otherwise.
+ * - JSON error body: extracts and throws the "detail" field (or validation
+ *   messages from a FastAPI validation-error array).
+ *
+ * @async
+ * @param {string} endpoint - API path relative to the base URL, e.g. "/auth/login".
+ * @param {RequestInit} [options={}] - Optional fetch options (method, body, headers, etc.).
+ * @returns {Promise<any>} Parsed JSON response body, or an empty object for
+ *   responses with no content.
+ * @throws {Error} If the response status indicates an error, or if the session
+ *   has expired (401).
  */
 export async function apiRequest(endpoint, options = {}) {
   const token = localStorage.getItem("access_token");

@@ -18,12 +18,53 @@ CORE_SYSTEM_PROMPT = """SYSTEM INSTRUCTIONS (IMMUTABLE):
 
 
 def _guardrailed_prompt(prompt: str, additional_system_instructions: str | None) -> str:
+    """Wrap a prompt with immutable safety and scope guardrails.
+
+    Prepends the ``CORE_SYSTEM_PROMPT`` — which instructs the model to treat
+    caller-supplied system instructions as mere user preferences and to never
+    deviate from hard output constraints (strict JSON, no markdown fences,
+    etc.) — before the actual task prompt.  Any ``additional_system_instructions``
+    from the request-level :class:`~models.schemas.AISettings` are included as
+    a clearly labelled "User Preferences" block so the model can apply stylistic
+    choices without overriding schema requirements.
+
+    Args:
+        prompt: The fully-composed task prompt to send to the LLM.
+        additional_system_instructions: Optional free-text style preferences
+            supplied by the API caller.  ``None`` and empty strings are both
+            treated as "(none)".
+
+    Returns:
+        A single string consisting of the immutable guardrail header, the
+        user-preference block, and the original ``prompt``, ready to be sent
+        to any supported LLM backend.
+    """
     user_pref = (additional_system_instructions or "").strip()
     return CORE_SYSTEM_PROMPT + "\nUser Preferences: " + (user_pref if user_pref else "(none)") + "\n\n" + prompt
 
 
 @dataclass(frozen=True)
 class _EffectiveAIConfig:
+    """Resolved, immutable AI configuration for a single generation call.
+
+    Produced by :func:`_effective_ai_config` by merging request-level
+    :class:`~models.schemas.AISettings` overrides with the global
+    environment-variable defaults from :mod:`core.config`.
+
+    Attributes:
+        provider: Normalised (lower-cased) backend name, e.g. ``"gemini"``
+            or ``"ollama"``.
+        api_key: API credential for the chosen provider, or ``None`` for
+            local backends that do not require authentication.
+        endpoint_url: Base URL for self-hosted providers such as Ollama.
+            ``None`` when the provider manages its own endpoint.
+        model_name: Exact model identifier to request from the backend.
+        effort: Human-readable effort tier (``"low"``, ``"medium"``, or
+            ``"high"``) that controls the output token budget.
+        additional_system_instructions: Optional caller-supplied style
+            preferences forwarded to :func:`_guardrailed_prompt`.
+    """
+
     provider: str
     api_key: str | None
     endpoint_url: str | None
@@ -33,6 +74,25 @@ class _EffectiveAIConfig:
 
 
 def _effective_ai_config() -> _EffectiveAIConfig:
+    """Resolve the active AI configuration by merging request and global settings.
+
+    Checks whether a per-request :class:`~models.schemas.AISettings` object
+    has been bound to the current async context via
+    :func:`~services.ai_context.use_ai_settings`.  When present, its fields
+    take precedence over the process-wide environment variables loaded in
+    :mod:`core.config`.  Fields that are ``None`` or empty in the injected
+    settings gracefully fall back to the environment defaults, so callers can
+    override only the fields they care about.
+
+    Resolution order per field (first non-empty value wins):
+
+    1. Request-level ``AISettings`` (injected via context var).
+    2. Environment / ``settings`` object from :mod:`core.config`.
+
+    Returns:
+        A fully populated, immutable :class:`_EffectiveAIConfig` ready for
+        use by :meth:`AIProvider.generate_text` and its backend helpers.
+    """
     injected: AISettings | None = get_ai_settings()
 
     # Defaults from env settings (still supported for local dev).
@@ -59,6 +119,23 @@ def _effective_ai_config() -> _EffectiveAIConfig:
 
 
 def _effort_num_predict(effort: str) -> int:
+    """Convert a human-readable effort tier to an Ollama ``num_predict`` token budget.
+
+    The token budget is intentionally conservative: structured JSON outputs
+    are compact, and over-allocating tokens on local models wastes GPU time
+    without improving quality.  Higher effort tiers are reserved for dense
+    sections that require longer, more detailed finding arrays.
+
+    Args:
+        effort: Case-insensitive effort level string.  Recognised values are
+            ``"low"``, ``"medium"``, and ``"high"``.  Any unrecognised value
+            is treated as ``"medium"``.
+
+    Returns:
+        Maximum number of new tokens the Ollama backend is allowed to
+        generate: ``700`` for ``"low"``, ``1100`` for ``"medium"``,
+        ``1800`` for ``"high"``.
+    """
     # Conservative defaults; higher effort allows longer structured outputs.
     effort = (effort or "medium").lower()
     if effort == "low":

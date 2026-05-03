@@ -9,6 +9,46 @@ from app.models.base import Base
 
 
 class User(Base):
+    """ORM model representing a registered user of the platform.
+
+    A user's role is derived from supporting tables rather than an enum column:
+    - ``is_system_admin = True`` grants platform-wide admin access.
+    - A ``LabDirector`` row links the user to a lab as its director.
+    - A ``LabMember`` row links the user to a lab as a regular member.
+
+    Email verification is required before a user can log in for the first time.
+    Password reset is handled via a short-lived token stored in
+    ``password_reset_token`` together with its expiry timestamp.
+
+    Attributes:
+        user_id: Primary key; auto-generated UUID v4.
+        email: Unique email address used for login and notifications.
+        password_hash: bcrypt hash of the user's password.
+        is_system_admin: When ``True`` the user has unrestricted system-admin
+            access across all labs.
+        is_active: When ``False`` the account is disabled; ``get_current_user``
+            will reject JWTs belonging to inactive accounts.
+        is_email_verified: Becomes ``True`` after the user follows the
+            verification link sent to their inbox.
+        email_verification_token: One-time token included in the verification
+            email; cleared once the email is verified.
+        password_reset_token: Short-lived token for the password-reset flow;
+            ``None`` when no reset is in progress.
+        password_reset_token_expires_at: UTC timestamp after which the reset
+            token is considered expired.
+        last_active: UTC timestamp of the user's most recent authenticated
+            request; updated by the session middleware.
+        full_name: Optional display name.
+        bilkent_id: Optional institutional identifier.
+        clearance_level: System-admin-only field controlling access to
+            sensitive operations; ``None`` for regular users.
+        session_timeout: Inactivity timeout in minutes (default 30);
+            system-admin-only setting.
+        ai_service_enabled: Whether the AI review service is available to this
+            user; system-admin-only setting.
+        created_at: UTC timestamp set by the database at row insertion.
+    """
+
     __tablename__ = "users"
 
     user_id: Mapped[uuid.UUID] = mapped_column(

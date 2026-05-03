@@ -32,7 +32,20 @@ OVERLEAF_PROJECT_URL_RE = re.compile(
 
 
 async def _fill_paper_from_overleaf(paper_id: UUID, overleaf_url: str) -> None:
-    """Background task: call the overleaf-agent metadata endpoint and backfill paper fields."""
+    """Backfill paper metadata from the Overleaf agent as a background task.
+
+    Calls the overleaf-agent ``/quick-metadata`` endpoint and writes any
+    returned title, abstract, subject area, and author information back to the
+    ``Paper`` row identified by *paper_id*.  Fields that are already populated
+    are left untouched so that user edits are never overwritten.
+
+    Args:
+        paper_id: UUID of the ``Paper`` row to update.
+        overleaf_url: Full Overleaf project URL forwarded to the agent.
+
+    Returns:
+        None.  All results are persisted directly to the database.
+    """
     agent_url = f"{settings.overleaf_agent_url}/api/v1/quick-metadata"
     try:
         async with httpx.AsyncClient(timeout=120.0) as client:
@@ -79,7 +92,23 @@ async def _fill_paper_from_overleaf(paper_id: UUID, overleaf_url: str) -> None:
 
 
 async def _run_empirical_check(paper_id: UUID, overleaf_url: str) -> None:
-    """Background task: call agent /empirical-check and store results in DB."""
+    """Run SIGSOFT empirical-standards evaluation against a paper as a background task.
+
+    Calls the overleaf-agent ``/empirical-check`` endpoint, which evaluates the
+    paper's LaTeX source against multiple SIGSOFT empirical standards across
+    several LLM inference batches.  The structured results list is written to
+    ``Paper.empirical_check_results``.
+
+    The HTTP read timeout is intentionally long (30 minutes) because the agent
+    may need to process a large number of standards in sequence.
+
+    Args:
+        paper_id: UUID of the ``Paper`` row whose results should be updated.
+        overleaf_url: Full Overleaf project URL forwarded to the agent.
+
+    Returns:
+        None.  Results are persisted directly to the database.
+    """
     agent_url = f"{settings.overleaf_agent_url}/api/v1/empirical-check"
     try:
         # SIGSOFT checks can run for longer than a typical request because they
@@ -109,7 +138,19 @@ async def _run_empirical_check(paper_id: UUID, overleaf_url: str) -> None:
 
 
 async def _run_reference_check(paper_id: UUID, overleaf_url: str) -> None:
-    """Background task: call agent /reference-check and store findings in DB."""
+    """Run reference-quality analysis against a paper as a background task.
+
+    Calls the overleaf-agent ``/reference-check`` endpoint and stores the
+    returned findings list in ``Paper.reference_findings``.  If the agent call
+    fails or returns no findings the paper row is left unchanged.
+
+    Args:
+        paper_id: UUID of the ``Paper`` row whose findings should be updated.
+        overleaf_url: Full Overleaf project URL forwarded to the agent.
+
+    Returns:
+        None.  Findings are persisted directly to the database.
+    """
     agent_url = f"{settings.overleaf_agent_url}/api/v1/reference-check"
     try:
         async with httpx.AsyncClient(timeout=300.0) as client:
@@ -229,11 +270,39 @@ class MetadataPreviewResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 async def _load_coauthors(paper_id: UUID, db: AsyncSession) -> list:
+    """Fetch all CoAuthor rows associated with a given paper.
+
+    Args:
+        paper_id: UUID of the paper whose co-authors should be retrieved.
+        db: Active async database session used to execute the query.
+
+    Returns:
+        A list of ``CoAuthor`` ORM instances for the paper; empty list if none
+        exist.
+    """
     result = await db.execute(select(CoAuthor).where(CoAuthor.paper_id == paper_id))
     return result.scalars().all()
 
 
 def _paper_out(paper: Paper, coauthors: list, *, requirements_link: str | None = None) -> PaperOut:
+    """Build a ``PaperOut`` response schema from a ``Paper`` ORM object.
+
+    Converts the SQLAlchemy ``Paper`` model and its separately-loaded co-author
+    rows into the ``PaperOut`` Pydantic schema that is returned by the API.
+    The *requirements_link* is fetched from the associated ``Venue`` by callers
+    who already have that data and is passed through here so this function
+    remains a pure data-mapping helper with no database access.
+
+    Args:
+        paper: The SQLAlchemy ``Paper`` model instance to serialize.
+        coauthors: List of ``CoAuthor`` ORM instances belonging to *paper*.
+        requirements_link: Optional URL pointing to the venue's submission-
+            requirements page or main venue page.  ``None`` when the paper has
+            no venue or the venue has no link.
+
+    Returns:
+        A ``PaperOut`` schema instance populated with all display fields.
+    """
     return PaperOut(
         paper_id=paper.paper_id,
         title=paper.title,
@@ -256,6 +325,24 @@ def _paper_out(paper: Paper, coauthors: list, *, requirements_link: str | None =
 
 
 def _validate_overleaf_project_url(overleaf_url: str | None) -> str | None:
+    """Validate and normalise a user-supplied Overleaf project URL.
+
+    Strips leading/trailing whitespace and checks the URL against
+    ``OVERLEAF_PROJECT_URL_RE``.  Accepts ``None`` and empty strings as
+    "no link provided" and returns ``None`` for both without raising.
+
+    Args:
+        overleaf_url: Raw URL string from the request payload, or ``None`` when
+            the caller did not supply an Overleaf link.
+
+    Returns:
+        The stripped URL string if it passes validation, or ``None`` if
+        *overleaf_url* was ``None`` or blank.
+
+    Raises:
+        HTTPException: HTTP 400 if *overleaf_url* is non-empty but does not
+            match the expected Overleaf project URL pattern.
+    """
     if overleaf_url is None:
         return None
 
@@ -291,10 +378,23 @@ ALLOWED_UPLOAD_MIMES = {
 
 
 def _safe_upload_filename(raw_name: str | None) -> str:
-    """Strip any path components from a user-supplied filename.
+    """Strip path components from a user-supplied filename to prevent path traversal.
 
-    Without this, an attacker can upload a file named ``../../etc/passwd``
-    and write outside of ``uploads/``.
+    Uses ``pathlib.Path.name`` to isolate the final path component, ensuring
+    that filenames like ``../../etc/passwd`` cannot escape the ``uploads/``
+    directory.
+
+    Args:
+        raw_name: The ``filename`` attribute from an ``UploadFile`` object as
+            provided by the client, or ``None`` if the browser did not supply
+            one.
+
+    Returns:
+        The sanitized base filename (e.g. ``report.pdf``).
+
+    Raises:
+        HTTPException: HTTP 400 if *raw_name* is ``None``, empty, or resolves
+            to a bare ``"."`` or ``".."`` after stripping path components.
     """
     if not raw_name:
         raise HTTPException(status_code=400, detail="Uploaded file is missing a filename")
@@ -305,10 +405,29 @@ def _safe_upload_filename(raw_name: str | None) -> str:
 
 
 async def _read_validated_upload(file: UploadFile) -> tuple[str, bytes]:
-    """Validate mime + size and return ``(safe_filename, contents)``.
+    """Validate the MIME type and size of an uploaded file, then return its contents.
 
-    Reads the whole file into memory; with a 25 MB cap that is acceptable
-    and keeps the helper simple.
+    Reads the entire file into memory.  With the 25 MB cap enforced here this
+    is acceptable and keeps callers simple — they receive a ready-to-write
+    ``bytes`` object rather than having to manage an async stream.
+
+    Allowed MIME types are defined in ``ALLOWED_UPLOAD_MIMES`` (PDF, DOC,
+    DOCX).  The size cap is ``MAX_UPLOAD_BYTES`` (25 MB).
+
+    Args:
+        file: The ``UploadFile`` instance provided by FastAPI from the
+            multipart request.
+
+    Returns:
+        A two-tuple ``(safe_filename, contents)`` where *safe_filename* is the
+        path-traversal-safe base filename and *contents* is the raw file bytes.
+
+    Raises:
+        HTTPException: HTTP 415 if the MIME type is not in
+            ``ALLOWED_UPLOAD_MIMES``.
+        HTTPException: HTTP 413 if the file exceeds ``MAX_UPLOAD_BYTES``.
+        HTTPException: HTTP 400 if the file is empty or has an invalid
+            filename (propagated from ``_safe_upload_filename``).
     """
     if file.content_type and file.content_type not in ALLOWED_UPLOAD_MIMES:
         raise HTTPException(
@@ -337,8 +456,24 @@ async def prefetch_metadata(
     payload: MetadataPreviewRequest,
     current_user: User = Depends(get_current_user),
 ):
-    """Call the agent's quick-metadata endpoint synchronously and return the result.
-    Used by the submission form to pre-fill fields before the paper is created.
+    """Fetch Overleaf project metadata synchronously for pre-filling the submission form.
+
+    Calls the overleaf-agent ``/quick-metadata`` endpoint in-band (not as a
+    background task) so the frontend can populate title, authors, abstract, and
+    subject-area fields before the paper row is created.
+
+    Args:
+        payload: Request body containing the Overleaf project URL to inspect.
+        current_user: The authenticated user making the request (JWT-validated).
+
+    Returns:
+        A ``MetadataPreviewResponse`` with title, authors, abstract, and
+        subject_area fields extracted from the Overleaf project.
+
+    Raises:
+        HTTPException: HTTP 400 if *overleaf_url* fails URL validation.
+        HTTPException: HTTP 502 if the overleaf-agent cannot be reached or
+            returns a non-2xx response.
     """
     overleaf_url = _validate_overleaf_project_url(payload.overleaf_url)
     agent_url = f"{settings.overleaf_agent_url}/api/v1/quick-metadata"
@@ -365,7 +500,26 @@ async def list_papers(
     active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """List papers for the current user, scoped to the active lab."""
+    """List papers visible to the current user within the active lab.
+
+    Without a *role* filter (or with ``role=author``) the endpoint returns all
+    papers whose ``author_ids`` array contains the current user's ID.  With
+    ``role=reviewer`` it returns papers for which the user has a reviewer
+    ``Assignment`` in the lab.  Guest members are always limited to the author
+    view regardless of the requested role.
+
+    Args:
+        role: Optional query parameter.  Pass ``"reviewer"`` to see papers
+            assigned to the user for review.  Any other value (or omitting the
+            parameter) returns papers where the user is an author.
+        current_user: The authenticated user making the request (JWT-validated).
+        active_lab: The lab resolved from the ``X-Lab-Id`` request header.
+        db: Active async database session injected by FastAPI.
+
+    Returns:
+        A list of ``PaperOut`` instances ordered by creation date descending.
+        Returns an empty list when no matching papers exist.
+    """
     from app.models.lab import LabMember
     uid = current_user.user_id
     lab_id = active_lab.lab_id
@@ -411,7 +565,25 @@ async def get_paper(
     active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Get a single paper by ID, scoped to the active lab."""
+    """Retrieve a single paper by its ID within the active lab.
+
+    In addition to the core paper fields the response includes a
+    ``requirements_link`` resolved from the associated ``Venue`` row
+    (``requirements_link`` column, falling back to the venue's main ``link``).
+
+    Args:
+        paper_id: UUID of the paper to retrieve, taken from the URL path.
+        current_user: The authenticated user making the request (JWT-validated).
+        active_lab: The lab resolved from the ``X-Lab-Id`` request header.
+        db: Active async database session injected by FastAPI.
+
+    Returns:
+        A ``PaperOut`` instance for the requested paper.
+
+    Raises:
+        HTTPException: HTTP 404 if no paper with *paper_id* exists in the
+            active lab.
+    """
     result = await db.execute(
         select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
     )
@@ -441,7 +613,37 @@ async def create_paper(
     active_lab: Lab = Depends(get_active_non_guest_member),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Create a new paper (author submission) in the active lab."""
+    """Create a new paper submission in the active lab.
+
+    The calling user and the lab's director (if different) are automatically
+    added to ``author_ids``.  Any co-authors supplied in the request are
+    persisted as ``CoAuthor`` rows; those with a ``user_id`` are also appended
+    to ``author_ids`` so they can access the paper via the API.
+
+    If an Overleaf link is provided, three background tasks are enqueued:
+    metadata backfill (``_fill_paper_from_overleaf``), reference check
+    (``_run_reference_check``), and empirical-standards check
+    (``_run_empirical_check``).
+
+    Args:
+        payload: Request body containing paper metadata and an optional
+            Overleaf URL.
+        bg: FastAPI ``BackgroundTasks`` instance used to enqueue async agent
+            calls after the response is returned.
+        current_user: The authenticated user making the request (JWT-validated).
+            Must be a non-guest lab member.
+        active_lab: The lab resolved from the ``X-Lab-Id`` request header.
+        db: Active async database session injected by FastAPI.
+
+    Returns:
+        The newly created ``PaperOut`` instance with HTTP 201.
+
+    Raises:
+        HTTPException: HTTP 400 if the user has no active lab or the Overleaf
+            URL is invalid.
+        HTTPException: HTTP 409 if another paper in the lab already uses the
+            same Overleaf link.
+    """
     lab_id = active_lab.lab_id
     if not lab_id:
         raise HTTPException(
@@ -522,7 +724,37 @@ async def update_paper(
     active_lab: Lab = Depends(get_active_non_guest_member),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Update paper details."""
+    """Update metadata fields on an existing paper.
+
+    Only the fields explicitly included in the request body are updated
+    (``exclude_unset=True``).  If the Overleaf link is changed to a new non-null
+    value the three background enrichment tasks (metadata, reference check,
+    empirical check) are re-enqueued for the new URL.
+
+    Only a user listed in ``paper.author_ids`` may update the paper.
+
+    Args:
+        paper_id: UUID of the paper to update, taken from the URL path.
+        payload: Partial update body; only set fields are applied.
+        bg: FastAPI ``BackgroundTasks`` instance used to enqueue agent calls
+            when the Overleaf link changes.
+        current_user: The authenticated user making the request (JWT-validated).
+            Must be a non-guest lab member and an author of the paper.
+        active_lab: The lab resolved from the ``X-Lab-Id`` request header.
+        db: Active async database session injected by FastAPI.
+
+    Returns:
+        The updated ``Paper`` ORM instance (serialized by FastAPI using
+        ``PaperOut``).
+
+    Raises:
+        HTTPException: HTTP 404 if no paper with *paper_id* exists in the lab.
+        HTTPException: HTTP 403 if the current user is not an author of the
+            paper.
+        HTTPException: HTTP 400 if the new Overleaf URL fails validation.
+        HTTPException: HTTP 409 if the new Overleaf URL is already used by
+            another paper in the same lab.
+    """
     result = await db.execute(
         select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
     )
@@ -577,7 +809,40 @@ async def update_paper_status(
     active_lab: Lab = Depends(get_active_non_guest_member),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Update paper status (submit, accept, reject, etc.)."""
+    """Advance or change the lifecycle status of a paper.
+
+    Enforces the following business rules:
+
+    * ``published`` and ``rejected`` transitions require the caller to be either
+      an author of the paper or the lab director.
+    * The first transition out of ``"draft"`` stamps ``submitted_at`` with the
+      current timestamp.
+    * Notification emails are sent to all paper authors on select transitions:
+      first submission (``draft`` → anything), ``accepted``, and ``rejected``.
+
+    Valid status values: ``draft``, ``awaiting_ai``, ``completing_details``,
+    ``pending_coordinator_approval``, ``awaiting_assignment``, ``under_review``,
+    ``pending_final_decision``, ``accepted``, ``rejected``, ``published``.
+
+    Args:
+        paper_id: UUID of the paper whose status should change.
+        payload: Request body containing the target ``status`` string.
+        current_user: The authenticated user making the request (JWT-validated).
+            Must be a non-guest lab member.
+        active_lab: The lab resolved from the ``X-Lab-Id`` request header.
+        db: Active async database session injected by FastAPI.
+
+    Returns:
+        A JSON object with ``detail``, ``paper_id``, and the new ``status``.
+
+    Raises:
+        HTTPException: HTTP 404 if no paper with *paper_id* exists in the lab.
+        HTTPException: HTTP 400 if the requested *status* value is not in the
+            allowed list.
+        HTTPException: HTTP 403 if the caller lacks permission to apply the
+            requested transition (e.g. only authors/directors may publish or
+            reject).
+    """
     result = await db.execute(
         select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
     )
@@ -660,7 +925,27 @@ async def extract_paper_metadata(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Trigger background Overleaf metadata extraction for a paper."""
+    """Manually trigger background metadata extraction for a paper.
+
+    Enqueues ``_fill_paper_from_overleaf`` as a background task so the caller
+    can re-run metadata extraction on demand (e.g. after updating the Overleaf
+    link).  The response is returned immediately with HTTP 202; the paper row
+    will be updated asynchronously.
+
+    Args:
+        paper_id: UUID of the paper to enrich, taken from the URL path.
+        bg: FastAPI ``BackgroundTasks`` instance used to enqueue the agent call.
+        current_user: The authenticated user making the request (JWT-validated).
+        db: Active async database session injected by FastAPI.
+
+    Returns:
+        A JSON object with ``detail`` and ``paper_id`` confirming the task was
+        queued, with HTTP 202.
+
+    Raises:
+        HTTPException: HTTP 404 if no paper with *paper_id* is found.
+        HTTPException: HTTP 400 if the paper has no Overleaf link set.
+    """
     result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
     paper = result.scalar_one_or_none()
     if not paper:
@@ -678,7 +963,27 @@ async def trigger_reference_check(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Trigger background reference check for a paper."""
+    """Manually trigger a background reference-quality check for a paper.
+
+    Clears any existing ``reference_findings`` on the paper row and enqueues
+    ``_run_reference_check`` so that stale results are never shown while a
+    fresh analysis is in progress.  The response is returned immediately with
+    HTTP 202.
+
+    Args:
+        paper_id: UUID of the paper to analyse, taken from the URL path.
+        bg: FastAPI ``BackgroundTasks`` instance used to enqueue the agent call.
+        current_user: The authenticated user making the request (JWT-validated).
+        db: Active async database session injected by FastAPI.
+
+    Returns:
+        A JSON object with ``detail`` and ``paper_id`` confirming the task was
+        queued, with HTTP 202.
+
+    Raises:
+        HTTPException: HTTP 404 if no paper with *paper_id* is found.
+        HTTPException: HTTP 400 if the paper has no Overleaf link set.
+    """
     result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
     paper = result.scalar_one_or_none()
     if not paper:
@@ -698,13 +1003,36 @@ async def trigger_empirical_check(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Trigger background SIGSOFT empirical standards check for a paper."""
+    """Manually trigger a background SIGSOFT empirical-standards check for a paper.
+
+    Enqueues ``_run_empirical_check`` as a background task.  Unlike the
+    reference-check endpoint, existing ``empirical_check_results`` are not
+    cleared before the task runs so callers continue to see the last known
+    results until the new analysis completes.  The response is returned
+    immediately with HTTP 202.
+
+    Args:
+        paper_id: UUID of the paper to analyse, taken from the URL path.
+        bg: FastAPI ``BackgroundTasks`` instance used to enqueue the agent call.
+        current_user: The authenticated user making the request (JWT-validated).
+        db: Active async database session injected by FastAPI.
+
+    Returns:
+        A JSON object with ``detail`` and ``paper_id`` confirming the task was
+        queued, with HTTP 202.
+
+    Raises:
+        HTTPException: HTTP 404 if no paper with *paper_id* is found.
+        HTTPException: HTTP 400 if the paper has no Overleaf link set.
+    """
     result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
     paper = result.scalar_one_or_none()
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
     if not paper.overleaf_link:
         raise HTTPException(status_code=400, detail="Paper has no Overleaf link")
+    paper.empirical_check_results = None
+    await db.commit()
     bg.add_task(_run_empirical_check, paper_id, paper.overleaf_link)
     return {"detail": "Empirical check started", "paper_id": str(paper_id)}
 

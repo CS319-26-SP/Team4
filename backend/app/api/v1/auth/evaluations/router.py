@@ -49,6 +49,22 @@ class EvaluationCreate(BaseModel):
     @field_validator("scores")
     @classmethod
     def scores_must_be_positive(cls, v: list[int]) -> list[int]:
+        """Validate that the scores list is non-empty and all values are at least 1.
+
+        Called automatically by Pydantic when an :class:`EvaluationCreate`
+        instance is constructed.  Per-question upper-bound validation (against
+        each question's ``max_score``) is performed separately in the route
+        handler after the questions are resolved from the database.
+
+        Args:
+            v: The raw list of integer scores provided in the request payload.
+
+        Returns:
+            The unchanged list of scores if validation passes.
+
+        Raises:
+            ValueError: If the list is empty, or if any score is less than 1.
+        """
         if not v:
             raise ValueError("scores must not be empty")
         if any(s < 1 for s in v):
@@ -92,7 +108,25 @@ class ReviewerEvaluationSummary(BaseModel):
 # ---------------------------------------------------------------------------
 
 async def _require_paper_author(paper_id: UUID, user_id: UUID, db: AsyncSession) -> Paper:
-    """Raise 403 unless the caller is an author of the paper. Returns the paper."""
+    """Ensure the given user is an author of the specified paper.
+
+    Fetches the paper from the database and checks whether ``user_id`` appears
+    in ``Paper.author_ids``.  Raises appropriate HTTP errors if the paper is
+    missing or the user is not an author.
+
+    Args:
+        paper_id: UUID of the paper to look up.
+        user_id: UUID of the user whose authorship is being verified.
+        db: An async SQLAlchemy session used to query the database.
+
+    Returns:
+        The :class:`~app.models.paper.Paper` ORM object if the user is a
+        confirmed author.
+
+    Raises:
+        HTTPException: 404 if the paper does not exist.
+        HTTPException: 403 if the user is not listed as an author of the paper.
+    """
     result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
     paper = result.scalar_one_or_none()
     if not paper:
@@ -103,7 +137,23 @@ async def _require_paper_author(paper_id: UUID, user_id: UUID, db: AsyncSession)
 
 
 async def _require_lab_director(user_id: UUID, db: AsyncSession) -> list:
-    """Raise 403 unless caller is a lab director. Returns their lab_ids."""
+    """Ensure the given user is a director of at least one lab.
+
+    Queries the :class:`~app.models.lab.LabDirector` table and collects all
+    lab IDs the user directs.  Raises a 403 if the user holds no director
+    roles.
+
+    Args:
+        user_id: UUID of the user whose director status is being verified.
+        db: An async SQLAlchemy session used to query the database.
+
+    Returns:
+        A list of :class:`~uuid.UUID` values representing the IDs of every lab
+        the user currently directs.
+
+    Raises:
+        HTTPException: 403 if the user is not a director of any lab.
+    """
     result = await db.execute(
         select(LabDirector.lab_id).where(LabDirector.user_id == user_id)
     )
@@ -123,11 +173,26 @@ async def list_evaluation_questions(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Return evaluation questions for the active lab.
+    """Return the evaluation questions applicable to the active lab.
 
-    Bootstraps lab-specific questions from global defaults on first access so
-    that each lab's question set is fully isolated — changes to one lab never
-    affect another.
+    When an ``X-Lab-Id`` header is present the endpoint returns questions
+    scoped to that lab.  If no lab-specific questions exist yet, it
+    bootstraps them by copying the global default set into the lab's own
+    isolated question bank — ensuring that subsequent edits to one lab's
+    questions never affect another lab.
+
+    When no lab context is provided (e.g. admin or lab-less scenarios), the
+    global default questions are returned directly.
+
+    Args:
+        x_lab_id: Optional lab UUID read from the ``X-Lab-Id`` request header.
+        current_user: The authenticated user, injected by
+            :func:`~app.core.dependencies.get_current_user`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        A list of :class:`QuestionOut` objects ordered by ``display_order``.
     """
     if x_lab_id:
         lab_qs = (await db.execute(
@@ -180,10 +245,25 @@ async def get_lab_evaluation_questions(
     lab: Lab = Depends(get_current_director_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Return this lab's custom questions, bootstrapping from global defaults on first call.
+    """Return this lab's custom evaluation questions (Lab Coordinator only).
 
-    Bootstrapping ensures the coordinator always works with lab-owned rows so that
-    DELETE and POST can always find questions by (question_id, lab_id).
+    On first call for a new lab the global default question set is copied into
+    a lab-specific set, guaranteeing that every subsequent ``DELETE`` and
+    ``POST`` can always locate questions by ``(question_id, lab_id)`` without
+    touching the shared globals.
+
+    Args:
+        lab: The lab whose questions are requested, resolved from the current
+            director context by
+            :func:`~app.api.v1.labs.dependencies.get_current_director_lab`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        A list of :class:`QuestionOut` objects ordered by ``display_order``.
+
+    Raises:
+        HTTPException: 403 if the caller is not a director of the active lab.
     """
     lab_qs = (await db.execute(
         select(EvaluationQuestion)
@@ -224,10 +304,25 @@ async def add_lab_evaluation_question(
     lab: Lab = Depends(get_current_director_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Add a question to this lab's custom question set.
+    """Add a new question to this lab's custom evaluation question set.
 
-    If the lab has no custom questions yet, first copies the global defaults,
-    then appends the new question.
+    If the lab does not yet have any custom questions, the global defaults are
+    first copied into the lab's question bank before appending the new entry.
+    The new question is assigned the next available ``display_order`` value.
+
+    Args:
+        payload: The request body containing the ``question_text`` and an
+            optional ``max_score`` (defaults to 5).
+        lab: The lab to add the question to, resolved by
+            :func:`~app.api.v1.labs.dependencies.get_current_director_lab`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        The newly created :class:`QuestionOut` object with HTTP 201.
+
+    Raises:
+        HTTPException: 403 if the caller is not a director of the active lab.
     """
     existing = (await db.execute(
         select(EvaluationQuestion)

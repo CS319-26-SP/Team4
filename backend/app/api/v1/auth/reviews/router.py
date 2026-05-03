@@ -44,7 +44,38 @@ async def submit_review(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Submit a review for an assignment."""
+    """Submit a review for an accepted assignment.
+
+    Creates a new :class:`~app.models.review.Review` record linked to the
+    given assignment.  The assignment must have been explicitly accepted by the
+    caller before a review can be submitted, and only one review per assignment
+    is permitted.
+
+    After the review is persisted, a notification email is dispatched to every
+    surviving author of the paper (author accounts deleted after submission
+    are silently skipped).
+
+    Args:
+        assignment_id: UUID of the assignment being reviewed.  The assignment
+            must belong to the currently authenticated user.
+        payload: The request body containing the numeric ``score``,
+            ``recommendation`` (``"accept"``, ``"reject"``, or ``"revision"``),
+            optional ``comments``, and optional ``confidential_remarks``.
+        current_user: The authenticated reviewer, injected by
+            :func:`~app.core.dependencies.get_current_user`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        The created :class:`ReviewOut` object with HTTP 201.
+
+    Raises:
+        HTTPException: 400 if the assignment has not been accepted yet.
+        HTTPException: 404 if the assignment does not exist or does not
+            belong to the current user.
+        HTTPException: 409 if a review has already been submitted for this
+            assignment.
+    """
     result = await db.execute(
         select(Assignment).where(
             Assignment.assignment_id == assignment_id,
@@ -100,7 +131,26 @@ async def get_review(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Get the review for a specific assignment."""
+    """Retrieve the review submitted for a specific assignment.
+
+    Looks up the :class:`~app.models.review.Review` record associated with the
+    given assignment UUID.  Authentication is required but no additional
+    ownership check is enforced at this layer — callers should ensure they have
+    appropriate access to the assignment before using this endpoint.
+
+    Args:
+        assignment_id: UUID of the assignment whose review is requested.
+        current_user: The authenticated user making the request, injected by
+            :func:`~app.core.dependencies.get_current_user`.
+        db: An async SQLAlchemy session, injected by
+            :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        The :class:`ReviewOut` object for the matching review.
+
+    Raises:
+        HTTPException: 404 if no review exists for the given assignment.
+    """
     result = await db.execute(
         select(Review).where(Review.assignment_id == assignment_id)
     )

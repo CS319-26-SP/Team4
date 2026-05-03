@@ -2,6 +2,12 @@
 // lab-selector.js — Update header + color theme when a lab is selected
 // ---------------------------------------------------------------------------
 
+/**
+ * Static map of known lab keys to their display names and HSL hue values
+ * used to derive the brand color palette for each lab.
+ *
+ * @type {Object.<string, {name: string, hue: number}>}
+ */
 const LABS = {
   "": { name: "R2R", hue: 220 }, // default blue
   bilsen: { name: "BILSEN Lab", hue: 220 }, // deep blue
@@ -14,6 +20,15 @@ const LABS = {
   other: { name: "R2R", hue: 220 }, // default blue
 };
 
+/**
+ * Applies a lab's color theme to the document root CSS custom properties,
+ * computing light and dark variants of the brand palette from the given hue.
+ * Also stores the hue on the root element so theme.js can reapply it after
+ * a light/dark mode toggle.
+ *
+ * @param {number} hue - The HSL hue angle (0–360) representing the lab's brand color.
+ * @returns {void}
+ */
 function applyLabTheme(hue) {
   const root = document.documentElement;
   const isDark = root.getAttribute("data-theme") === "dark";
@@ -36,7 +51,16 @@ function applyLabTheme(hue) {
   root.dataset.labHue = hue;
 }
 
-/** Bind change listeners on all lab selects */
+/**
+ * Binds change listeners to all lab selector dropdowns in the auth forms
+ * (#login-lab and #reg-lab). When the user changes the selected lab, the
+ * header logo text is updated with an animation, the brand color palette is
+ * re-derived via {@link applyLabTheme}, and both dropdowns are kept in sync.
+ * A MutationObserver is also attached so the palette is reapplied whenever
+ * the data-theme attribute changes (light/dark toggle).
+ *
+ * @returns {void}
+ */
 export function initLabSelector() {
   const logoText = document.querySelector(".auth-logo-text");
   if (!logoText) return;

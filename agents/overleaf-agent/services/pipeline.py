@@ -23,11 +23,30 @@ from services.sections import Section, parse_sections
 
 
 def _log(msg: str) -> None:
+    """Log a message to stdout tagged with the pipeline module prefix.
+
+    Writes immediately (flush=True) so log lines appear in order even when
+    stdout is buffered (e.g. inside Docker or a subprocess).
+
+    Args:
+        msg: Human-readable message to emit.
+    """
     print(f"[pipeline] {msg}", flush=True)
 
 
 @dataclass
 class _SectionTask:
+    """Intermediate state for a single section during the pipeline run.
+
+    Attributes:
+        section: Parsed section object containing the title, body text, and
+            source file name.
+        invalid_refs: List of reference checks that failed Crossref validation
+            and are cited within this section's body.
+        review: AI-generated review for this section, or ``None`` if the LLM
+            call has not yet been attempted.
+    """
+
     section: Section
     invalid_refs: list[ReferenceCheck]
     review: SectionReview | None = None
@@ -35,6 +54,24 @@ class _SectionTask:
 
 @dataclass
 class _PipelineState:
+    """Mutable accumulator that tracks all intermediate results for one pipeline run.
+
+    Attributes:
+        bib_refs: References parsed from ``.bib`` files in the project.
+        inline_refs: References parsed from ``\\bibitem`` commands embedded
+            directly in ``.tex`` files (used when no ``.bib`` file is found).
+        ref_checks: Crossref validation results for every reference that was
+            discovered (from either ``bib_refs`` or ``inline_refs``).
+        invalid_keys: Set of citation keys whose validation status is
+            ``"invalid"``, derived from ``ref_checks`` for fast lookup.
+        section_tasks: One ``_SectionTask`` per section across all ``.tex``
+            files, in processing order.
+        posted_bodies: Deduplicated set of comment bodies already posted to
+            Overleaf, used to prevent duplicate comments.
+        comments_posted: Running count of comments successfully posted.
+        comments_failed: Running count of comments that failed to post.
+    """
+
     bib_refs: list[ParsedRef] = field(default_factory=list)
     inline_refs: list[ParsedRef] = field(default_factory=list)
     ref_checks: list[ReferenceCheck] = field(default_factory=list)
@@ -46,6 +83,28 @@ class _PipelineState:
 
 
 def _invalid_refs_cited_in(body: str, all_checks: list[ReferenceCheck], invalid_keys: set[str]) -> list[ReferenceCheck]:
+    """Return the subset of failed reference checks that are actually cited in a text body.
+
+    Searches ``body`` for each citation key that appears in ``invalid_keys``
+    using three common LaTeX citation patterns:
+
+    - ``\\cite{key}``
+    - ``key,`` (key followed by a comma, e.g. inside a multi-cite)
+    - ``, key`` (key preceded by a comma)
+
+    Each citation key is included at most once in the result even if it
+    appears multiple times in the body.
+
+    Args:
+        body: Raw LaTeX source text to search (typically one section's body).
+        all_checks: Full list of reference check results for the project.
+        invalid_keys: Set of citation keys whose validation status is
+            ``"invalid"``.
+
+    Returns:
+        Deduplicated list of ``ReferenceCheck`` objects whose ``citation_key``
+        is both in ``invalid_keys`` and cited somewhere in ``body``.
+    """
     cited: list[ReferenceCheck] = []
     seen = set()
     for check in all_checks:
@@ -67,6 +126,29 @@ async def _post_finding(
     section_title: str,
     state: _PipelineState,
 ) -> None:
+    """Post a single AI finding as a comment to the currently open Overleaf file.
+
+    Constructs the comment body from the finding's tag, message, and optional
+    suggestion, then delegates to ``overleaf.post_comment``.  Duplicate
+    comment bodies (same tag + message + suggestion) are silently skipped by
+    checking ``state.posted_bodies`` before making the network call.
+
+    Side effects:
+        - Appends ``body`` to ``state.posted_bodies``.
+        - Increments ``state.comments_posted`` on success or
+          ``state.comments_failed`` on failure.
+        - Logs the outcome via ``_log``.
+
+    Args:
+        page: Playwright ``Page`` object for the browser session that already
+            has the target ``.tex`` file open in the Overleaf editor.
+        finding: The finding to post, including tag, message, suggestion, and
+            an optional quote for anchoring the comment.
+        section_title: Human-readable section heading used by
+            ``overleaf.post_comment`` to locate the correct position in the
+            editor.
+        state: Shared pipeline state used for deduplication and counters.
+    """
     body = f"[{finding.tag}] {finding.message}"
     if finding.suggestion:
         body += f"\n\nSuggestion: {finding.suggestion}"
@@ -91,7 +173,49 @@ async def _post_finding(
 
 
 async def run(overleaf_url: str, *, add_comments: bool = True) -> PipelineResult:
-    """Linear, top-to-bottom run. Browser is closed in finally regardless of outcome."""
+    """Execute the complete paper review pipeline for a single Overleaf submission.
+
+    Runs the following stages in order:
+
+    1. **Browser launch** — opens an authenticated Playwright session for the
+       given Overleaf project URL.
+    2. **File discovery** — lists all ``.tex`` and ``.bib`` files in the
+       project and reads their content via the Overleaf editor UI.
+    3. **Reference parsing** — parses bibliography entries from ``.bib`` files
+       or falls back to inline ``\\bibitem`` commands when no ``.bib`` file
+       exists.
+    4. **Reference validation** — checks all parsed references against the
+       Crossref API and records which citation keys are invalid.
+    5. **Section review** — splits each ``.tex`` file into logical sections and
+       calls the configured LLM (Gemini or Ollama) to generate findings for
+       each section, passing along any invalid references cited in that section.
+    6. **Ollama retry** — any sections whose primary LLM call failed are
+       retried with the local Ollama provider as a fallback.
+    7. **Comment posting** *(optional, controlled by ``add_comments``)* —
+       reopens each ``.tex`` file in the editor and posts all findings plus a
+       consolidated reference-error summary as Overleaf comments.
+
+    The browser session is always closed in a ``finally`` block regardless of
+    whether the pipeline succeeds or raises an exception.
+
+    Args:
+        overleaf_url: Full Overleaf project URL
+            (e.g. ``https://www.overleaf.com/project/<id>``).
+        add_comments: When ``True`` (the default), findings and reference
+            errors are posted as comments back into the Overleaf editor.
+            Set to ``False`` to perform a dry-run review without modifying
+            the project.
+
+    Returns:
+        A ``PipelineResult`` containing the number of files and sections
+        processed, counts of posted/failed comments, all AI findings, and
+        the full list of reference validation results.
+
+    Raises:
+        Exception: Any unhandled exception from the browser, LLM, or
+            reference-validation layers is re-raised after the browser
+            session is closed and an error message is logged.
+    """
     t0 = time.monotonic()
     _log(f"starting — url={overleaf_url} add_comments={add_comments}")
 

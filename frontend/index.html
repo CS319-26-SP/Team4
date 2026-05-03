@@ -2684,6 +2684,20 @@
             <p class="section-desc">
               Researchers in your lab. Manage membership and monitor workload.
             </p>
+            <div class="lm-subsection-header" style="display:flex;justify-content:flex-end;align-items:center;margin-bottom:8px;">
+              <label for="lm-sort-select" style="font-size:.82rem;color:var(--text-secondary);margin-right:8px;">Sort by</label>
+              <select id="lm-sort-select" class="ld-input" style="width:auto;padding:4px 10px;font-size:.82rem;cursor:pointer;">
+                <option value="name_asc">Name (A–Z)</option>
+                <option value="name_desc">Name (Z–A)</option>
+                <option value="joined_desc">Joined (Newest)</option>
+                <option value="joined_asc">Joined (Oldest)</option>
+                <option value="published_desc">Published (High–Low)</option>
+                <option value="published_asc">Published (Low–High)</option>
+                <option value="workload_desc">Workload (High–Low)</option>
+                <option value="workload_asc">Workload (Low–High)</option>
+                <option value="role">Role</option>
+              </select>
+            </div>
             <div class="ld-table-card">
               <table class="ld-table lm-members-table">
                 <thead>
@@ -2706,6 +2720,20 @@
           <section id="ld-section-lab-papers" class="dash-section hidden">
             <h2>Lab Papers</h2>
             <p class="section-desc">All papers authored by members of your lab.</p>
+            <div class="lm-subsection-header" style="display:flex;justify-content:flex-end;align-items:center;margin-bottom:8px;">
+              <label for="ld-papers-sort-select" style="font-size:.82rem;color:var(--text-secondary);margin-right:8px;">Sort by</label>
+              <select id="ld-papers-sort-select" class="ld-input" style="width:auto;padding:4px 10px;font-size:.82rem;cursor:pointer;">
+                <option value="submitted_desc">Submitted (Newest)</option>
+                <option value="submitted_asc">Submitted (Oldest)</option>
+                <option value="title_asc">Title (A–Z)</option>
+                <option value="title_desc">Title (Z–A)</option>
+                <option value="author_asc">Author (A–Z)</option>
+                <option value="author_desc">Author (Z–A)</option>
+                <option value="status">Status</option>
+                <option value="reviewers_desc">Reviewer Count (High–Low)</option>
+                <option value="reviewers_asc">Reviewer Count (Low–High)</option>
+              </select>
+            </div>
             <div class="ld-table-card" style="padding: 0">
               <div id="ld-papers-list"></div>
               <div id="ld-papers-empty" class="ld-empty hidden" style="padding: 20px">

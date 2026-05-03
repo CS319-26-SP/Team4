@@ -23,7 +23,15 @@ let resubmitExcludeVenueId = null; // venue that rejected the paper
 let resubmitNextVersion = ""; // e.g. "v2.0"
 let pendingFeedbackFile = null;
 
-/** Called by dashboard.js whenever the Submit Paper section is shown. */
+/**
+ * Initialises the Submit Paper section and resets it to fresh-submit mode.
+ * Called by dashboard.js whenever the Submit Paper section is shown. If the
+ * section has not been wired before, the form event listeners are attached on
+ * the first call. After wiring, venues and lab members are loaded and any
+ * previous resubmit state is cleared.
+ *
+ * @returns {void}
+ */
 export function showPaperSubmission() {
   if (!inited) {
     wireForm();
@@ -40,8 +48,22 @@ export function showPaperSubmission() {
 }
 
 /**
- * Switch the form into resubmit mode and pre-fill it from the rejected paper.
- * Called from dashboard.js when the user clicks "Resubmit" on a rejected paper.
+ * Switches the form into resubmit mode and pre-fills it from the rejected paper.
+ * Computes the next semantic version label (e.g. "v2.0"), filters the rejected
+ * venue from the venue dropdown, and reloads lab members. Called from
+ * dashboard.js when the user clicks "Resubmit" on a rejected paper.
+ *
+ * @async
+ * @param {Object} paper - The rejected paper object from the API.
+ * @param {string} paper.paper_id - UUID of the paper to resubmit.
+ * @param {string} [paper.venue_id] - ID of the venue that rejected the paper.
+ * @param {string} [paper.version] - Current version string (e.g. "v1.0").
+ * @param {string} [paper.title] - Paper title to pre-fill.
+ * @param {string} [paper.overleaf_link] - Overleaf URL to pre-fill.
+ * @param {string} [paper.short_description] - Abstract to pre-fill.
+ * @param {string} [paper.subject_area] - Subject area to pre-fill.
+ * @param {string|string[]} [paper.keywords] - Keywords to pre-fill.
+ * @returns {Promise<void>}
  */
 export async function prefillForResubmit(paper) {
   if (!inited) {
@@ -83,6 +105,13 @@ export async function prefillForResubmit(paper) {
   updateResubmitChrome();
 }
 
+/**
+ * Cancels resubmission mode and restores the form to fresh-submit state.
+ * Clears all resubmit-specific state variables so the next form submission
+ * creates a brand-new paper rather than updating an existing one.
+ *
+ * @returns {void}
+ */
 function exitResubmitMode() {
   resubmitMode = false;
   resubmitPaperId = null;
@@ -93,6 +122,18 @@ function exitResubmitMode() {
 
 // ── Venues ─────────────────────────────────────────────────────────────────
 
+/**
+ * Fetches the current lab's venue list from the API and populates the venue
+ * dropdown. Always re-fetches (no cross-visit cache) so newly approved venues
+ * appear immediately. If {@link excludeVenueId} is provided the matching
+ * option is omitted — used during resubmission to prevent selecting the venue
+ * that already rejected the paper.
+ *
+ * @async
+ * @param {Object} [options={}] - Optional configuration.
+ * @param {string|null} [options.excludeVenueId=null] - Venue ID to exclude from the dropdown.
+ * @returns {Promise<void>}
+ */
 async function loadVenues({ excludeVenueId = null } = {}) {
   const select = document.getElementById("sp-venue");
   if (!select) return;
@@ -120,6 +161,16 @@ async function loadVenues({ excludeVenueId = null } = {}) {
 
 // ── Lab members ─────────────────────────────────────────────────────────────
 
+/**
+ * Fetches lab members from the directory endpoint and rebuilds the co-author
+ * picker. The current user is excluded from the selectable list. The lab
+ * director is automatically added as a locked co-author (cannot be removed).
+ * After loading, both the tag list and the member picker dropdown are
+ * re-rendered to reflect the updated state.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 async function loadMembers() {
   try {
     const [res, me] = await Promise.all([
@@ -150,6 +201,14 @@ async function loadMembers() {
   }
 }
 
+/**
+ * Renders the member picker dropdown that lets the author add lab members as
+ * co-authors. Only members who have not yet been selected are shown. Wires the
+ * "+ Add" button to push the selected member into {@link selectedCoAuthors} and
+ * refresh both the tag list and the picker.
+ *
+ * @returns {void}
+ */
 function renderMemberPicker() {
   const pickerWrap = document.getElementById("sp-member-picker-wrap");
   if (!pickerWrap) return;
@@ -180,6 +239,15 @@ function renderMemberPicker() {
   });
 }
 
+/**
+ * Renders the list of currently selected co-authors as inline tag rows.
+ * Each non-locked co-author gets a remove button (×) that splices them from
+ * {@link selectedCoAuthors} and re-renders both the tags and the picker.
+ * The lab director entry is displayed with a "Lab Director" label and cannot
+ * be removed.
+ *
+ * @returns {void}
+ */
 function renderCoAuthorTags() {
   const list = document.getElementById("sp-coauthors");
   if (!list) return;
@@ -212,6 +280,14 @@ function renderCoAuthorTags() {
   });
 }
 
+/**
+ * Collects the current co-author selection and maps it to the API payload
+ * format expected by the backend ({@code user_id}, {@code name},
+ * {@code email}).
+ *
+ * @returns {Array<{user_id: string|null, name: string, email: string}>}
+ *   Array of co-author objects ready to be sent to the API.
+ */
 function collectCoAuthors() {
   return selectedCoAuthors.map((ca) => ({
     user_id: ca.user_id ?? null,
@@ -221,6 +297,16 @@ function collectCoAuthors() {
 }
 
 // ── Resubmit-only UI chrome (banner, AI rec button, feedback PDF input) ───
+/**
+ * Lazily creates and returns the resubmit-only UI chrome container (version
+ * banner, AI venue recommendation button, and feedback PDF file input). The
+ * container is inserted at the top of the submission form on first call and
+ * returned on subsequent calls without re-creating it. Event listeners for the
+ * AI recommendation button and the file input change are attached once.
+ *
+ * @returns {HTMLElement|null} The resubmit extras wrapper element, or null if
+ *   the form element cannot be found in the DOM.
+ */
 function ensureResubmitChrome() {
   const form = document.getElementById("submit-paper-form");
   if (!form) return null;
@@ -263,6 +349,14 @@ function ensureResubmitChrome() {
   return wrap;
 }
 
+/**
+ * Shows or hides the resubmit-only chrome and updates its version label and
+ * the submit button text to match the current mode. Calls
+ * {@link ensureResubmitChrome} to guarantee the DOM elements exist before
+ * toggling their visibility.
+ *
+ * @returns {void}
+ */
 function updateResubmitChrome() {
   const wrap = ensureResubmitChrome();
   if (!wrap) return;
@@ -275,6 +369,16 @@ function updateResubmitChrome() {
 
 // ── AI Venue Recommendation ──────────────────────────────────────────────────
 
+/**
+ * Renders a ranked list of AI venue recommendations into the given container
+ * element. Each recommendation is displayed as a card with a medal emoji, the
+ * venue name, the reasoning text, and a "Select" button that writes the venue
+ * ID into the venue dropdown and collapses the recommendations panel.
+ *
+ * @param {Array<{venue_id: string, name: string, reason: string}>} recs - Ranked recommendations.
+ * @param {HTMLElement} container - The DOM element to render the recommendations into.
+ * @returns {void}
+ */
 function _renderRecs(recs, container) {
   if (!recs.length) {
     container.innerHTML = `<p style="color:var(--text-secondary);font-size:.82rem;">No venues available to recommend.</p>`;
@@ -305,6 +409,21 @@ function _renderRecs(recs, container) {
   });
 }
 
+/**
+ * Produces a locally-ranked list of up to three venue recommendations by
+ * scoring each venue against the paper's title, abstract, subject area, and
+ * keywords using simple word-overlap counting. Used as a fallback when the AI
+ * agent is unreachable or returns an empty response.
+ *
+ * @param {Array<{venue_id: string|number, name: string, type?: string}>} venues - Available venues.
+ * @param {Object} paper - Paper metadata used for scoring.
+ * @param {string|null} paper.title - Paper title.
+ * @param {string|null} paper.abstract - Paper abstract.
+ * @param {string|null} paper.subject_area - Subject area.
+ * @param {string[]} [paper.keywords=[]] - Keyword list.
+ * @returns {Array<{venue_id: string, name: string, reason: string}>}
+ *   Up to three ranked venue recommendations with a human-readable reason.
+ */
 function _localRankVenues(venues, { title, abstract, subject_area, keywords }) {
   const haystack = [title, abstract, subject_area, ...(keywords || [])]
     .filter(Boolean)
@@ -328,6 +447,16 @@ function _localRankVenues(venues, { title, abstract, subject_area, keywords }) {
   }));
 }
 
+/**
+ * Handles a click on the "Suggest venues" button. Reads the current form
+ * values, calls the AI agent's venue-recommendation endpoint, and renders the
+ * results. Falls back to local keyword-based ranking if the agent is
+ * unreachable or returns an empty list. Manages the button's disabled state
+ * and loading text throughout the async operation.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 async function handleAiRecommend() {
   const btn = document.getElementById("sp-ai-rec-btn");
   const resultsEl = document.getElementById("sp-ai-rec-results");
@@ -413,6 +542,16 @@ async function handleAiRecommend() {
 
 // ── Form wiring ─────────────────────────────────────────────────────────────
 
+/**
+ * Wires all event listeners on the submission form exactly once. Inserts the
+ * dynamic member picker wrapper element into the DOM adjacent to the co-authors
+ * list, hides the static add button if it exists outside the picker wrapper,
+ * registers the Overleaf URL blur handler for metadata auto-fill, and attaches
+ * the form submit handler. Also ensures the resubmit chrome container exists
+ * and renders the initial (empty) co-author tag list.
+ *
+ * @returns {void}
+ */
 function wireForm() {
   const coauthorsEl = document.getElementById("sp-coauthors");
   if (coauthorsEl && !document.getElementById("sp-member-picker-wrap")) {
@@ -439,6 +578,16 @@ function wireForm() {
   renderCoAuthorTags();
 }
 
+/**
+ * Triggered when the Overleaf URL input loses focus. Validates the URL format,
+ * then calls the agent's quick-metadata endpoint to auto-fill the title,
+ * abstract, subject area, and author fields if they are currently empty.
+ * Displays a status message indicating how many fields were filled. Silently
+ * clears the status on network errors so the user can fill fields manually.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 async function fetchFromOverleaf() {
   const urlInput = document.getElementById("sp-overleaf");
   const url = urlInput?.value.trim();
@@ -503,6 +652,14 @@ async function fetchFromOverleaf() {
   }
 }
 
+/**
+ * Updates the Overleaf metadata fetch status indicator element with the given
+ * message and colour. Passing empty strings clears and hides the indicator.
+ *
+ * @param {string} msg - Status message text to display (empty to hide).
+ * @param {string} color - CSS colour value for the status text.
+ * @returns {void}
+ */
 function setFetchStatus(msg, color) {
   const el = document.getElementById("sp-fetch-status");
   if (!el) return;
@@ -510,6 +667,24 @@ function setFetchStatus(msg, color) {
   el.style.display = "none";
 }
 
+/**
+ * Reads and validates the submission form fields, returning the API payload
+ * object. Throws an {@link Error} with a user-facing message when required
+ * fields are missing or invalid (e.g. missing Overleaf link, malformed URL,
+ * or resubmit with the same excluded venue).
+ *
+ * @throws {Error} When validation fails.
+ * @returns {{
+ *   title: string|null,
+ *   overleaf_link: string,
+ *   short_description: string|null,
+ *   subject_area: string|null,
+ *   keywords: string[]|null,
+ *   venue_id: string|null,
+ *   use_ai: boolean,
+ *   co_authors: Array<{user_id: string|null, name: string, email: string}>
+ * }} The validated form payload ready to be sent to the API.
+ */
 function readFormPayload() {
   const title = document.getElementById("sp-title")?.value.trim() || null;
 
@@ -548,6 +723,16 @@ function readFormPayload() {
   };
 }
 
+/**
+ * Handles the form submit event. Validates the form via {@link readFormPayload},
+ * then either resubmits an existing paper (resubmit mode) or creates a new one
+ * and advances it to {@code pending_coordinator_approval}. Uploads the optional
+ * feedback PDF after a successful resubmission. Dispatches a
+ * {@code papers-updated} custom event on success and resets the form.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 async function handleSave() {
   clearMessages();
   const btn = document.getElementById("sp-submit");
@@ -603,6 +788,14 @@ async function handleSave() {
   }
 }
 
+/**
+ * Resets the submission form to its initial blank state. Clears the native
+ * form reset, empties the co-author and feedback-file state variables, and
+ * re-renders the co-author tag list and member picker to reflect the empty
+ * selection.
+ *
+ * @returns {void}
+ */
 function resetForm() {
   document.getElementById("submit-paper-form")?.reset();
   selectedCoAuthors = [];
@@ -616,6 +809,12 @@ function resetForm() {
 
 // ── UI helpers ──────────────────────────────────────────────────────────────
 
+/**
+ * Displays an error message in the submission form's error banner.
+ *
+ * @param {string} msg - The error message to display.
+ * @returns {void}
+ */
 function showError(msg) {
   const el = document.getElementById("submit-paper-error");
   if (!el) return;
@@ -623,6 +822,12 @@ function showError(msg) {
   el.classList.remove("hidden");
 }
 
+/**
+ * Displays a success message in the submission form's success banner.
+ *
+ * @param {string} msg - The success message to display.
+ * @returns {void}
+ */
 function showSuccess(msg) {
   const el = document.getElementById("submit-paper-success");
   if (!el) return;
@@ -630,27 +835,62 @@ function showSuccess(msg) {
   el.classList.remove("hidden");
 }
 
+/**
+ * Hides both the error and success message banners on the submission form.
+ * Called before each save attempt to clear stale feedback.
+ *
+ * @returns {void}
+ */
 function clearMessages() {
   document.getElementById("submit-paper-error")?.classList.add("hidden");
   document.getElementById("submit-paper-success")?.classList.add("hidden");
 }
 
+/**
+ * Enables or disables the given button element to prevent double-submission
+ * while an async operation is in progress.
+ *
+ * @param {HTMLButtonElement|null} btn - The button element to update.
+ * @param {boolean} loading - Whether to disable (true) or re-enable (false) the button.
+ * @returns {void}
+ */
 function setLoading(btn, loading) {
   if (!btn) return;
   btn.disabled = loading;
 }
 
+/**
+ * Sets the value of a form input element identified by its DOM ID.
+ *
+ * @param {string} id - The DOM element ID of the target input.
+ * @param {string} value - The value to assign.
+ * @returns {void}
+ */
 function setVal(id, value) {
   const el = document.getElementById(id);
   if (el) el.value = value;
 }
 
+/**
+ * Escapes a string for safe insertion as HTML text content, preventing
+ * cross-site scripting (XSS) via user-supplied data.
+ *
+ * @param {string|null|undefined} s - The raw string to escape.
+ * @returns {string} HTML-escaped string.
+ */
 function escHtml(s) {
   const d = document.createElement("div");
   d.textContent = s ?? "";
   return d.innerHTML;
 }
 
+/**
+ * Escapes a string for safe use inside an HTML attribute value by replacing
+ * double-quote and less-than characters with their HTML entity equivalents.
+ *
+ * @param {string|null|undefined} s - The raw string to escape.
+ * @returns {string} Attribute-safe escaped string.
+ */
 function escAttr(s) {
   return String(s ?? "")
     .replace(/"/g, "&quot;")

@@ -25,7 +25,28 @@ from .schemas import (
 async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> DashboardStats:
     """Aggregate the per-user counters for the personal dashboard, scoped to one lab.
 
-    Lab scoping ensures the numbers in the header match the active lab context.
+    Computes the following metrics in a series of async DB queries:
+
+    - **total_papers_authored** — papers where ``Paper.author_ids`` contains
+      ``user_id`` within ``lab_id``.
+    - **pending_assignments** — reviewer assignments where ``accepted IS NULL``.
+    - **total_reviews_completed** / **avg_review_score** — submitted ``Review``
+      rows linked to this reviewer's assignments in the lab.
+    - **papers_in_review / accepted / rejected** — per-status counts of the
+      user's authored papers.
+    - **reviewer_points** — the ``LabMember.reviewer_point`` value for this
+      (user, lab) pair, defaulting to ``0.0``.
+
+    Lab scoping ensures the numbers in the header match the active lab context
+    when a user belongs to multiple labs.
+
+    Args:
+        db: An active async SQLAlchemy session.
+        user_id: The UUID of the user whose stats are being fetched.
+        lab_id: The UUID of the currently active lab used as the scope filter.
+
+    Returns:
+        A ``DashboardStats`` Pydantic model populated with all per-user counters.
     """
     uid = user_id
 
@@ -91,9 +112,30 @@ async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.
 async def get_recent_activities(
     db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID, limit: int = 10
 ) -> list[ActivityItem]:
-    """Build a unified timeline of the user's recent submissions, assignments, and reviews.
+    """Build a unified, reverse-chronological activity timeline for the user.
 
-    Each source is fetched independently then merged + sorted by timestamp desc.
+    Gathers events from four independent sources within the given lab:
+
+    1. **Submissions** — papers authored by ``user_id`` in ``lab_id``, ordered
+       by ``submitted_at`` / ``created_at``.
+    2. **Assignments** — reviewer assignments directed to ``user_id`` for papers
+       in ``lab_id``, annotated with acceptance status.
+    3. **Reviews** — ``Review`` rows submitted by ``user_id`` for papers in
+       ``lab_id``, ordered by ``submitted_at``.
+    4. **Extension decisions** — assignments where an extension was requested
+       by ``user_id`` and a decision (approved / declined) was recorded.
+
+    All four lists are merged in-memory and sorted descending by ``timestamp``
+    before the final ``limit`` is applied.
+
+    Args:
+        db: An active async SQLAlchemy session.
+        user_id: The UUID of the user whose activity is being fetched.
+        lab_id: The UUID of the currently active lab used as the scope filter.
+        limit: Maximum number of activity items to return (default ``10``).
+
+    Returns:
+        A list of at most ``limit`` ``ActivityItem`` objects sorted newest-first.
     """
     activities: list[ActivityItem] = []
 
@@ -231,8 +273,33 @@ async def get_recent_activities(
 async def get_user_papers(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> list[PaperRow]:
     """Return every paper the user is involved in within this lab (author or reviewer).
 
-    Guests only see their authored papers; reviewer rows are deduplicated by paper_id,
-    keeping the most relevant assignment by status priority.
+    Two sets of papers are collected and returned together:
+
+    - **Author papers** — any paper in ``lab_id`` where ``Paper.author_ids``
+      contains ``user_id``.  Each row carries co-author count, completed/
+      unevaluated review counts, and an ``all_reviews_done`` flag that gates
+      the author's ability to evaluate reviewers.
+    - **Reviewer papers** — papers assigned to ``user_id`` as a reviewer.
+      When the same paper has multiple assignments (e.g. after a resubmit),
+      the one with the highest-priority status is kept:
+      ``in_progress > pending > completed > declined``.
+
+    Guest lab members are excluded from the reviewer set and only receive
+    their authored papers.
+
+    The ``all_reviews_done`` flag considers only assignments created after the
+    paper's latest ``submitted_at`` timestamp so that assignments from previous
+    submission rounds do not interfere with the current round's evaluation gate.
+
+    Args:
+        db: An active async SQLAlchemy session.
+        user_id: The UUID of the user whose papers are being fetched.
+        lab_id: The UUID of the currently active lab used as the scope filter.
+
+    Returns:
+        A combined list of ``PaperRow`` objects, each tagged with ``role``
+        (``"author"`` or ``"reviewer"``) and all relevant assignment/deadline
+        metadata for reviewer rows.
     """
     rows: list[PaperRow] = []
 
@@ -453,7 +520,21 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUI
 # Admin stats
 # ---------------------------------------------------------------------------
 async def get_admin_stats(db: AsyncSession) -> AdminStats:
-    """System-wide counters for the admin dashboard (users, papers, labs, reviews, avg score)."""
+    """Compute system-wide aggregate counters for the admin dashboard.
+
+    Executes count queries against the ``users``, ``papers``, ``labs``, and
+    ``reviews`` tables, plus an average of ``Review.score`` and a count of
+    assignments that are still pending acceptance (``accepted IS NULL``).
+
+    Args:
+        db: An active async SQLAlchemy session.
+
+    Returns:
+        An ``AdminStats`` model containing ``total_users``, ``total_papers``,
+        ``total_labs``, ``total_reviews``, ``active_assignments``, and
+        ``avg_system_score`` (rounded to 2 decimal places, or ``0.0`` if no
+        reviews exist yet).
+    """
     users_count = (await db.execute(select(func.count()).select_from(User))).scalar() or 0
     papers_count = (await db.execute(select(func.count()).select_from(Paper))).scalar() or 0
     labs_count = (await db.execute(select(func.count()).select_from(Lab))).scalar() or 0
@@ -482,7 +563,27 @@ async def get_admin_stats(db: AsyncSession) -> AdminStats:
 # Lab director stats
 # ---------------------------------------------------------------------------
 async def get_lab_stats(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> LabStats | None:
-    """Return aggregated stats for the given lab (members, papers, reviews, avg score)."""
+    """Return aggregated stats for the given lab, intended for the lab director's view.
+
+    Computes:
+
+    - **lab_name** — fetched from the ``labs`` table.
+    - **lab_member_count** — number of ``LabMember`` rows for the lab.
+    - **lab_papers** — total papers submitted to this lab.
+    - **lab_reviews** — total ``Review`` rows linked to this lab's papers via
+      ``Assignment``.
+    - **lab_avg_score** — average ``Review.score`` across all reviews for this
+      lab, rounded to 2 decimal places (``0.0`` if none exist).
+
+    Args:
+        db: An active async SQLAlchemy session.
+        user_id: The UUID of the requesting user (reserved for future
+            per-director filtering; currently unused in the query logic).
+        lab_id: The UUID of the lab whose stats are being computed.
+
+    Returns:
+        A ``LabStats`` model, or ``None`` if no lab with ``lab_id`` exists.
+    """
     lab_q = await db.execute(select(Lab.name).where(Lab.lab_id == lab_id))
     lab_name = lab_q.scalar() or "Unknown Lab"
 

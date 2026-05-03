@@ -12,6 +12,7 @@ let _autoPoller = null;
 let _venueAbort = null;
 let _referenceAutoStartedPaperId = null;
 let _paperDetailsPreviousParent = null;
+let _empiricalManualRunning = false;
 
 export async function showPaperDetails(paperId) {
   stopAutoPoller();
@@ -155,10 +156,12 @@ function stopEmpiricalPolling() {
     clearInterval(_empiricalPollTimer);
     _empiricalPollTimer = null;
   }
+  _empiricalManualRunning = false;
 }
 
 function startEmpiricalPolling({ paperId, previousSignature = null, buttonEl = null, maxMs = 10 * 60 * 1000 }) {
   stopEmpiricalPolling();
+  _empiricalManualRunning = true;
 
   const startedAt = Date.now();
   const tick = async () => {
@@ -462,7 +465,9 @@ function startAutoPoller(paper) {
 
   // Initial status banners — sequential phrasing
   if (metaNeedsUpdate) setMetadataStatus("Extracting metadata from Overleaf…", "blue");
-  if (!empDone) setEmpiricalStatus(metaDone ? "Status: Running…" : "Status: Queued…", "blue", { disableRun: true });
+  if (!empDone && !_empiricalManualRunning) {
+    setEmpiricalStatus("Status: Not run", "blue", { disableRun: false });
+  }
   if (!refDone) setRefStatus(empDone ? "Status: Running…" : "Status: Queued…", "blue", { disableRun: false });
 
   const tick = async () => {
@@ -479,7 +484,9 @@ function startAutoPoller(paper) {
         setText("pd-keywords", p.keywords?.length ? p.keywords.join(", ") : "—");
         renderCoAuthors(p);
         setMetadataStatus("Metadata extracted.", "green");
-        setEmpiricalStatus("Status: Running…", "blue", { disableRun: true });
+        if (!empDone && !_empiricalManualRunning) {
+          setEmpiricalStatus("Status: Not run", "blue", { disableRun: false });
+        }
       }
 
       // Phase 2 — SIGSOFT (runs in parallel with metadata on backend; UI shows it after)
@@ -661,6 +668,7 @@ function renderEmpiricalCheck(results, hasOverleaf, paperId) {
     clone.addEventListener("click", async () => {
       clone.disabled = true;
       stopAutoPoller();
+      _empiricalManualRunning = true;
       setEmpiricalStatus("Status: Running…", "blue", { disableRun: true });
       const prevSig = signature(results);
       try {
@@ -668,6 +676,7 @@ function renderEmpiricalCheck(results, hasOverleaf, paperId) {
         setEmpiricalStatus("Status: Running…", "blue", { disableRun: true });
         startEmpiricalPolling({ paperId, previousSignature: prevSig, buttonEl: clone });
       } catch (err) {
+        _empiricalManualRunning = false;
         clone.disabled = false;
         setEmpiricalStatus(`Status: Failed to start — ${err.message || "unknown error"}`, "red", { disableRun: false });
       }
@@ -675,15 +684,14 @@ function renderEmpiricalCheck(results, hasOverleaf, paperId) {
   }
 
   if (!Array.isArray(results) || results.length === 0) {
-    const statusText = statusEl?.textContent || "";
-    if (/Status:\s*(Queued|Running)/i.test(statusText)) {
+    if (_empiricalManualRunning) {
       summaryEl.textContent = "Status: Running…";
       if (runBtn) runBtn.disabled = true;
     } else {
       summaryEl.textContent = "Not run yet. Click Re-run to start the SIGSOFT check.";
     }
     listEl.innerHTML = "";
-    if (!/Status:\s*(Queued|Running)/i.test(statusText)) {
+    if (!_empiricalManualRunning) {
       setEmpiricalStatus("Status: Not run", "blue", { disableRun: false });
     }
     return;

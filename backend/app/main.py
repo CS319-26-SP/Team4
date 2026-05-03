@@ -17,6 +17,15 @@ from app.api.v1.venues.router import router as venues_router
 
 
 def create_app() -> FastAPI:
+    """Create and configure the FastAPI application instance.
+
+    Registers CORS middleware to allow requests from the Vite frontend dev
+    server and mounts all versioned API routers under the ``/api/v1`` prefix.
+
+    Returns:
+        A fully configured :class:`fastapi.FastAPI` application ready to be
+        served by an ASGI server such as Uvicorn.
+    """
     app = FastAPI(title="BILSEN Review Automation API", version="0.1.0")
 
     # CORS — allow frontend dev server

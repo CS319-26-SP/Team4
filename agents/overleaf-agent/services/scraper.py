@@ -16,7 +16,23 @@ _SESSION_MAX_AGE = 3 * 86400  # 3 days
 
 
 async def _ensure_session_fresh(session_file: str | None = None) -> None:
-    """Validate the DB-backed session periodically; delete it if expired so scraping re-logs in."""
+    """Validate the database-backed session and delete it if it has expired.
+
+    Loads the stored session record and checks its age against the maximum
+    allowed session lifetime (_SESSION_MAX_AGE). When the session is stale,
+    a lightweight HTTP probe to ``/project`` is made to determine whether the
+    cookies are still accepted by Overleaf. The session is kept alive (its
+    timestamp is reset) on a successful probe, and deleted otherwise so that
+    the next scrape attempt triggers a fresh login.
+
+    Args:
+        session_file: Unused legacy parameter kept for backward-compatibility.
+            The session is always stored in the database, not a file.
+
+    Returns:
+        None. Side-effects only: may call ``touch_overleaf_session`` or
+        ``delete_overleaf_session``.
+    """
     record = await load_overleaf_session_record()
     if not record:
         return
@@ -49,7 +65,27 @@ os.makedirs(_DATA_DIR, exist_ok=True)
 
 
 async def _http_login_to_overleaf() -> list[dict]:
-    """Login via httpx (no browser) to avoid CAPTCHA. Returns cookies for Playwright."""
+    """Authenticate to Overleaf over plain HTTP without launching a browser.
+
+    Performs a two-step login flow using ``httpx``: first fetches the login
+    page to extract the CSRF token (trying several regex patterns because
+    Overleaf occasionally changes their HTML), then POSTs the credentials
+    together with the token. Cookies from the resulting session are converted
+    to the dict format expected by Playwright's ``context.add_cookies()``.
+
+    This approach avoids triggering Overleaf's CAPTCHA, which is more likely
+    when a headless Chromium instance is detected.
+
+    Returns:
+        A list of cookie dicts in Playwright format, each with keys ``name``,
+        ``value``, ``domain``, ``path``, ``httpOnly``, ``secure``, and
+        ``sameSite``.
+
+    Raises:
+        ValueError: If the CSRF token cannot be found in the login page HTML,
+            if the POST returns an HTTP 4xx/5xx status, or if the response
+            URL still contains "login" (indicating authentication was refused).
+    """
     headers = {
         "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -121,7 +157,29 @@ async def _http_login_to_overleaf() -> list[dict]:
 
 
 async def _login_to_overleaf(page: Page) -> None:
-    """Login to Overleaf using credentials from settings."""
+    """Authenticate to Overleaf by driving a real Playwright browser page.
+
+    Navigates the given page to the Overleaf login URL, fills in the email and
+    password fields from ``settings``, clicks the submit button, and waits for
+    the resulting redirect to resolve. If the browser ends up back on the login
+    page after the wait, the function attempts to diagnose the failure
+    (CAPTCHA, bad credentials, or another error message) and raises a
+    descriptive ``ValueError``.
+
+    This strategy is the fallback when HTTP login is unavailable. Running
+    without a ``DISPLAY`` environment variable means the browser is headless,
+    which increases the likelihood of a CAPTCHA being shown.
+
+    Args:
+        page: An active Playwright ``Page`` that will be navigated to the login
+            form and used to submit credentials.
+
+    Raises:
+        ValueError: If credentials are missing in settings, if a CAPTCHA is
+            detected in headless mode, or if the login page is still shown
+            after the submission completes (including when the page contains
+            explicit error text such as "incorrect" or "invalid").
+    """
     if not settings.overleaf_email or not settings.overleaf_password:
         raise ValueError("OVERLEAF_EMAIL and OVERLEAF_PASSWORD must be set in .env file")
 
@@ -194,6 +252,25 @@ async def _login_to_overleaf(page: Page) -> None:
 
 
 def parse_file_order(root_text: str) -> list[str]:
+    r"""Parse LaTeX inclusion commands to determine the logical file read order.
+
+    Scans the root document text for ``\input``, ``\include``, ``\import``,
+    and ``\subimport`` directives and returns the referenced file paths in the
+    order they appear. Each path is normalised so it always ends in ``.tex``.
+    Duplicate references are silently dropped (only the first occurrence is
+    kept).
+
+    Args:
+        root_text: The full text content of the root ``.tex`` file (typically
+            ``main.tex``). May be an empty string or ``None``-like value, in
+            which case an empty list is returned.
+
+    Returns:
+        An ordered list of ``.tex`` file paths (potentially including
+        subdirectory prefixes, e.g. ``"sections/intro.tex"``) extracted from
+        the inclusion commands, deduplicated and preserving first-occurrence
+        order.
+    """
     ordered: list[str] = []
     for m in re.finditer(r"\\(?:input|include)\{([^}]+)\}", root_text or ""):
         raw = m.group(1).strip()
@@ -213,6 +290,22 @@ def parse_file_order(root_text: str) -> list[str]:
 
 
 async def _ensure_file_tree_open(page: Page) -> bool:
+    """Ensure the Overleaf file-tree panel is visible, opening it if necessary.
+
+    Checks a set of known CSS selectors for the file-tree container. If a
+    container is found and visible, waits briefly for React to populate the
+    tree items and returns ``True``. If no container is visible, tries a set
+    of toggle-button selectors (e.g. a "Files" button) to reveal the panel,
+    then waits for tree items to appear.
+
+    Args:
+        page: Active Playwright ``Page`` with an Overleaf project loaded.
+
+    Returns:
+        ``True`` if the file tree is (or was successfully made) visible;
+        ``False`` if neither the container nor any toggle button could be
+        found or activated.
+    """
     tree_markers = [
         '[data-testid="file-tree-list"]',
         '[data-entity-id]',
@@ -266,7 +359,21 @@ async def _ensure_file_tree_open(page: Page) -> bool:
 
 
 async def _expand_all_folders(page: Page) -> None:
-    """Expand all collapsed folders to surface nested files in multi-file projects."""
+    """Expand all collapsed folders in the Overleaf file tree.
+
+    Iterates up to four times looking for ``[aria-expanded="false"]`` elements
+    inside the file-tree container and clicks each one to reveal its children.
+    After each pass the function waits briefly for the DOM to settle before
+    checking for remaining collapsed nodes.
+
+    Args:
+        page: Active Playwright ``Page`` with an Overleaf project and a visible
+            file-tree panel.
+
+    Returns:
+        None. Mutates the DOM state of ``page`` so that nested files become
+        accessible to subsequent selectors.
+    """
     for _ in range(4):
         collapsed = page.locator(
             '[role="tree"] [aria-expanded="false"], '
@@ -286,7 +393,24 @@ async def _expand_all_folders(page: Page) -> None:
 
 
 async def _read_full_editor_text(page: Page) -> str:
-    """Read the complete document from CM6/CM5 view state — not DOM, so all lines included."""
+    """Read the complete text of the currently open file from the CodeMirror editor.
+
+    Queries the editor's internal view-state object directly via JavaScript
+    evaluation to bypass the virtual rendering used by both CodeMirror 6 and
+    CodeMirror 5. This ensures the full document content is retrieved rather
+    than only the lines currently rendered in the viewport.
+
+    Falls back sequentially to DOM ``inner_text`` on ``.cm-content``,
+    ``.CodeMirror-code``, and finally a ``<textarea>`` ``input_value`` if
+    neither editor handle can be located.
+
+    Args:
+        page: Active Playwright ``Page`` with an Overleaf editor loaded.
+
+    Returns:
+        The full text content of the open document as a string. Returns an
+        empty string if no recognisable editor element can be found.
+    """
     text = await page.evaluate(
         """
         () => {
@@ -331,6 +455,24 @@ async def _read_full_editor_text(page: Page) -> str:
 
 
 async def _wait_for_editor_swap(page: Page, previous_text: str | None = None) -> str:
+    """Poll the editor until its content changes from ``previous_text`` and stabilises.
+
+    Waits for an editor element to be attached to the DOM, then repeatedly
+    reads the editor text at 300 ms intervals. Returns as soon as the content
+    has been stable (unchanged) for two consecutive rounds *and* differs from
+    ``previous_text``. Gives up and returns whatever text was last observed
+    after 20 polling rounds (~6 seconds).
+
+    Args:
+        page: Active Playwright ``Page`` with an Overleaf editor loaded.
+        previous_text: The text that was in the editor before the file switch
+            was triggered. Used to detect that the editor has actually swapped
+            to a new document. Pass ``None`` (default) to skip this check.
+
+    Returns:
+        The stabilised editor text string, or an empty string if no editor
+        content could be read within the polling window.
+    """
     selector = ".cm-content, .CodeMirror-code, textarea"
     await page.wait_for_selector(selector, state="attached", timeout=30000)
 
@@ -353,6 +495,28 @@ async def _wait_for_editor_swap(page: Page, previous_text: str | None = None) ->
 
 
 async def extract_project_files(page: Page) -> dict[str, str]:
+    """Scrape all LaTeX and BibTeX source files from the open Overleaf project.
+
+    Ensures the file tree is visible and fully expanded, then runs a series of
+    JavaScript strategies to enumerate every ``.tex`` and ``.bib`` file node
+    (skipping temp files, backups, and tilde-suffixed entries). For each file
+    node, the function tries a prioritised list of CSS selectors to click the
+    item in the tree, then waits for the editor to swap content before
+    capturing the full document text.
+
+    Files that cannot be clicked are skipped with a console warning. A
+    debug screenshot is saved to ``_DATA_DIR`` when the file tree appears
+    empty.
+
+    Args:
+        page: Active Playwright ``Page`` with an Overleaf project editor
+            loaded and authenticated.
+
+    Returns:
+        A dict mapping each file's display name (e.g. ``"main.tex"``,
+        ``"references.bib"``) to its full text content as extracted from the
+        CodeMirror editor.
+    """
     tree_opened = await _ensure_file_tree_open(page)
     if tree_opened:
         await _expand_all_folders(page)
@@ -470,6 +634,21 @@ async def extract_project_files(page: Page) -> dict[str, str]:
 
 
 def _pick_root_file(file_map: dict[str, str]) -> str:
+    """Identify the root LaTeX file in a multi-file project.
+
+    Applies a three-tier heuristic: first looks for any file whose name ends
+    with ``"main.tex"``; then scans file contents for the ``\documentclass``
+    command (which only appears in the root file); finally falls back to the
+    first key in ``file_map``.
+
+    Args:
+        file_map: Mapping of file name to file content for all discovered
+            project files.
+
+    Returns:
+        The file name (key in ``file_map``) most likely to be the root LaTeX
+        document. Defaults to ``"main.tex"`` when ``file_map`` is empty.
+    """
     for candidate in file_map:
         if candidate.endswith("main.tex"):
             return candidate
@@ -482,6 +661,27 @@ def _pick_root_file(file_map: dict[str, str]) -> str:
 
 
 def order_project_files(file_map: dict[str, str]) -> list[tuple[str, str]]:
+    r"""Sort project files into logical read order for review.
+
+    Deduplicates files with identical content (the scraper can encounter the
+    same file under multiple tree entries), then establishes a reading order
+    as follows:
+
+    1. The root file (identified by ``_pick_root_file``).
+    2. Files explicitly included via ``\input`` / ``\include`` / ``\import``
+       directives in the root, in the order they appear.
+    3. Any remaining ``.tex`` files not yet listed, in iteration order.
+    4. Non-``.tex`` files (e.g. ``.bib``) appended at the end.
+
+    Args:
+        file_map: Mapping of file name to file content for all discovered
+            project files, as returned by ``extract_project_files``.
+
+    Returns:
+        An ordered list of ``(file_name, content)`` tuples representing the
+        files in the logical reading sequence. Returns an empty list if
+        ``file_map`` is empty.
+    """
     if not file_map:
         return []
 
@@ -524,11 +724,35 @@ def order_project_files(file_map: dict[str, str]) -> list[tuple[str, str]]:
 
 
 async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None, BrowserContext | None]:
-    """
-    Scrape LaTeX content from Overleaf.
+    """Scrape all LaTeX source files from an Overleaf project URL.
+
+    Top-level entry point for the scraping pipeline. Launches a Chromium
+    browser, restores a saved session if one exists (to avoid re-authentication
+    and CAPTCHAs), navigates to ``url``, and triggers a browser-based login
+    if the page redirects to the Overleaf login or restricted-access screen.
+    After authentication the function delegates to ``extract_project_files``
+    and ``order_project_files`` to collect and sort the source files.
+
+    The browser and browser context are intentionally left open after this
+    function returns so that the caller can reuse the live ``page`` for
+    comment injection. Call ``cleanup_browser`` when done.
+
+    Args:
+        url: Full Overleaf project URL, e.g.
+            ``"https://www.overleaf.com/project/64abc123..."``.
 
     Returns:
-        tuple: (ordered_files, page, context) - Keep page and context alive for editing
+        A three-element tuple:
+
+        - ``ordered_files``: List of ``(file_name, content)`` tuples in
+          logical read order as produced by ``order_project_files``.
+        - ``page``: The live Playwright ``Page`` object (still authenticated).
+        - ``context``: The live Playwright ``BrowserContext`` object.
+
+    Raises:
+        ValueError: If credentials are required but not configured, if
+            authentication fails, if the editor does not load within the
+            timeout, or if no LaTeX content can be extracted from the page.
     """
     playwright = await async_playwright().start()
     # Use non-headless when a virtual/real display is available (bypasses Overleaf CAPTCHA).
@@ -631,7 +855,19 @@ async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None,
 
 
 async def cleanup_browser(page: Page | None, context: BrowserContext | None) -> None:
-    """Clean up browser resources."""
+    """Close a Playwright page and browser context, ignoring errors.
+
+    Intended to be called in a ``finally`` block after ``scrape_overleaf``
+    (or any function that returns a live ``page`` / ``context``) to ensure
+    browser resources are released even when earlier steps raised exceptions.
+
+    Args:
+        page: A Playwright ``Page`` to close, or ``None`` to skip.
+        context: A Playwright ``BrowserContext`` to close, or ``None`` to skip.
+
+    Returns:
+        None.
+    """
     if page:
         await page.close()
     if context:
