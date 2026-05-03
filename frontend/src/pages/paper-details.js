@@ -112,6 +112,8 @@ function renderPaper(paper) {
     aiReviewBtn.parentNode.replaceChild(freshBtn, aiReviewBtn);
     freshBtn.addEventListener("click", () => runAiReview(paper.paper_id, paper.overleaf_link, freshBtn));
 
+    freshBtn.style.display = paper.status === "review_done" ? "" : "none";
+
     resumeJobIfActive(paper.paper_id, freshBtn);
 
     const empDone = Array.isArray(paper.empirical_check_results) && paper.empirical_check_results.length > 0;

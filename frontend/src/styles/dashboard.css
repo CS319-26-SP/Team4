@@ -1905,8 +1905,16 @@ button.pdd-lab-item.active .pdd-lab-item-role {
   display: inline-flex; align-items: center; gap: 6px;
   background: var(--bg-input); border: 1px solid var(--border-input);
   border-radius: var(--radius-full); padding: 5px 14px; font-size: .82rem;
+  color: var(--text-primary);
 }
-.er-reviewer-chip.evaluated { opacity: .65; }
+.er-reviewer-chip.evaluated {
+  background: var(--gray-100); border-color: var(--gray-200);
+  color: var(--text-secondary);
+}
+[data-theme="dark"] .er-reviewer-chip.evaluated {
+  background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.12);
+  color: var(--text-secondary);
+}
 .er-done-badge {
   background: #d1fae5; color: #065f46; border-radius: var(--radius-full);
   padding: 1px 8px; font-size: .72rem; font-weight: 600; margin-left: 2px;
