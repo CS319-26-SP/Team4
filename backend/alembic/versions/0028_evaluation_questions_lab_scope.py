@@ -1,7 +1,7 @@
 """evaluation_questions: add lab_id + re-seed global defaults
 
-Revision ID: 0026_evaluation_questions_lab_scope
-Revises: 356d7f8954ef
+Revision ID: 0028
+Revises: 0027
 Create Date: 2026-05-03
 """
 from typing import Sequence, Union
@@ -9,8 +9,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID
 
-revision: str = "0026"
-down_revision: Union[str, None] = "356d7f8954ef"
+revision: str = "0028"
+down_revision: Union[str, None] = "0027"
 branch_labels = None
 depends_on = None
 
