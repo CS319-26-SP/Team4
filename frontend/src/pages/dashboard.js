@@ -1725,7 +1725,10 @@ function wireSubmitModal() {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 // ── Games hub ──────────────────────────────────────────────────────────────
-let gamesInitialised = { quiz: false, wordle: false };
+// Tracks which user_id the games were last initialised for. When the active
+// user changes (logout → login as someone else in the same tab), we force a
+// re-init so the previous user's grid / state isn't shown.
+let gamesInitialisedFor = { quiz: null, wordle: null };
 
 function initGamesHub() {
   // Wire tab switcher (only once)
@@ -1746,12 +1749,13 @@ function initGamesHub() {
 }
 
 function lazyInitGame(name) {
-  if (name === "quiz" && !gamesInitialised.quiz) {
-    gamesInitialised.quiz = true;
+  const currentUser = localStorage.getItem("r2r_user_id") || "anon";
+  if (name === "quiz" && gamesInitialisedFor.quiz !== currentUser) {
+    gamesInitialisedFor.quiz = currentUser;
     initQuiz();
   }
-  if (name === "wordle" && !gamesInitialised.wordle) {
-    gamesInitialised.wordle = true;
+  if (name === "wordle" && gamesInitialisedFor.wordle !== currentUser) {
+    gamesInitialisedFor.wordle = currentUser;
     initWordle();
   }
 }
