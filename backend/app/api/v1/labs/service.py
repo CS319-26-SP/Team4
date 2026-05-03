@@ -34,19 +34,23 @@ _MAX_CODE_RETRIES = 10
 
 
 def _generate_code() -> str:
+    """Generate a short, human-typeable invitation code from an unambiguous alphabet."""
     return "".join(secrets.choice(_CODE_ALPHABET) for _ in range(_CODE_LENGTH))
 
 
 def _generate_token() -> str:
+    """Generate a long URL-safe token for shareable invitation links."""
     return secrets.token_urlsafe(24)
 
 
 def _build_invite_url(token: str) -> str:
+    """Build the public join URL the recipient clicks from an email/share."""
     base = settings.frontend_base_url.rstrip("/")
     return f"{base}/join?token={token}"
 
 
 def _to_invitation_response(inv: LabInvitation) -> InvitationResponse:
+    """Serialize a LabInvitation row plus its derived invite URL and usability flag."""
     return InvitationResponse(
         id=inv.id,
         code=inv.code,
@@ -98,6 +102,7 @@ async def list_user_labs(
 # Lab overview / members / stats
 # ---------------------------------------------------------------------------
 async def get_lab_overview(db: AsyncSession, lab: Lab) -> LabResponse:
+    """Return the lab summary (name, member count, current director) for the lab header."""
     member_count = await _count_members(db, lab.lab_id)
 
     director_stmt = (
@@ -179,6 +184,12 @@ async def compute_user_workloads(
 
 
 async def list_lab_members(db: AsyncSession, lab_id: uuid.UUID) -> list[LabMemberResponse]:
+    """List members of a lab with director flag and live workload score.
+
+    Workload is computed globally (not lab-scoped) and persisted back onto the
+    LabMember row so other queries see fresh values.
+    """
+    # Collect member user_ids first so we can compute global workloads
     member_id_rows = (
         await db.execute(select(LabMember.user_id).where(LabMember.lab_id == lab_id))
     ).scalars().all()
@@ -266,6 +277,7 @@ async def update_lab_settings(
 
 
 async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
+    """Aggregate counts shown on the director dashboard cards (members, in-review, total, invites)."""
     member_count = await _count_members(db, lab_id)
     active_invitations = await _count_active_invitations(db, lab_id)
 
@@ -322,6 +334,7 @@ async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
 # ---------------------------------------------------------------------------
 
 def _derive_reviewer_status(a: Assignment, has_review: bool = False) -> str:
+    """Map an Assignment row to a single status label for the reviewer chip in the UI."""
     if a.accepted is None:
         if a.extension_requested and a.extension_approved is None:
             return "extension_requested"
@@ -404,6 +417,10 @@ def _compute_paper_display_status(
 async def get_lab_papers_detailed(
     db: AsyncSession, lab_id: uuid.UUID
 ) -> list[LabPaperOut]:
+    """Return all papers in the lab with reviewer roster, derived display status, and primary author.
+
+    Batches author and assignment lookups so the director's papers table renders in one round-trip.
+    """
     papers_q = await db.execute(
         select(Paper).where(Paper.lab_id == lab_id).order_by(Paper.created_at.desc())
     )
@@ -704,6 +721,7 @@ async def get_member_charts(
 
 
 async def _count_members(db: AsyncSession, lab_id: uuid.UUID) -> int:
+    """Return the number of LabMember rows for this lab."""
     stmt = select(func.count()).select_from(LabMember).where(LabMember.lab_id == lab_id)
     return int((await db.execute(stmt)).scalar_one())
 
@@ -733,6 +751,7 @@ async def _count_active_invitations(db: AsyncSession, lab_id: uuid.UUID) -> int:
 async def list_invitations(
     db: AsyncSession, lab_id: uuid.UUID
 ) -> list[InvitationResponse]:
+    """List every invitation ever issued for this lab (including revoked/expired) for the admin view."""
     stmt = (
         select(LabInvitation)
         .where(LabInvitation.lab_id == lab_id)
@@ -751,6 +770,7 @@ async def create_invitation(
     expires_in_days: int | None,
     member_type: str = "member",
 ) -> InvitationResponse:
+    """Create a new invitation, retrying on the rare code collision against the unique index."""
     expires_at: datetime | None = None
     if expires_in_days is not None:
         expires_at = datetime.now(timezone.utc) + timedelta(days=expires_in_days)
@@ -783,6 +803,7 @@ async def create_invitation(
 async def get_invitation_by_code(
     db: AsyncSession, code: str
 ) -> LabInvitation | None:
+    """Look up an invitation by its short user-typed code."""
     stmt = select(LabInvitation).where(LabInvitation.code == code)
     return (await db.execute(stmt)).scalar_one_or_none()
 
@@ -790,6 +811,7 @@ async def get_invitation_by_code(
 async def get_invitation_by_token(
     db: AsyncSession, token: str
 ) -> LabInvitation | None:
+    """Look up an invitation by its long URL token (from a shared link)."""
     stmt = select(LabInvitation).where(LabInvitation.token == token)
     return (await db.execute(stmt)).scalar_one_or_none()
 
@@ -797,6 +819,7 @@ async def get_invitation_by_token(
 async def is_user_member(
     db: AsyncSession, *, user_id: uuid.UUID, lab_id: uuid.UUID
 ) -> bool:
+    """True if the user has a LabMember row for this lab."""
     stmt = select(LabMember).where(
         LabMember.user_id == user_id, LabMember.lab_id == lab_id
     )
@@ -806,6 +829,7 @@ async def is_user_member(
 async def is_user_director(
     db: AsyncSession, *, user_id: uuid.UUID, lab_id: uuid.UUID
 ) -> bool:
+    """True if the user has a LabDirector row for this lab."""
     stmt = select(LabDirector).where(
         LabDirector.user_id == user_id, LabDirector.lab_id == lab_id
     )
@@ -813,10 +837,12 @@ async def is_user_director(
 
 
 async def get_lab(db: AsyncSession, lab_id: uuid.UUID) -> Lab | None:
+    """Fetch a Lab by primary key, or None."""
     return await db.get(Lab, lab_id)
 
 
 async def get_director_user(db: AsyncSession, lab_id: uuid.UUID) -> User | None:
+    """Return the User who currently holds the director seat of this lab."""
     stmt = (
         select(User)
         .join(LabDirector, LabDirector.user_id == User.user_id)

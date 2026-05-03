@@ -22,6 +22,7 @@ router = APIRouter()
 
 
 async def _build_user_response(db: AsyncSession, user: User) -> UserResponse:
+    """Bundle the User row with the list of labs they belong to for /me and /login responses."""
     labs = await service.load_user_labs(db, user.user_id)
     return UserResponse(
         user_id=user.user_id,
