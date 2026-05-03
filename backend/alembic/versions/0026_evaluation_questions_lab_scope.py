@@ -9,7 +9,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID
 
-revision: str = "0026_evaluation_questions_lab_scope"
+revision: str = "0026"
 down_revision: Union[str, None] = "356d7f8954ef"
 branch_labels = None
 depends_on = None
