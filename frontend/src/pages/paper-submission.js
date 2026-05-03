@@ -1,94 +1,311 @@
 // ---------------------------------------------------------------------------
 // paper-submission.js — "Submit Paper" dashboard section controller
-//
-// Wires the submit-paper form to the real backend:
-//   POST /auth/papers           — create draft (requires overleaf_link)
-//   PATCH /auth/papers/{id}/status — flip draft → submitted
-//   GET  /venues                — populate venue dropdown
 // ---------------------------------------------------------------------------
 import { apiRequest } from "../services/api.js";
-import {
-  createPaper,
-  updatePaperStatus,
-} from "./papers.js";
+import { createPaper, updatePaperStatus } from "./papers.js";
+import { getCurrentUser, resubmitPaper, uploadFeedbackFile } from "../services/lab-api.js";
 
 const _AGENT_BASE = import.meta.env.VITE_AGENT_BASE ?? "http://localhost:8001";
 
 let inited = false;
-let venuesLoaded = false;
+let venuesCache = null;
+
+// Lab members available as co-authors, and the currently selected ones
+let availableMembers = []; // [{user_id, full_name, email}] — excludes current user
+let selectedCoAuthors = []; // [{user_id, name, email}]
+
+// Resubmit-mode state
+let resubmitMode = false;
+let resubmitPaperId = null;
+let resubmitExcludeVenueId = null; // venue that rejected the paper
+let resubmitNextVersion = ""; // e.g. "v2.0"
+let pendingFeedbackFile = null;
 
 /** Called by dashboard.js whenever the Submit Paper section is shown. */
 export function showPaperSubmission() {
   if (!inited) {
     wireForm();
-    addCoAuthorRow();
     inited = true;
   }
-  if (!venuesLoaded) {
-    loadVenues();
-  }
+  // Reset to fresh-submit mode by default. prefillForResubmit (called right
+  // after navigation when the user clicked Resubmit) will toggle the mode
+  // back on and refill the form.
+  exitResubmitMode();
+  loadVenues();
+  loadMembers();
   clearMessages();
+  updateResubmitChrome();
 }
 
-// ── Venues ────────────────────────────────────────────────────────────────
+/**
+ * Switch the form into resubmit mode and pre-fill it from the rejected paper.
+ * Called from dashboard.js when the user clicks "Resubmit" on a rejected paper.
+ */
+export async function prefillForResubmit(paper) {
+  if (!inited) {
+    wireForm();
+    inited = true;
+  }
+  resubmitMode = true;
+  resubmitPaperId = paper.paper_id;
+  resubmitExcludeVenueId = paper.venue_id || null;
+  // Compute next version label for the banner
+  try {
+    const major =
+      parseInt(
+        String(paper.version || "v1.0")
+          .replace(/^v/i, "")
+          .split(".")[0],
+        10
+      ) || 1;
+    resubmitNextVersion = `v${major + 1}.0`;
+  } catch {
+    resubmitNextVersion = "v2.0";
+  }
+  pendingFeedbackFile = null;
 
-async function loadVenues() {
+  // Prefill text fields
+  setVal("sp-title", paper.title || "");
+  setVal("sp-overleaf", paper.overleaf_link || "");
+  setVal("sp-desc", paper.short_description || "");
+  setVal("sp-subject", paper.subject_area || "");
+  setVal(
+    "sp-keywords",
+    Array.isArray(paper.keywords) ? paper.keywords.join(", ") : paper.keywords || ""
+  );
+
+  // Reload venues with the rejected venue filtered out, then select something else
+  await loadVenues({ excludeVenueId: resubmitExcludeVenueId });
+  await loadMembers();
+  clearMessages();
+  updateResubmitChrome();
+}
+
+function exitResubmitMode() {
+  resubmitMode = false;
+  resubmitPaperId = null;
+  resubmitExcludeVenueId = null;
+  resubmitNextVersion = "";
+  pendingFeedbackFile = null;
+}
+
+// ── Venues ─────────────────────────────────────────────────────────────────
+
+async function loadVenues({ excludeVenueId = null } = {}) {
   const select = document.getElementById("sp-venue");
   if (!select) return;
   try {
-    const venues = await apiRequest("/venues");
-    for (const v of venues) {
+    // Always refetch — a newly-approved venue request must show up
+    // immediately the next time this page renders, so caching across
+    // page visits is wrong here.
+    venuesCache = await apiRequest("/venues");
+    // Reset
+    select.innerHTML = '<option value="">— None —</option>';
+    for (const v of venuesCache) {
+      if (excludeVenueId && String(v.venue_id) === String(excludeVenueId)) continue;
       const opt = document.createElement("option");
       opt.value = v.venue_id;
-      opt.textContent = v.name + (v.deadline ? ` (due ${v.deadline})` : "");
+      opt.textContent = v.name;
       select.appendChild(opt);
     }
-    venuesLoaded = true;
   } catch {
-    // Non-fatal — user can still submit without a venue.
+    // No active lab / unauthorized — drop any stale options from a
+    // previous session so a different user's venues don't appear here.
+    venuesCache = [];
+    select.innerHTML = '<option value="">— None —</option>';
   }
 }
 
-// ── Co-author rows ────────────────────────────────────────────────────────
+// ── Lab members ─────────────────────────────────────────────────────────────
 
-function addCoAuthorRow(prefill = { name: "", email: "" }) {
+async function loadMembers() {
+  try {
+    const [res, me] = await Promise.all([
+      apiRequest("/labs/current/directory"),
+      getCurrentUser().catch(() => null),
+    ]);
+    const currentUserId = me?.user_id ? String(me.user_id) : "";
+
+    const director = (res.members || []).find((m) => m.is_director);
+    selectedCoAuthors = selectedCoAuthors.filter((c) => !c.locked);
+    if (director && String(director.user_id) !== currentUserId) {
+      selectedCoAuthors.unshift({
+        user_id: director.user_id,
+        name: director.full_name || director.email,
+        email: director.email,
+        locked: true,
+      });
+    }
+
+    availableMembers = (res.members || []).filter(
+      (m) => String(m.user_id) !== currentUserId && !m.is_director
+    );
+    renderCoAuthorTags();
+    renderMemberPicker();
+  } catch {
+    availableMembers = [];
+    renderMemberPicker();
+  }
+}
+
+function renderMemberPicker() {
+  const pickerWrap = document.getElementById("sp-member-picker-wrap");
+  if (!pickerWrap) return;
+
+  const selectedIds = new Set(selectedCoAuthors.map((c) => c.user_id));
+  const unselected = availableMembers.filter((m) => !selectedIds.has(m.user_id));
+
+  pickerWrap.innerHTML = unselected.length
+    ? `<select id="sp-member-select" class="ld-input" style="flex:1;font-size:.82rem;">
+        <option value="">— Select a lab member —</option>
+        ${unselected.map((m) => `<option value="${escAttr(m.user_id)}">${escHtml(m.full_name || m.email)} &lt;${escHtml(m.email)}&gt;</option>`).join("")}
+       </select>
+       <button type="button" id="sp-coauthor-add" class="btn btn-ghost btn-sm" style="padding:2px 10px;white-space:nowrap;">+ Add</button>`
+    : `<span style="font-size:.82rem;color:var(--text-secondary);">All lab members added.</span>`;
+
+  document.getElementById("sp-coauthor-add")?.addEventListener("click", () => {
+    const sel = document.getElementById("sp-member-select");
+    if (!sel || !sel.value) return;
+    const member = availableMembers.find((m) => m.user_id === sel.value);
+    if (!member) return;
+    selectedCoAuthors.push({
+      user_id: member.user_id,
+      name: member.full_name || member.email,
+      email: member.email,
+    });
+    renderCoAuthorTags();
+    renderMemberPicker();
+  });
+}
+
+function renderCoAuthorTags() {
   const list = document.getElementById("sp-coauthors");
   if (!list) return;
-  const row = document.createElement("div");
-  row.className = "coauthor-row";
-  row.innerHTML = `
-    <input type="text"  class="ca-name"  placeholder="Full name" value="${escapeAttr(prefill.name)}" />
-    <input type="email" class="ca-email" placeholder="Email"    value="${escapeAttr(prefill.email)}" />
-    <button type="button" class="btn btn-ghost btn-sm ca-remove">×</button>
-  `;
-  row.querySelector(".ca-remove").addEventListener("click", () => row.remove());
-  list.appendChild(row);
+  if (!selectedCoAuthors.length) {
+    list.innerHTML =
+      '<span style="font-size:.8rem;color:var(--text-secondary);">No co-authors added.</span>';
+    return;
+  }
+  list.innerHTML = selectedCoAuthors
+    .map(
+      (ca, idx) => `
+    <div class="coauthor-row" style="display:flex;align-items:center;gap:8px;padding:4px 0;">
+      <span style="font-size:.83rem;flex:1;">${escHtml(ca.name)} <span style="color:var(--text-secondary);">&lt;${escHtml(ca.email)}&gt;</span></span>
+      ${
+        ca.locked
+          ? `<span style="font-size:.75rem;color:var(--text-secondary);white-space:nowrap;">Lab Director</span>`
+          : `<button type="button" class="btn btn-ghost btn-sm ca-remove" data-idx="${idx}" style="padding:1px 6px;color:#ef4444;">×</button>`
+      }
+    </div>`
+    )
+    .join("");
+
+  list.querySelectorAll(".ca-remove").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = parseInt(btn.dataset.idx, 10);
+      selectedCoAuthors.splice(idx, 1);
+      renderCoAuthorTags();
+      renderMemberPicker();
+    });
+  });
 }
 
 function collectCoAuthors() {
-  return Array.from(document.querySelectorAll("#sp-coauthors .coauthor-row"))
-    .map((row) => ({
-      name:  row.querySelector(".ca-name").value.trim(),
-      email: row.querySelector(".ca-email").value.trim(),
-    }))
-    .filter((ca) => ca.name && ca.email);
+  return selectedCoAuthors.map((ca) => ({
+    user_id: ca.user_id ?? null,
+    name: ca.name,
+    email: ca.email,
+  }));
 }
 
-// ── Form wiring ───────────────────────────────────────────────────────────
+// ── Resubmit-only UI chrome (banner, AI rec button, feedback PDF input) ───
+function ensureResubmitChrome() {
+  const form = document.getElementById("submit-paper-form");
+  if (!form) return null;
+  let wrap = document.getElementById("sp-resubmit-extras");
+  if (wrap) return wrap;
+
+  wrap = document.createElement("div");
+  wrap.id = "sp-resubmit-extras";
+  wrap.className = "hidden";
+  wrap.style.cssText = "margin-bottom:14px;";
+  wrap.innerHTML = `
+    <div id="sp-resubmit-banner" class="form-success" style="margin-bottom:14px;">
+      Resubmitting — version will be bumped to <strong id="sp-resubmit-next-version"></strong>. Please pick a different venue.
+    </div>
+    <div class="form-row" style="grid-template-columns:1fr 1fr;gap:12px;">
+      <div class="form-field">
+        <span class="form-label">AI Venue Recommendation</span>
+        <button type="button" id="sp-ai-rec-btn" class="btn btn-secondary" style="width:auto;">✨ Suggest venues</button>
+      </div>
+      <div class="form-field">
+        <span class="form-label">Reviewer Feedback PDF</span>
+        <input type="file" id="sp-feedback-pdf" accept="application/pdf" />
+        <span id="sp-feedback-pdf-info" style="font-size:.78rem;color:var(--text-secondary);margin-top:4px;display:block;"></span>
+      </div>
+    </div>
+  `;
+  // Insert at top of form
+  form.insertBefore(wrap, form.firstChild);
+
+  document.getElementById("sp-ai-rec-btn")?.addEventListener("click", () => {
+    const btn = document.getElementById("sp-ai-rec-btn");
+    if (!btn) return;
+    btn.disabled = true;
+    const orig = btn.textContent;
+    btn.textContent = "Coming soon…";
+    setTimeout(() => {
+      btn.textContent = orig;
+      btn.disabled = false;
+    }, 1500);
+  });
+
+  document.getElementById("sp-feedback-pdf")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0] || null;
+    pendingFeedbackFile = file;
+    const info = document.getElementById("sp-feedback-pdf-info");
+    if (info) info.textContent = file ? `Selected: ${file.name}` : "";
+  });
+
+  return wrap;
+}
+
+function updateResubmitChrome() {
+  const wrap = ensureResubmitChrome();
+  if (!wrap) return;
+  wrap.classList.toggle("hidden", !resubmitMode);
+  const v = document.getElementById("sp-resubmit-next-version");
+  if (v) v.textContent = resubmitNextVersion;
+  const submitBtn = document.getElementById("sp-submit");
+  if (submitBtn) submitBtn.textContent = resubmitMode ? "Resubmit Paper" : "Submit for Review";
+}
+
+// ── Form wiring ─────────────────────────────────────────────────────────────
 
 function wireForm() {
-  document.getElementById("sp-coauthor-add")?.addEventListener("click", () => addCoAuthorRow());
   document.getElementById("sp-overleaf")?.addEventListener("blur", fetchFromOverleaf);
+
+  const coauthorsEl = document.getElementById("sp-coauthors");
+  if (coauthorsEl && !document.getElementById("sp-member-picker-wrap")) {
+    const wrap = document.createElement("div");
+    wrap.id = "sp-member-picker-wrap";
+    wrap.style.cssText = "display:flex;gap:6px;align-items:center;margin-bottom:6px;";
+    coauthorsEl.parentElement.insertBefore(wrap, coauthorsEl);
+  }
+
+  const staticAddBtn = document.getElementById("sp-coauthor-add");
+  if (staticAddBtn && !staticAddBtn.closest("#sp-member-picker-wrap")) {
+    staticAddBtn.style.display = "none";
+  }
 
   const form = document.getElementById("submit-paper-form");
   form?.addEventListener("submit", (e) => {
     e.preventDefault();
-    handleSave({ submit: true });
+    handleSave();
   });
 
-  document.getElementById("sp-save-draft")?.addEventListener("click", () => {
-    handleSave({ submit: false });
-  });
+  ensureResubmitChrome();
+  renderCoAuthorTags();
 }
 
 async function fetchFromOverleaf() {
@@ -158,30 +375,42 @@ function readFormPayload() {
 
   const overleaf_link = document.getElementById("sp-overleaf").value.trim();
   if (!overleaf_link) throw new Error("Overleaf link is required");
-  if (!overleaf_link.startsWith("https://www.overleaf.com/")) {
+  if (!/^https?:\/\/([a-z0-9-]+\.)*overleaf\.com\//i.test(overleaf_link)) {
     throw new Error("Please enter a valid Overleaf URL (https://www.overleaf.com/...)");
   }
 
   const keywordsRaw = document.getElementById("sp-keywords").value.trim();
   const venueId = document.getElementById("sp-venue").value || null;
 
+  if (
+    resubmitMode &&
+    resubmitExcludeVenueId &&
+    venueId &&
+    String(venueId) === String(resubmitExcludeVenueId)
+  ) {
+    throw new Error("Please pick a different venue from the one that rejected the paper.");
+  }
+
   return {
     title,
     overleaf_link,
     short_description: document.getElementById("sp-desc").value.trim() || null,
-    subject_area:      document.getElementById("sp-subject").value.trim() || null,
-    keywords:          keywordsRaw ? keywordsRaw.split(",").map((k) => k.trim()).filter(Boolean) : null,
-    venue_id:          venueId,
-    use_ai:            document.getElementById("sp-use-ai").checked,
-    co_authors:        collectCoAuthors(),
+    subject_area: document.getElementById("sp-subject").value.trim() || null,
+    keywords: keywordsRaw
+      ? keywordsRaw
+          .split(",")
+          .map((k) => k.trim())
+          .filter(Boolean)
+      : null,
+    venue_id: venueId,
+    use_ai: false,
+    co_authors: collectCoAuthors(),
   };
 }
 
-async function handleSave({ submit }) {
+async function handleSave() {
   clearMessages();
-  const btn = submit
-    ? document.getElementById("sp-submit")
-    : document.getElementById("sp-save-draft");
+  const btn = document.getElementById("sp-submit");
 
   let payload;
   try {
@@ -193,15 +422,38 @@ async function handleSave({ submit }) {
 
   setLoading(btn, true);
   try {
-    const paper = await createPaper(payload);
-
-    if (submit) {
+    if (resubmitMode && resubmitPaperId) {
+      const resubmitPayload = {
+        title: payload.title,
+        overleaf_link: payload.overleaf_link,
+        short_description: payload.short_description,
+        subject_area: payload.subject_area,
+        keywords: payload.keywords,
+        venue_id: payload.venue_id,
+        co_authors: payload.co_authors,
+      };
+      const updated = await resubmitPaper(resubmitPaperId, resubmitPayload);
+      if (pendingFeedbackFile) {
+        try {
+          await uploadFeedbackFile(updated.paper_id, pendingFeedbackFile);
+        } catch (err) {
+          showError(
+            `Paper resubmitted, but feedback PDF upload failed: ${err.message || "unknown error"}`
+          );
+          // continue anyway — keep the resubmitted paper, surface notice
+        }
+      }
+      // Resubmit endpoint already sets status to awaiting_assignment — no extra PATCH needed.
+      showSuccess(
+        `Paper resubmitted as ${updated.version}. Coordinator will assign new reviewers.`
+      );
+      exitResubmitMode();
+      updateResubmitChrome();
+    } else {
+      const paper = await createPaper(payload);
       await updatePaperStatus(paper.paper_id, "pending_coordinator_approval");
       showSuccess("Paper submitted for coordinator approval.");
-    } else {
-      showSuccess("Draft saved.");
     }
-
     window.dispatchEvent(new CustomEvent("papers-updated"));
     resetForm();
   } catch (err) {
@@ -213,13 +465,16 @@ async function handleSave({ submit }) {
 
 function resetForm() {
   document.getElementById("submit-paper-form")?.reset();
-  const list = document.getElementById("sp-coauthors");
-  if (list) list.innerHTML = "";
-  addCoAuthorRow();
+  selectedCoAuthors = [];
+  pendingFeedbackFile = null;
+  const info = document.getElementById("sp-feedback-pdf-info");
+  if (info) info.textContent = "";
+  renderCoAuthorTags();
+  renderMemberPicker();
   setFetchStatus("", "");
 }
 
-// ── UI helpers ────────────────────────────────────────────────────────────
+// ── UI helpers ──────────────────────────────────────────────────────────────
 
 function showError(msg) {
   const el = document.getElementById("submit-paper-error");
@@ -245,6 +500,19 @@ function setLoading(btn, loading) {
   btn.disabled = loading;
 }
 
-function escapeAttr(s) {
-  return String(s ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+function setVal(id, value) {
+  const el = document.getElementById(id);
+  if (el) el.value = value;
+}
+
+function escHtml(s) {
+  const d = document.createElement("div");
+  d.textContent = s ?? "";
+  return d.innerHTML;
+}
+
+function escAttr(s) {
+  return String(s ?? "")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;");
 }

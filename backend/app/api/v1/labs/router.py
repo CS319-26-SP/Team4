@@ -13,11 +13,19 @@ from app.api.v1.labs.schemas import (
     JoinByCodeRequest,
     JoinByTokenRequest,
     JoinResponse,
+    LabChartsResponse,
     LabMembersList,
     LabPaperOut,
     LabResponse,
+    LabInfoUpdate,
+    LabSettingsResponse,
+    LabSettingsUpdate,
     LabStatsResponse,
+    MemberChartsResponse,
+    MemberDirectory,
+    MemberDirectoryEntry,
     MyLabsList,
+    UpdateMemberTypeRequest,
 )
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
@@ -55,6 +63,62 @@ async def get_current_lab(
     return await service.get_lab_overview(db, lab)
 
 
+@router.patch("/current/info", response_model=LabResponse)
+async def update_lab_info(
+    body: LabInfoUpdate,
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    return await service.update_lab_info(
+        db, lab,
+        name=body.name,
+        university=body.university,
+        department=body.department,
+        research_area=body.research_area,
+        website=body.website,
+    )
+
+
+@router.get("/current/directory", response_model=MemberDirectory)
+async def get_lab_directory(
+    lab: Lab = Depends(get_active_lab),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Return name + email for every lab member — accessible to all members.
+
+    Used by the co-author picker on the paper submission form.
+    """
+    from sqlalchemy import select
+    from app.models.lab import LabDirector, LabMember
+    from app.models.user import User as UserModel
+
+    director_id_row = (await db.execute(
+        select(LabDirector.user_id).where(LabDirector.lab_id == lab.lab_id)
+    )).scalar_one_or_none()
+
+    rows = (
+        await db.execute(
+            select(UserModel.user_id, UserModel.full_name, UserModel.email, LabMember.member_type)
+            .join(LabMember, LabMember.user_id == UserModel.user_id)
+            .where(LabMember.lab_id == lab.lab_id)
+            .order_by(UserModel.full_name)
+        )
+    ).all()
+    return MemberDirectory(
+        members=[
+            MemberDirectoryEntry(
+                user_id=uid,
+                full_name=full_name,
+                email=email,
+                member_type=member_type,
+                is_director=(uid == director_id_row),
+            )
+            for uid, full_name, email, member_type in rows
+        ]
+    )
+
+
 # lab member
 @router.get("/current/members", response_model=LabMembersList)
 async def list_members(
@@ -80,6 +144,25 @@ async def get_stats(
 ):
     stats = await service.get_lab_stats(db, lab.lab_id)
     return LabStatsResponse(**stats)
+
+
+@router.get("/current/charts", response_model=LabChartsResponse)
+async def get_lab_charts(
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    data = await service.get_lab_charts(db, lab.lab_id)
+    return LabChartsResponse(**data)
+
+
+@router.get("/current/members/{user_id}/charts", response_model=MemberChartsResponse)
+async def get_member_charts(
+    user_id: uuid.UUID,
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    data = await service.get_member_charts(db, lab.lab_id, user_id)
+    return MemberChartsResponse(**data)
 
 
 # ---------------------------------------------------------------------------
@@ -111,6 +194,7 @@ async def create_invitation(
         created_by=user.user_id,
         max_uses=body.max_uses,
         expires_in_days=body.expires_in_days,
+        member_type=body.member_type,
     )
 
 
@@ -166,6 +250,41 @@ async def remove_member(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.patch("/current/members/{user_id}/role", status_code=status.HTTP_200_OK)
+async def change_member_role(
+    user_id: uuid.UUID,
+    body: UpdateMemberTypeRequest,
+    lab: Lab = Depends(get_current_director_lab),
+    caller: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+):
+    if user_id == caller.user_id:
+        raise HTTPException(status_code=400, detail="You cannot change your own role")
+    if await service.is_user_director(db, user_id=user_id, lab_id=lab.lab_id):
+        raise HTTPException(status_code=400, detail="Cannot change the director's role")
+    ok = await service.update_member_type(db, lab_id=lab.lab_id, user_id=user_id, member_type=body.member_type)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Member not found")
+    return {"member_type": body.member_type}
+
+
+@router.get("/current/settings", response_model=LabSettingsResponse)
+async def get_settings(
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    return await service.get_lab_settings(db, lab.lab_id)
+
+
+@router.patch("/current/settings", response_model=LabSettingsResponse)
+async def update_settings(
+    body: LabSettingsUpdate,
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    return await service.update_lab_settings(db, lab.lab_id, body.max_review_count)
+
+
 # ---------------------------------------------------------------------------
 # Join flow — any authenticated user (preview is public)
 # ---------------------------------------------------------------------------
@@ -193,6 +312,7 @@ async def preview_invitation(
         lab_name=lab.name,
         director_name=director.full_name if director else None,
         is_usable=invitation.is_usable,
+        member_type=invitation.member_type,
     )
 
 
@@ -216,9 +336,17 @@ async def _join_via_invitation(
             status_code=status.HTTP_409_CONFLICT,
             detail="You are already a member of this lab",
         )
-    lab, joined_at = await service.accept_invitation(
+    accepted = await service.accept_invitation(
         db, invitation=invitation, user_id=user.user_id
     )
+    if accepted is None:
+        # Lost the race against a concurrent joiner, or the invitation was
+        # revoked / expired between the is_usable check and the claim.
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="This invitation is no longer usable",
+        )
+    lab, joined_at = accepted
     return JoinResponse(lab_id=lab.lab_id, lab_name=lab.name, joined_at=joined_at)
 
 

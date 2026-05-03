@@ -2,11 +2,13 @@
 // welcome.js — Welcome Landing Page Controller
 // ---------------------------------------------------------------------------
 
-import SplitType from 'split-type';
-import Lenis from 'lenis';
+import SplitType from "split-type";
+import Lenis from "lenis";
+import { registerCoordinator } from "../services/auth.js";
 
 let lenisInstance = null;
 let rafId = null;
+let _onLoginClick = null;
 
 /**
  * Initialize the Welcome Page
@@ -14,6 +16,7 @@ let rafId = null;
  *                                Called with a mode string: "reviewer" or "coordinator".
  */
 export function initWelcomePage(onLoginClick) {
+  _onLoginClick = onLoginClick;
   const welcomePage = document.getElementById("welcome-page");
   if (!welcomePage) return;
 
@@ -66,11 +69,11 @@ function initScrollAnimations() {
       opacity: 0,
       duration: 0.45,
       stagger: 0.08,
-      ease: "power2.out"
+      ease: "power2.out",
     });
 
     // Sub-elements with abstract scroll-fade class
-    gsap.utils.toArray(".scroll-fade").forEach(el => {
+    gsap.utils.toArray(".scroll-fade").forEach((el) => {
       if (el.classList.contains("feature-card")) return; // Already handled
       gsap.from(el, {
         scrollTrigger: {
@@ -80,11 +83,13 @@ function initScrollAnimations() {
         y: 18,
         opacity: 0,
         duration: 0.45,
-        ease: "power2.out"
+        ease: "power2.out",
       });
     });
   } else {
-    document.querySelectorAll(".scroll-fade, .feature-card").forEach(el => el.style.opacity = 1);
+    document
+      .querySelectorAll(".scroll-fade, .feature-card")
+      .forEach((el) => (el.style.opacity = 1));
   }
 }
 
@@ -99,9 +104,17 @@ function playIntroSequence() {
 
     tl.from(".welcome-logo", { y: -16, opacity: 0, duration: 0.4 })
       .from(".welcome-nav-links", { y: -16, opacity: 0, duration: 0.4 }, "-=0.3")
-      .from(titleTargets, { y: 50, opacity: 0, duration: 0.55, stagger: 0.06, ease: "power3.out" }, "-=0.2")
+      .from(
+        titleTargets,
+        { y: 50, opacity: 0, duration: 0.55, stagger: 0.06, ease: "power3.out" },
+        "-=0.2"
+      )
       .from(".eyebrow", { opacity: 0, duration: 0.3 }, "-=0.5")
-      .from(".hero-subtitle, .hero-features li", { y: 16, opacity: 0, duration: 0.45, stagger: 0.05 }, "-=0.4")
+      .from(
+        ".hero-subtitle, .hero-features li",
+        { y: 16, opacity: 0, duration: 0.45, stagger: 0.05 },
+        "-=0.4"
+      )
       .from(".request-form-section", { x: 30, opacity: 0, duration: 0.55 }, "-=0.5");
   }
 }
@@ -111,12 +124,12 @@ function playIntroSequence() {
  */
 function attachNavListeners(welcomePage, onLoginClick) {
   // Smooth scroll anchors using Lenis
-  document.querySelectorAll('a.nav-link').forEach(anchor => {
+  document.querySelectorAll("a.nav-link").forEach((anchor) => {
     const fresh = anchor.cloneNode(true);
     anchor.parentNode.replaceChild(fresh, anchor);
-    fresh.addEventListener('click', function (e) {
+    fresh.addEventListener("click", function (e) {
       e.preventDefault();
-      const targetId = this.getAttribute('href');
+      const targetId = this.getAttribute("href");
       if (lenisInstance) {
         lenisInstance.scrollTo(targetId, { offset: -50 });
       }
@@ -152,7 +165,7 @@ function transitionToAuth(welcomePage, callback) {
       ease: "power2.in",
       onComplete: () => {
         cleanupAndExit(welcomePage, callback);
-      }
+      },
     });
   } else {
     cleanupAndExit(welcomePage, callback);
@@ -161,7 +174,7 @@ function transitionToAuth(welcomePage, callback) {
 
 function cleanupAndExit(welcomePage, callback) {
   welcomePage.classList.add("hidden");
-  
+
   // Clean up lenis scroll lock for the rest of the application
   if (lenisInstance) {
     lenisInstance.destroy();
@@ -170,7 +183,7 @@ function cleanupAndExit(welcomePage, callback) {
   if (rafId) {
     cancelAnimationFrame(rafId);
   }
-  
+
   if (callback) callback();
 }
 
@@ -182,25 +195,34 @@ function attachFormListener() {
   const alertBox = document.getElementById("welcome-form-alert");
   if (!form || !alertBox) return;
 
-  form.addEventListener("submit", (e) => {
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
 
     const fields = {
-      name:       document.getElementById("req-name")?.value.trim(),
-      title:      document.getElementById("req-title")?.value,
-      email:      document.getElementById("req-email")?.value.trim(),
-      password:   document.getElementById("req-password")?.value,
-      confirm:    document.getElementById("req-confirm")?.value,
-      uni:        document.getElementById("req-uni")?.value.trim(),
+      name: document.getElementById("req-name")?.value.trim(),
+      title: document.getElementById("req-title")?.value,
+      email: document.getElementById("req-email")?.value.trim(),
+      password: document.getElementById("req-password")?.value,
+      confirm: document.getElementById("req-confirm")?.value,
+      uni: document.getElementById("req-uni")?.value.trim(),
       department: document.getElementById("req-department")?.value.trim(),
-      lab:        document.getElementById("req-lab")?.value.trim(),
-      area:       document.getElementById("req-area")?.value.trim(),
-      team:       document.getElementById("req-team")?.value,
-      website:    document.getElementById("req-website")?.value.trim(),
-      notes:      document.getElementById("req-notes")?.value.trim(),
+      lab: document.getElementById("req-lab")?.value.trim(),
+      area: document.getElementById("req-area")?.value.trim(),
+      website: document.getElementById("req-website")?.value.trim(),
+      notes: document.getElementById("req-notes")?.value.trim(),
     };
 
-    const required = ["name", "title", "email", "password", "confirm", "uni", "department", "lab", "area", "team"];
+    const required = [
+      "name",
+      "title",
+      "email",
+      "password",
+      "confirm",
+      "uni",
+      "department",
+      "lab",
+      "area",
+    ];
     for (const key of required) {
       if (!fields[key]) {
         showAlert(alertBox, "Please fill in all required fields.", "error");
@@ -222,23 +244,42 @@ function attachFormListener() {
     if (span) span.textContent = "Sending...";
     btn.disabled = true;
 
-    // TODO: POST to /labs/request once backend exposes the endpoint.
-    setTimeout(() => {
-      showAlert(alertBox, "Lab request submitted. An administrator will review it shortly.", "success");
+    try {
+      await registerCoordinator({
+        full_name: fields.name,
+        email: fields.email,
+        password: fields.password,
+        title: fields.title,
+        university: fields.uni,
+        department: fields.department,
+        lab_name: fields.lab,
+        research_area: fields.area,
+        website: fields.website || null,
+        notes: fields.notes || null,
+      });
       form.reset();
+      showAlert(alertBox, "Lab registered! You can now log in.", "success");
+      setTimeout(() => {
+        const welcomePage = document.getElementById("welcome-page");
+        if (welcomePage && _onLoginClick) {
+          transitionToAuth(welcomePage, () => _onLoginClick("coordinator"));
+        }
+      }, 1800);
+    } catch (err) {
+      showAlert(alertBox, err.message || "Something went wrong. Please try again.", "error");
       if (span) span.textContent = originalText;
       btn.disabled = false;
-    }, 1500);
+    }
   });
 }
 
 function showAlert(el, msg, type) {
   el.textContent = msg;
-  el.className = ""; 
+  el.className = "";
   el.classList.add(type);
   if (type === "success") {
-    setTimeout(() => { el.classList.add("hidden"); }, 5000);
+    setTimeout(() => {
+      el.classList.add("hidden");
+    }, 5000);
   }
 }
-
-

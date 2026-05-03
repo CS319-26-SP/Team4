@@ -4,10 +4,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.auth import service
 from app.api.v1.auth.schemas import (
     CoordinatorRegisterRequest,
+    ForgotPasswordRequest,
     LoginRequest,
     MessageResponse,
     RegisterRequest,
     ResendVerificationRequest,
+    ResetPasswordRequest,
     TokenResponse,
     UserResponse,
     VerifyEmailRequest,
@@ -20,6 +22,7 @@ router = APIRouter()
 
 
 async def _build_user_response(db: AsyncSession, user: User) -> UserResponse:
+    """Bundle the User row with the list of labs they belong to for /me and /login responses."""
     labs = await service.load_user_labs(db, user.user_id)
     return UserResponse(
         user_id=user.user_id,
@@ -29,6 +32,7 @@ async def _build_user_response(db: AsyncSession, user: User) -> UserResponse:
         is_email_verified=user.is_email_verified,
         full_name=user.full_name,
         bilkent_id=user.bilkent_id,
+        created_at=user.created_at,
         labs=labs,
     )
 
@@ -66,27 +70,53 @@ async def register_coordinator(
     body: CoordinatorRegisterRequest,
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Create a LAB_DIRECTOR user and their lab in a single transaction.
-    Sends a verification email — user must verify before logging in."""
+    """Submit a pending lab request for system-admin approval.
+
+    Nothing is created in users/labs until an admin approves the request
+    via the /admin endpoints. On approval, the User + Lab + LabDirector
+    rows are inserted and a verification email is sent to the coordinator.
+    """
     if await service.get_user_by_email(db, body.email):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A user with this email already exists",
+        )
+    if await service.has_pending_lab_request_for_email(db, body.email):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A lab request with this email is already pending admin review",
         )
     if await service.get_lab_by_name(db, body.lab_name):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A lab with this name already exists",
         )
+    if await service.has_pending_lab_request_for_lab_name(db, body.lab_name):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A lab request with this name is already pending admin review",
+        )
 
-    await service.create_coordinator_with_lab(
+    await service.create_lab_request(
         db,
         email=body.email,
         password=body.password,
         full_name=body.full_name,
         lab_name=body.lab_name,
+        title=body.title,
+        university=body.university,
+        department=body.department,
+        research_area=body.research_area,
+        team_size=body.team_size,
+        website=body.website,
+        notes=body.notes,
     )
-    return MessageResponse(detail="Lab created. Please check your email to verify your account.")
+    return MessageResponse(
+        detail=(
+            "Lab request submitted. An administrator will review it shortly. "
+            "You'll receive a verification email once your request is approved."
+        )
+    )
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -98,11 +128,12 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db_session)):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
-    if not user.is_email_verified:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Please verify your email before logging in",
-        )
+    # Email verification bypassed
+    # if not user.is_email_verified:
+    #     raise HTTPException(
+    #         status_code=status.HTTP_403_FORBIDDEN,
+    #         detail="Please verify your email before logging in",
+    #     )
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -137,6 +168,25 @@ async def verify_email(body: VerifyEmailRequest, db: AsyncSession = Depends(get_
             detail="Invalid or expired verification token",
         )
     return MessageResponse(detail="Email verified successfully. You can now log in.")
+
+
+@router.post("/forgot-password", response_model=MessageResponse)
+async def forgot_password(body: ForgotPasswordRequest, db: AsyncSession = Depends(get_db_session)):
+    """Send a password-reset link. Always returns 200 to prevent email enumeration."""
+    await service.forgot_password(db, body.email)
+    return MessageResponse(detail="If an account with that email exists, a reset link has been sent.")
+
+
+@router.post("/reset-password", response_model=MessageResponse)
+async def reset_password(body: ResetPasswordRequest, db: AsyncSession = Depends(get_db_session)):
+    """Reset password using a valid token from the reset email."""
+    success = await service.reset_password(db, body.token, body.new_password)
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token",
+        )
+    return MessageResponse(detail="Password updated successfully. You can now log in.")
 
 
 @router.post("/resend-verification", response_model=MessageResponse)

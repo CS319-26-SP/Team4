@@ -13,7 +13,6 @@ from app.models.user import User
 from .schemas import (
     ActivityItem,
     AdminStats,
-    BadgeInfo,
     DashboardStats,
     LabStats,
     PaperRow,
@@ -21,75 +20,32 @@ from .schemas import (
 
 
 # ---------------------------------------------------------------------------
-# Badge calculation
-# ---------------------------------------------------------------------------
-REVIEWER_BADGES = [
-    (0,   "Newcomer",     1, "🔰", "#94a3b8"),
-    (10,  "Contributor",  2, "🥉", "#cd7f32"),
-    (25,  "Expert",       3, "🥈", "#a8a9ad"),
-    (50,  "Master",       4, "🥇", "#ffd700"),
-    (100, "Legend",        5, "💎", "#b9f2ff"),
-]
-
-AUTHOR_BADGES = [
-    (0,  "Newcomer",              1, "🔰", "#94a3b8"),
-    (3,  "Active Writer",         2, "✍️",  "#cd7f32"),
-    (6,  "Prolific Author",       3, "📝", "#a8a9ad"),
-    (11, "Distinguished Scholar", 4, "🎓", "#ffd700"),
-    (20, "Academic Leader",       5, "🏆", "#b9f2ff"),
-]
-
-
-def compute_badge(role: str, points: float, paper_count: int) -> BadgeInfo:
-    badges = REVIEWER_BADGES if role == "reviewer" else AUTHOR_BADGES
-    metric = points if role == "reviewer" else paper_count
-
-    current = badges[0]
-    next_badge = badges[1] if len(badges) > 1 else None
-
-    for i, b in enumerate(badges):
-        if metric >= b[0]:
-            current = b
-            next_badge = badges[i + 1] if i + 1 < len(badges) else None
-
-    # progress toward next level
-    if next_badge:
-        range_size = next_badge[0] - current[0]
-        filled = metric - current[0]
-        progress = min((filled / range_size) * 100, 100) if range_size > 0 else 100
-    else:
-        progress = 100.0
-
-    return BadgeInfo(
-        name=current[1],
-        level=current[2],
-        icon=current[3],
-        color=current[4],
-        next_level_name=next_badge[1] if next_badge else None,
-        progress=round(progress, 1),
-    )
-
-
-# ---------------------------------------------------------------------------
 # Personal stats
 # ---------------------------------------------------------------------------
-async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID) -> DashboardStats:
+async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> DashboardStats:
+    """Aggregate the per-user counters for the personal dashboard, scoped to one lab.
+
+    Lab scoping ensures the numbers in the header match the active lab context.
+    """
     uid = user_id
 
-    # Papers authored (user_id in author_ids array)
+    # Papers authored in this lab
     authored = await db.execute(
-        select(func.count()).select_from(Paper).where(Paper.author_ids.any(uid))
+        select(func.count()).select_from(Paper).where(
+            Paper.author_ids.any(uid), Paper.lab_id == lab_id
+        )
     )
     total_authored = authored.scalar() or 0
 
-    # Assignments as reviewer
+    # Assignments as reviewer in this lab
     assignments_q = await db.execute(
-        select(Assignment).where(Assignment.reviewer_id == uid)
+        select(Assignment)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .where(Assignment.reviewer_id == uid, Paper.lab_id == lab_id)
     )
     assignments = assignments_q.scalars().all()
 
     assignment_ids = [a.assignment_id for a in assignments]
-    completed_ids = [a.assignment_id for a in assignments if a.accepted is True]
     pending = sum(1 for a in assignments if a.accepted is None)
 
     # Reviews completed
@@ -100,20 +56,19 @@ async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID) -> DashboardS
     total_reviewed = len(reviews)
     avg_score = sum(r.score for r in reviews) / total_reviewed if total_reviewed else 0.0
 
-    # Papers statuses for this author
+    # Paper statuses for this author in this lab
     papers_q = await db.execute(
-        select(Paper).where(Paper.author_ids.any(uid))
+        select(Paper).where(Paper.author_ids.any(uid), Paper.lab_id == lab_id)
     )
     papers = papers_q.scalars().all()
     in_review = sum(1 for p in papers if p.status in ("under_review", "in_review"))
     accepted = sum(1 for p in papers if p.status == "accepted")
     rejected = sum(1 for p in papers if p.status == "rejected")
 
-    # Reviewer points are now per-lab on lab_members; aggregate across all
-    # labs the user belongs to for the personal dashboard header.
+    # Reviewer points for this specific lab
     points_q = await db.execute(
-        select(func.coalesce(func.sum(LabMember.reviewer_point), 0.0))
-        .where(LabMember.user_id == uid)
+        select(func.coalesce(LabMember.reviewer_point, 0.0))
+        .where(LabMember.user_id == uid, LabMember.lab_id == lab_id)
     )
     reviewer_points = float(points_q.scalar() or 0.0)
 
@@ -134,18 +89,22 @@ async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID) -> DashboardS
 # Recent activities
 # ---------------------------------------------------------------------------
 async def get_recent_activities(
-    db: AsyncSession, user_id: uuid.UUID, limit: int = 10
+    db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID, limit: int = 10
 ) -> list[ActivityItem]:
+    """Build a unified timeline of the user's recent submissions, assignments, and reviews.
+
+    Each source is fetched independently then merged + sorted by timestamp desc.
+    """
     activities: list[ActivityItem] = []
 
     # Fetch current user's name once
     user_q = await db.execute(select(User.full_name).where(User.user_id == user_id))
     user_name = user_q.scalar() or "Unknown"
 
-    # Recent papers by this author
+    # Recent papers by this author in this lab
     papers_q = await db.execute(
         select(Paper)
-        .where(Paper.author_ids.any(user_id))
+        .where(Paper.author_ids.any(user_id), Paper.lab_id == lab_id)
         .order_by(Paper.created_at.desc())
         .limit(limit)
     )
@@ -159,10 +118,11 @@ async def get_recent_activities(
             )
         )
 
-    # Recent assignments for this reviewer
+    # Recent assignments for this reviewer in this lab
     assign_q = await db.execute(
         select(Assignment)
-        .where(Assignment.reviewer_id == user_id)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .where(Assignment.reviewer_id == user_id, Paper.lab_id == lab_id)
         .order_by(Assignment.created_at.desc())
         .limit(limit)
     )
@@ -191,9 +151,11 @@ async def get_recent_activities(
             )
         )
 
-    # Recent reviews submitted by this reviewer
+    # Recent reviews submitted by this reviewer in this lab
     assign_ids_q = await db.execute(
-        select(Assignment.assignment_id).where(Assignment.reviewer_id == user_id)
+        select(Assignment.assignment_id)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .where(Assignment.reviewer_id == user_id, Paper.lab_id == lab_id)
     )
     assign_ids = [r[0] for r in assign_ids_q.all()]
     if assign_ids:
@@ -224,6 +186,40 @@ async def get_recent_activities(
                 )
             )
 
+    # Extension decisions for this reviewer in this lab
+    ext_q = await db.execute(
+        select(Assignment, Paper.title, User.full_name)
+        .join(Paper, Paper.paper_id == Assignment.paper_id)
+        .join(User, User.user_id == Assignment.assigned_by)
+        .where(
+            Assignment.reviewer_id == user_id,
+            Paper.lab_id == lab_id,
+            Assignment.extension_approved.isnot(None),
+            Assignment.extension_decided_at.isnot(None),
+        )
+        .order_by(Assignment.extension_decided_at.desc())
+        .limit(limit)
+    )
+    for a, ptitle, coordinator_name in ext_q.all():
+        if a.extension_approved:
+            activities.append(
+                ActivityItem(
+                    type="extension_accepted",
+                    title=ptitle,
+                    timestamp=a.extension_decided_at,
+                    details=f"Your extension request was accepted by {coordinator_name}",
+                )
+            )
+        else:
+            activities.append(
+                ActivityItem(
+                    type="extension_declined",
+                    title=ptitle,
+                    timestamp=a.extension_decided_at,
+                    details=f"Your extension request was declined by {coordinator_name}",
+                )
+            )
+
     # Sort all activities by timestamp desc
     activities.sort(key=lambda a: a.timestamp or "", reverse=True)
     return activities[:limit]
@@ -232,14 +228,85 @@ async def get_recent_activities(
 # ---------------------------------------------------------------------------
 # Papers list
 # ---------------------------------------------------------------------------
-async def get_user_papers(db: AsyncSession, user_id: uuid.UUID) -> list[PaperRow]:
+async def get_user_papers(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> list[PaperRow]:
+    """Return every paper the user is involved in within this lab (author or reviewer).
+
+    Guests only see their authored papers; reviewer rows are deduplicated by paper_id,
+    keeping the most relevant assignment by status priority.
+    """
     rows: list[PaperRow] = []
 
-    # Papers as author
+    # Determine if this user is a guest in the lab — guests only see author papers
+    member_row = (await db.execute(
+        select(LabMember).where(LabMember.user_id == user_id, LabMember.lab_id == lab_id)
+    )).scalar_one_or_none()
+    is_guest = member_row is not None and member_row.member_type == "guest"
+
+    # ── Author papers in this lab ──────────────────────────────────────────────
     papers_q = await db.execute(
-        select(Paper).where(Paper.author_ids.any(user_id)).order_by(Paper.created_at.desc())
+        select(Paper)
+        .where(Paper.author_ids.any(user_id), Paper.lab_id == lab_id)
+        .order_by(Paper.created_at.desc())
     )
-    for p in papers_q.scalars().all():
+    author_papers = papers_q.scalars().all()
+
+    # ── Reviewer papers (via assignments) in this lab — skipped for guests ─────
+    # ── Reviewer papers (via assignments) in this lab — guests are excluded ──────
+    best_assignment: dict[uuid.UUID, tuple[Assignment, str]] = {}
+    reviewer_papers: dict[uuid.UUID, Paper] = {}
+    if not is_guest:
+        STATUS_PRIORITY = {"in_progress": 0, "pending": 1, "completed": 2, "declined": 3}
+        assign_q = await db.execute(
+            select(Assignment)
+            .join(Paper, Paper.paper_id == Assignment.paper_id)
+            .where(Assignment.reviewer_id == user_id, Paper.lab_id == lab_id)
+        )
+        for a in assign_q.scalars().all():
+            has_review = (
+                await db.execute(
+                    select(func.count()).select_from(Review).where(Review.assignment_id == a.assignment_id)
+                )
+            ).scalar() or 0
+            if a.accepted is None:
+                status = "pending"
+            elif a.accepted is False:
+                status = "declined"
+            elif has_review:
+                status = "completed"
+            else:
+                status = "in_progress"
+
+            existing = best_assignment.get(a.paper_id)
+            if existing is None or STATUS_PRIORITY[status] < STATUS_PRIORITY[existing[1]]:
+                best_assignment[a.paper_id] = (a, status)
+
+        if best_assignment:
+            rpq = await db.execute(
+                select(Paper).where(Paper.paper_id.in_(list(best_assignment.keys())))
+            )
+            for p in rpq.scalars().all():
+                reviewer_papers[p.paper_id] = p
+
+    # ── Batch-fetch primary author names ──────────────────────────────────────
+    primary_author_ids: set[uuid.UUID] = set()
+    for p in author_papers:
+        if p.author_ids:
+            primary_author_ids.add(p.author_ids[0])
+    for p in reviewer_papers.values():
+        if p.author_ids:
+            primary_author_ids.add(p.author_ids[0])
+
+    author_name_map: dict[uuid.UUID, str] = {}
+    if primary_author_ids:
+        an_rows = (await db.execute(
+            select(User.user_id, User.full_name, User.email)
+            .where(User.user_id.in_(list(primary_author_ids)))
+        )).all()
+        for uid, full_name, email in an_rows:
+            author_name_map[uid] = full_name or email or "Unknown"
+
+    # ── Build author-role rows ─────────────────────────────────────────────────
+    for p in author_papers:
         co_q = await db.execute(
             select(func.count()).select_from(CoAuthor).where(CoAuthor.paper_id == p.paper_id)
         )
@@ -251,23 +318,83 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID) -> list[PaperRow
         )
         completed_review_count = review_count_q.scalar() or 0
 
-        # Count reviewers who submitted a review but haven't been evaluated by this author yet
+        # Only count unevaluated reviews from the current submission round —
+        # reviewers whose round was superseded by a resubmit don't need to be
+        # evaluated again. Evaluations from previous rounds (submitted_at <
+        # paper.submitted_at) must NOT mark a reviewer as already-evaluated,
+        # otherwise resubmits skip the evaluate step and surface
+        # Published/Rejected prematurely.
+        evaluated_filters = [
+            ReviewerEvaluation.paper_id == p.paper_id,
+            ReviewerEvaluation.author_id == user_id,
+        ]
+        if p.submitted_at is not None:
+            evaluated_filters.append(ReviewerEvaluation.submitted_at >= p.submitted_at)
+        unevaluated_filters = [
+            Assignment.paper_id == p.paper_id,
+            ~Assignment.reviewer_id.in_(
+                select(ReviewerEvaluation.reviewer_id).where(*evaluated_filters)
+            ),
+        ]
+        if p.submitted_at is not None:
+            unevaluated_filters.append(Assignment.created_at >= p.submitted_at)
+
         unevaluated_q = await db.execute(
             select(func.count())
             .select_from(Review)
             .join(Assignment, Assignment.assignment_id == Review.assignment_id)
-            .where(Assignment.paper_id == p.paper_id)
-            .where(
-                ~Assignment.reviewer_id.in_(
-                    select(ReviewerEvaluation.reviewer_id).where(
-                        ReviewerEvaluation.paper_id == p.paper_id,
-                        ReviewerEvaluation.author_id == user_id,
-                    )
-                )
-            )
+            .where(*unevaluated_filters)
         )
         unevaluated_review_count = unevaluated_q.scalar() or 0
 
+        # Determine whether every non-declined reviewer has submitted their
+        # review. Only count assignments from the *current* submission round
+        # — anything created before paper.submitted_at belongs to a previous
+        # round (e.g. before a resubmit) and must be ignored. Pending
+        # (accepted IS NULL) assignments still block "complete" because the
+        # reviewer might yet accept and submit.
+        accepted_filters = [
+            Assignment.paper_id == p.paper_id,
+            Assignment.accepted == True,  # noqa: E712
+        ]
+        non_declined_filters = [
+            Assignment.paper_id == p.paper_id,
+            Assignment.accepted.isnot(False),  # IS NULL or IS TRUE
+        ]
+        review_filters = [Assignment.paper_id == p.paper_id]
+        if p.submitted_at is not None:
+            accepted_filters.append(Assignment.created_at >= p.submitted_at)
+            non_declined_filters.append(Assignment.created_at >= p.submitted_at)
+            review_filters.append(Assignment.created_at >= p.submitted_at)
+
+        accepted_count = (
+            await db.execute(select(func.count()).select_from(Assignment).where(*accepted_filters))
+        ).scalar() or 0
+        non_declined_count = (
+            await db.execute(
+                select(func.count()).select_from(Assignment).where(*non_declined_filters)
+            )
+        ).scalar() or 0
+
+        # Recompute completed_review_count restricted to current round.
+        current_round_review_count = (
+            await db.execute(
+                select(func.count())
+                .select_from(Review)
+                .join(Assignment, Assignment.assignment_id == Review.assignment_id)
+                .where(*review_filters)
+            )
+        ).scalar() or 0
+
+        # Require: at least one accepted reviewer, no pending reviewers, and
+        # every non-declined reviewer has a submitted review.
+        all_reviews_done = (
+            accepted_count > 0
+            and accepted_count == non_declined_count
+            and current_round_review_count >= non_declined_count
+        )
+
+        primary_author_id = p.author_ids[0] if p.author_ids else None
         rows.append(
             PaperRow(
                 paper_id=p.paper_id,
@@ -281,41 +408,19 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID) -> list[PaperRow
                 overleaf_link=p.overleaf_link,
                 completed_review_count=completed_review_count,
                 unevaluated_review_count=unevaluated_review_count,
+                author_name=author_name_map.get(primary_author_id) if primary_author_id else None,
+                venue_id=p.venue_id,
+                feedback_file_name=p.feedback_file_name,
+                all_reviews_done=all_reviews_done,
             )
         )
 
-    # Papers as reviewer (via assignments) — deduplicated by paper_id, best assignment wins
-    # Priority: in_progress > pending > completed > declined
-    STATUS_PRIORITY = {"in_progress": 0, "pending": 1, "completed": 2, "declined": 3}
-
-    assign_q = await db.execute(
-        select(Assignment).where(Assignment.reviewer_id == user_id)
-    )
-    best_assignment: dict[uuid.UUID, tuple[Assignment, str]] = {}
-    for a in assign_q.scalars().all():
-        has_review = (
-            await db.execute(
-                select(func.count()).select_from(Review).where(Review.assignment_id == a.assignment_id)
-            )
-        ).scalar() or 0
-        if a.accepted is None:
-            status = "pending"
-        elif a.accepted is False:
-            status = "declined"
-        elif has_review:
-            status = "completed"
-        else:
-            status = "in_progress"
-
-        existing = best_assignment.get(a.paper_id)
-        if existing is None or STATUS_PRIORITY[status] < STATUS_PRIORITY[existing[1]]:
-            best_assignment[a.paper_id] = (a, status)
-
+    # ── Build reviewer-role rows ───────────────────────────────────────────────
     for paper_id, (a, assignment_status) in best_assignment.items():
-        pq = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
-        p = pq.scalar_one_or_none()
+        p = reviewer_papers.get(paper_id)
         if not p:
             continue
+        primary_author_id = p.author_ids[0] if p.author_ids else None
         rows.append(
             PaperRow(
                 paper_id=p.paper_id,
@@ -331,6 +436,10 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID) -> list[PaperRow
                 deadline=a.deadline,
                 extension_requested=a.extension_requested or False,
                 extension_approved=a.extension_approved,
+                extension_days=a.extension_days,
+                extension_reason=a.extension_reason,
+                is_force_assigned=a.is_force_assigned or False,
+                author_name=author_name_map.get(primary_author_id) if primary_author_id else None,
             )
         )
 
@@ -341,6 +450,7 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID) -> list[PaperRow
 # Admin stats
 # ---------------------------------------------------------------------------
 async def get_admin_stats(db: AsyncSession) -> AdminStats:
+    """System-wide counters for the admin dashboard (users, papers, labs, reviews, avg score)."""
     users_count = (await db.execute(select(func.count()).select_from(User))).scalar() or 0
     papers_count = (await db.execute(select(func.count()).select_from(Paper))).scalar() or 0
     labs_count = (await db.execute(select(func.count()).select_from(Lab))).scalar() or 0
@@ -368,15 +478,8 @@ async def get_admin_stats(db: AsyncSession) -> AdminStats:
 # ---------------------------------------------------------------------------
 # Lab director stats
 # ---------------------------------------------------------------------------
-async def get_lab_stats(db: AsyncSession, user_id: uuid.UUID) -> LabStats | None:
-    # Find which lab this director manages
-    dir_q = await db.execute(
-        select(LabDirector.lab_id).where(LabDirector.user_id == user_id)
-    )
-    lab_id = dir_q.scalar()
-    if not lab_id:
-        return None
-
+async def get_lab_stats(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> LabStats | None:
+    """Return aggregated stats for the given lab (members, papers, reviews, avg score)."""
     lab_q = await db.execute(select(Lab.name).where(Lab.lab_id == lab_id))
     lab_name = lab_q.scalar() or "Unknown Lab"
 

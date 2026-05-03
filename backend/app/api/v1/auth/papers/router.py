@@ -1,6 +1,6 @@
 import logging
-import shutil
 import os
+from pathlib import Path
 from uuid import UUID
 
 import httpx
@@ -11,9 +11,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.db import SessionLocal, get_db_session
 from app.core.dependencies import get_current_user
+from app.models.lab import Lab
 from app.models.user import User
 from app.models.paper import Paper, CoAuthor
-from app.models.venue import Venue
+from app.api.v1.labs.dependencies import get_active_lab, get_active_non_guest_member
+from app.utils.email import (
+    send_submission_received_email,
+    send_revision_requested_email,
+    send_paper_decision_email,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -132,6 +138,7 @@ from datetime import datetime
 class CoAuthorSchema(BaseModel):
     name: str
     email: str
+    user_id: Optional[UUID] = None
 
 
 class PaperCreate(BaseModel):
@@ -172,11 +179,24 @@ class PaperOut(BaseModel):
     file_path: Optional[str] = None
     reference_findings: Optional[list] = None
     empirical_check_results: Optional[list] = None
+    feedback_file_name: Optional[str] = None
+    feedback_file_path: Optional[str] = None
+    venue_id: Optional[UUID] = None
     created_at: Optional[datetime] = None
     submitted_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
+
+
+class PaperResubmit(BaseModel):
+    title: Optional[str] = None
+    short_description: Optional[str] = None
+    subject_area: Optional[str] = None
+    keywords: Optional[list[str]] = None
+    overleaf_link: Optional[str] = None
+    venue_id: Optional[UUID] = None
+    co_authors: Optional[list[CoAuthorSchema]] = None
 
 
 class PaperStatusUpdate(BaseModel):
@@ -204,6 +224,87 @@ async def _load_coauthors(paper_id: UUID, db: AsyncSession) -> list:
 
 
 def _paper_out(paper: Paper, coauthors: list) -> PaperOut:
+    return PaperOut(
+        paper_id=paper.paper_id,
+        title=paper.title,
+        short_description=paper.short_description,
+        author_ids=paper.author_ids or [],
+        co_authors=[CoAuthorSchema(name=ca.name, email=ca.email) for ca in coauthors],
+        status=paper.status,
+        version=paper.version,
+        subject_area=paper.subject_area,
+        keywords=paper.keywords,
+        overleaf_link=paper.overleaf_link,
+        file_name=paper.file_name,
+        file_path=paper.file_path,
+        reference_findings=paper.reference_findings,
+        empirical_check_results=paper.empirical_check_results,
+        created_at=paper.created_at,
+        submitted_at=paper.submitted_at,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Upload safety helpers
+# ---------------------------------------------------------------------------
+
+# 25 MB cap on paper / feedback uploads.
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+
+# Allowed mime types for paper / feedback uploads (PDF + Word).
+ALLOWED_UPLOAD_MIMES = {
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+
+def _safe_upload_filename(raw_name: str | None) -> str:
+    """Strip any path components from a user-supplied filename.
+
+    Without this, an attacker can upload a file named ``../../etc/passwd``
+    and write outside of ``uploads/``.
+    """
+    if not raw_name:
+        raise HTTPException(status_code=400, detail="Uploaded file is missing a filename")
+    safe = Path(raw_name).name
+    if not safe or safe in {".", ".."}:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    return safe
+
+
+async def _read_validated_upload(file: UploadFile) -> tuple[str, bytes]:
+    """Validate mime + size and return ``(safe_filename, contents)``.
+
+    Reads the whole file into memory; with a 25 MB cap that is acceptable
+    and keeps the helper simple.
+    """
+    if file.content_type and file.content_type not in ALLOWED_UPLOAD_MIMES:
+        raise HTTPException(
+            status_code=415,
+            detail="Unsupported file type. Allowed: PDF, DOC, DOCX.",
+        )
+
+    safe_name = _safe_upload_filename(file.filename)
+    contents = await file.read()
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File exceeds the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload limit.",
+        )
+    if len(contents) == 0:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    return safe_name, contents
+
+
+async def _load_coauthors(paper_id: UUID, db: AsyncSession) -> list:
+    """Fetch the CoAuthor rows attached to a paper."""
+    result = await db.execute(select(CoAuthor).where(CoAuthor.paper_id == paper_id))
+    return result.scalars().all()
+
+
+def _paper_out(paper: Paper, coauthors: list) -> PaperOut:
+    """Serialize a Paper + its co-authors into the PaperOut response shape."""
     return PaperOut(
         paper_id=paper.paper_id,
         title=paper.title,
@@ -257,29 +358,33 @@ async def prefetch_metadata(
 async def list_papers(
     role: Optional[str] = Query(None, description="Filter by role: author or reviewer"),
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """List papers for the current user.
-
-    - role=author  → papers where user is in author_ids
-    - role=reviewer → papers where user has an assignment
-    - no role → all papers related to user
-    """
+    """List papers for the current user, scoped to the active lab."""
+    from app.models.lab import LabMember
     uid = current_user.user_id
+    lab_id = active_lab.lab_id
 
-    if role == "reviewer":
+    # Check if the caller is a guest in this lab
+    member_row = (await db.execute(
+        select(LabMember).where(LabMember.user_id == uid, LabMember.lab_id == lab_id)
+    )).scalar_one_or_none()
+    is_guest = member_row is not None and member_row.member_type == "guest"
+
+    # Guests can only see papers they are co-authored on; reviewer role is not applicable
+    if role == "reviewer" and not is_guest:
         from app.models.assignment import Assignment
         stmt = (
             select(Paper)
             .join(Assignment, Assignment.paper_id == Paper.paper_id)
-            .where(Assignment.reviewer_id == uid)
+            .where(Assignment.reviewer_id == uid, Paper.lab_id == lab_id)
             .order_by(Paper.created_at.desc())
         )
     else:
-        # Default: author papers (user in author_ids)
         stmt = (
             select(Paper)
-            .where(Paper.author_ids.contains([uid]))
+            .where(Paper.author_ids.contains([uid]), Paper.lab_id == lab_id)
             .order_by(Paper.created_at.desc())
         )
 
@@ -299,10 +404,13 @@ async def list_papers(
 async def get_paper(
     paper_id: UUID,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Get a single paper by ID."""
-    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    """Get a single paper by ID, scoped to the active lab."""
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
     paper = result.scalar_one_or_none()
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
@@ -315,25 +423,44 @@ async def create_paper(
     payload: PaperCreate,
     bg: BackgroundTasks,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_non_guest_member),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Create a new paper (author submission)."""
-    from app.models.lab import LabMember
-
-    # Resolve user's lab
-    lab_stmt = select(LabMember.lab_id).where(LabMember.user_id == current_user.user_id)
-    lab_result = await db.execute(lab_stmt)
-    lab_id = lab_result.scalar_one_or_none()
+    """Create a new paper (author submission) in the active lab."""
+    lab_id = active_lab.lab_id
     if not lab_id:
         raise HTTPException(
             status_code=400,
             detail="You must join a lab before submitting a paper",
         )
 
+    if payload.overleaf_link:
+        existing = await db.execute(
+            select(Paper.paper_id).where(
+                Paper.lab_id == lab_id,
+                Paper.overleaf_link == payload.overleaf_link,
+            )
+        )
+        if existing.scalars().first():
+            raise HTTPException(
+                status_code=409,
+                detail="A paper with this Overleaf link already exists in this lab.",
+            )
+
+    from app.models.lab import LabDirector
+    from sqlalchemy import select as sa_select
+    director_row = (await db.execute(
+        sa_select(LabDirector.user_id).where(LabDirector.lab_id == lab_id)
+    )).scalar_one_or_none()
+
+    author_ids = [current_user.user_id]
+    if director_row and director_row != current_user.user_id:
+        author_ids.append(director_row)
+
     paper = Paper(
         title=payload.title or "Untitled",
         short_description=payload.short_description,
-        author_ids=[current_user.user_id],
+        author_ids=author_ids,
         status="draft",
         subject_area=payload.subject_area,
         keywords=payload.keywords,
@@ -346,10 +473,12 @@ async def create_paper(
     db.add(paper)
     await db.flush()  # Ensure paper_id is generated
 
-    # Add co-authors
+    # Add co-authors — if user_id provided, also add to author_ids so they can view the paper
     if payload.co_authors:
         for ca in payload.co_authors:
             db.add(CoAuthor(paper_id=paper.paper_id, name=ca.name, email=ca.email))
+            if ca.user_id and ca.user_id not in paper.author_ids:
+                paper.author_ids = list(paper.author_ids) + [ca.user_id]
 
     await db.commit()
     await db.refresh(paper)
@@ -373,20 +502,39 @@ async def update_paper(
     payload: PaperUpdate,
     bg: BackgroundTasks,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_non_guest_member),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Update paper details."""
-    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
     paper = result.scalar_one_or_none()
-    
+
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
-        
+
     if current_user.user_id not in paper.author_ids:
         raise HTTPException(status_code=403, detail="Not authorized to edit this paper")
 
     previous_overleaf_link = paper.overleaf_link
     update_data = payload.dict(exclude_unset=True)
+
+    new_link = update_data.get("overleaf_link")
+    if new_link and new_link != paper.overleaf_link:
+        dup = await db.execute(
+            select(Paper.paper_id).where(
+                Paper.lab_id == active_lab.lab_id,
+                Paper.overleaf_link == new_link,
+                Paper.paper_id != paper.paper_id,
+            )
+        )
+        if dup.scalars().first():
+            raise HTTPException(
+                status_code=409,
+                detail="A paper with this Overleaf link already exists in this lab.",
+            )
+
     for key, value in update_data.items():
         setattr(paper, key, value)
 
@@ -406,10 +554,13 @@ async def update_paper_status(
     paper_id: UUID,
     payload: PaperStatusUpdate,
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_non_guest_member),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Update paper status (submit, accept, reject, etc.)."""
-    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
     paper = result.scalar_one_or_none()
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
@@ -424,16 +575,61 @@ async def update_paper_status(
         "pending_final_decision",
         "accepted",
         "rejected",
+        "published",
     ]
     if payload.status not in valid_statuses:
         raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid_statuses}")
 
+    # Mark-as-published / mark-as-rejected: allowed for authors of the paper
+    # OR for the director of the lab. Otherwise the existing flow (any non-guest
+    # member) governs the rest.
+    if payload.status in ("published", "rejected"):
+        from app.models.lab import LabDirector
+        is_author = current_user.user_id in (paper.author_ids or [])
+        is_director = (
+            await db.execute(
+                select(LabDirector.user_id).where(
+                    LabDirector.lab_id == active_lab.lab_id,
+                    LabDirector.user_id == current_user.user_id,
+                )
+            )
+        ).scalar_one_or_none() is not None
+        if not (is_author or is_director):
+            raise HTTPException(
+                status_code=403,
+                detail="Only an author or the lab coordinator can mark a paper as published or rejected.",
+            )
+
+    old_status = paper.status
     paper.status = payload.status
+
     # First time the paper leaves draft → stamp submitted_at.
-    if payload.status != "draft" and paper.submitted_at is None:
+    first_submission = payload.status != "draft" and paper.submitted_at is None
+    if first_submission:
         paper.submitted_at = func.now()
 
     await db.commit()
+
+    # Notify every surviving author. paper.author_ids may contain UUIDs of
+    # deleted accounts — the IN query simply skips those rows instead of
+    # raising IndexError on an empty/orphaned list.
+    authors: list[User] = []
+    if paper.author_ids:
+        authors_result = await db.execute(
+            select(User).where(User.user_id.in_(paper.author_ids))
+        )
+        authors = list(authors_result.scalars().all())
+
+    if old_status == "draft" and first_submission:
+        for author in authors:
+            send_submission_received_email(author.email, author.full_name, paper.title)
+    elif payload.status in ("accepted", "rejected"):
+        for author in authors:
+            send_paper_decision_email(author.email, author.full_name, paper.title, payload.status)
+    elif payload.status == "pending_final_decision":
+        # All reviews in — tell author a decision is pending (reuse revision email concept)
+        pass
+
     return {"detail": "Status updated", "paper_id": str(paper_id), "status": payload.status}
 
 
@@ -497,30 +693,32 @@ async def upload_paper_file(
     bg: BackgroundTasks,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
     """Upload a PDF or document for a specific paper."""
-    # Verify paper exists and belongs to user
-    result = await db.execute(select(Paper).where(Paper.paper_id == paper_id))
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
     paper = result.scalar_one_or_none()
-    
+
     if not paper:
         raise HTTPException(status_code=404, detail="Paper not found")
-        
+
     if current_user.user_id not in paper.author_ids:
         raise HTTPException(status_code=403, detail="Not authorized to upload for this paper")
 
-    # Simple local storage for demo purposes
+    safe_name, contents = await _read_validated_upload(file)
+
     upload_dir = "uploads/papers"
     os.makedirs(upload_dir, exist_ok=True)
-    
-    file_path = os.path.join(upload_dir, f"{paper_id}_{file.filename}")
+
+    file_path = os.path.join(upload_dir, f"{paper_id}_{safe_name}")
     with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-        
-    # Save file_path to Paper model
+        buffer.write(contents)
+
     paper.file_path = file_path
-    paper.file_name = file.filename
+    paper.file_name = safe_name
     await db.commit()
 
     # If the paper also has an Overleaf source, run the automated checks after upload.
@@ -528,5 +726,164 @@ async def upload_paper_file(
         bg.add_task(_fill_paper_from_overleaf, paper.paper_id, paper.overleaf_link)
         bg.add_task(_run_reference_check, paper.paper_id, paper.overleaf_link)
         bg.add_task(_run_empirical_check, paper.paper_id, paper.overleaf_link)
-    
-    return {"detail": "File uploaded successfully", "filename": file.filename, "file_path": file_path}
+
+    return {"detail": "File uploaded successfully", "filename": safe_name, "file_path": file_path}
+
+
+# ---------------------------------------------------------------------------
+# Co-author management (add a lab member — including guests — as co-author)
+# ---------------------------------------------------------------------------
+
+class MemberCoAuthorRequest(BaseModel):
+    user_id: UUID
+
+
+@router.post("/{paper_id}/member-co-authors", status_code=200)
+async def add_member_co_author(
+    paper_id: UUID,
+    payload: MemberCoAuthorRequest,
+    current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_non_guest_member),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Add a lab member (full member or guest) as a co-author on a paper.
+
+    Only a non-guest author of the paper may call this. The target user must
+    be a member of the same lab (any member_type). The target user's user_id
+    is appended to paper.author_ids so they can view the paper.
+    """
+    from app.models.lab import LabMember
+
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
+    paper = result.scalar_one_or_none()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+
+    if current_user.user_id not in paper.author_ids:
+        raise HTTPException(status_code=403, detail="Only an author of this paper can add co-authors")
+
+    target_member = (await db.execute(
+        select(LabMember).where(
+            LabMember.user_id == payload.user_id,
+            LabMember.lab_id == active_lab.lab_id,
+        )
+    )).scalar_one_or_none()
+    if target_member is None:
+        raise HTTPException(status_code=400, detail="Target user is not a member of this lab")
+
+    if payload.user_id in (paper.author_ids or []):
+        raise HTTPException(status_code=409, detail="User is already a co-author of this paper")
+
+    paper.author_ids = list(paper.author_ids or []) + [payload.user_id]
+    await db.commit()
+    return {"detail": "Co-author added", "paper_id": str(paper_id), "user_id": str(payload.user_id)}
+
+
+# ---------------------------------------------------------------------------
+# Resubmit a rejected paper
+# ---------------------------------------------------------------------------
+
+@router.post("/{paper_id}/resubmit", response_model=PaperOut)
+async def resubmit_paper(
+    paper_id: UUID,
+    payload: PaperResubmit,
+    current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_non_guest_member),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Resubmit a rejected paper. Bumps version (vN.0 → v(N+1).0), resets to
+    draft, and applies any updated metadata. The new venue cannot be the same
+    as the venue that rejected the paper. Old assignments/reviews are kept for
+    history. Caller must be a non-guest author of the paper."""
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
+    paper = result.scalar_one_or_none()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+
+    if current_user.user_id not in (paper.author_ids or []):
+        raise HTTPException(status_code=403, detail="Only an author can resubmit this paper")
+
+    if paper.status != "rejected":
+        raise HTTPException(status_code=400, detail="Only rejected papers can be resubmitted")
+
+    new_venue_id = payload.venue_id
+    if new_venue_id is not None and paper.venue_id is not None and new_venue_id == paper.venue_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Resubmissions must select a different venue from the one that rejected the paper.",
+        )
+
+    # Bump version: "v1.0" → "v2.0", "v2.0" → "v3.0", etc.
+    try:
+        major = int(str(paper.version or "v1.0").lstrip("vV").split(".")[0])
+    except ValueError:
+        major = 1
+    paper.version = f"v{major + 1}.0"
+
+    # The paper has already been coordinator-approved once, so a resubmit goes
+    # straight back into the reviewer-assignment queue rather than draft.
+    paper.status = "awaiting_assignment"
+    paper.submitted_at = func.now()
+
+    update_data = payload.dict(exclude_unset=True)
+    # Apply scalar updates (skip co_authors — handled below)
+    for key in ("title", "short_description", "subject_area", "keywords", "overleaf_link", "venue_id"):
+        if key in update_data:
+            setattr(paper, key, update_data[key])
+
+    # Replace co-authors if provided
+    if payload.co_authors is not None:
+        await db.execute(
+            CoAuthor.__table__.delete().where(CoAuthor.paper_id == paper.paper_id)
+        )
+        existing_author_ids = {paper.author_ids[0]} if paper.author_ids else set()
+        # Keep current_user as primary author; rebuild author_ids from co_authors
+        new_author_ids = [current_user.user_id]
+        for ca in payload.co_authors:
+            db.add(CoAuthor(paper_id=paper.paper_id, name=ca.name, email=ca.email))
+            if ca.user_id and ca.user_id not in new_author_ids:
+                new_author_ids.append(ca.user_id)
+        paper.author_ids = new_author_ids
+
+    await db.commit()
+    await db.refresh(paper)
+    return paper
+
+
+@router.post("/{paper_id}/upload-feedback")
+async def upload_feedback_file(
+    paper_id: UUID,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    active_lab: Lab = Depends(get_active_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Attach a reviewer-feedback PDF to a paper (used during resubmit so the
+    new reviewers can see the previous round's feedback)."""
+    result = await db.execute(
+        select(Paper).where(Paper.paper_id == paper_id, Paper.lab_id == active_lab.lab_id)
+    )
+    paper = result.scalar_one_or_none()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+
+    if current_user.user_id not in (paper.author_ids or []):
+        raise HTTPException(status_code=403, detail="Not authorized to upload for this paper")
+
+    safe_name, contents = await _read_validated_upload(file)
+
+    upload_dir = "uploads/feedback"
+    os.makedirs(upload_dir, exist_ok=True)
+    file_path = os.path.join(upload_dir, f"{paper_id}_{safe_name}")
+    with open(file_path, "wb") as buffer:
+        buffer.write(contents)
+
+    paper.feedback_file_path = file_path
+    paper.feedback_file_name = safe_name
+    await db.commit()
+
+    return {"detail": "Feedback file uploaded", "filename": safe_name, "file_path": file_path}

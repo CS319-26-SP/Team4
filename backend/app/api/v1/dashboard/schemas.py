@@ -5,15 +5,12 @@ from pydantic import BaseModel
 
 
 # ---------------------------------------------------------------------------
-# Badge schema
+# Competitive badge (live-computed, no DB write)
 # ---------------------------------------------------------------------------
-class BadgeInfo(BaseModel):
+class CompetitiveBadge(BaseModel):
     name: str
-    level: int
-    icon: str
-    color: str
-    next_level_name: str | None
-    progress: float  # 0-100
+    icon: str | None
+    description: str | None
 
 
 # ---------------------------------------------------------------------------
@@ -59,8 +56,15 @@ class PaperRow(BaseModel):
     deadline: datetime | None = None
     extension_requested: bool = False
     extension_approved: bool | None = None
+    extension_days: int | None = None
+    extension_reason: str | None = None
+    is_force_assigned: bool = False
     completed_review_count: int = 0
     unevaluated_review_count: int = 0
+    author_name: str | None = None
+    venue_id: uuid.UUID | None = None
+    feedback_file_name: str | None = None
+    all_reviews_done: bool = False  # author-only: every accepted assignment has a submitted review
 
     model_config = {"from_attributes": True}
 
@@ -90,8 +94,9 @@ class LabStats(BaseModel):
 # ---------------------------------------------------------------------------
 class DashboardResponse(BaseModel):
     stats: DashboardStats
-    badge: BadgeInfo
+    badges: list[CompetitiveBadge]
     recent_activities: list[ActivityItem]
     papers: list[PaperRow]
     admin_stats: AdminStats | None = None
     lab_stats: LabStats | None = None
+    member_type: str = "member"  # "member" or "guest" for the active lab

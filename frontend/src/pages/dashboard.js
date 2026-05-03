@@ -7,8 +7,9 @@ import { toggleTheme, currentTheme } from "../components/theme.js";
 import { getCurrentUser } from "../services/lab-api.js";
 import { mountLabSwitcher } from "../components/lab-switcher.js";
 import { initJoinLab } from "./join-lab.js";
-import { createInvitation, joinLabByCode } from "../services/lab-api.js";
-import { showPaperSubmission } from "./paper-submission.js";
+import { createInvitation, joinLabByCode, getMyLabs } from "../services/lab-api.js";
+import { showPaperSubmission, prefillForResubmit } from "./paper-submission.js";
+import { updatePaperStatus } from "./papers.js";
 import { showAuthorVenues } from "./author-venue.js";
 import { showPaperDetails } from "./paper-details.js";
 
@@ -104,24 +105,58 @@ import {
 } from "../services/lab-api.js";
 import { initQuiz } from "./game.js";
 import { initWordle } from "./wordle.js";
+import { initSettings } from "./settings.js";
 
 let cachedData = null;
 let allPapers = [];
 let cachedUser = null;
 
+// ── UI micro-interaction helpers ───────────────────────────────────────────
+
+function staggerItems(container, selector = ".mp-card") {
+  if (!window.gsap) return;
+  const items = container.querySelectorAll(selector);
+  if (!items.length) return;
+  gsap.from(items, {
+    opacity: 0, y: 6, duration: 0.22, stagger: 0.04,
+    ease: "power2.out", clearProps: "opacity,transform",
+  });
+}
+
+function showStatSkeletons() {
+  const grid = document.getElementById("stat-grid");
+  if (!grid) return;
+  grid.innerHTML = Array(4).fill(0).map(() => `
+    <div class="stat-card stat-card-skeleton">
+      <span class="skeleton sk-icon"></span>
+      <span class="skeleton sk-label"></span>
+      <span class="skeleton sk-value"></span>
+    </div>`).join("");
+}
+
+function showActivitySkeletons() {
+  const list = document.getElementById("activity-list");
+  if (!list) return;
+  list.innerHTML = Array(4).fill(0).map(() => `
+    <div class="activity-item-skeleton">
+      <span class="skeleton sk-dot"></span>
+      <div class="sk-body">
+        <span class="skeleton sk-line1"></span>
+        <span class="skeleton sk-line2"></span>
+      </div>
+      <span class="skeleton sk-time"></span>
+    </div>`).join("");
+}
+
 async function _onPapersUpdated() {
   try {
     const data = await apiRequest("/dashboard");
     cachedData = data;
-    renderPapersTable(data.papers);
+    renderPapersTable(data.papers, data.member_type);
   } catch {
     // keep existing render if refetch fails
   }
-  document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
-  document.getElementById("section-papers")?.classList.remove("hidden");
-  document.querySelectorAll(".sidebar-link[data-section]").forEach((l) => l.classList.remove("active"));
-  document.querySelector('.sidebar-link[data-section="papers"]')?.classList.add("active");
-  setText("topbar-title", "My Papers");
+  navigateToSection("papers");
 }
 
 // ── Public entry point ─────────────────────────────────────────────────────
@@ -143,8 +178,25 @@ export async function showDashboard(onLogout, onSwitchLab) {
 
   populateUserInfo(user);
   populateDashTopbarLab();
+
+  // Sync active lab's member_type from API so guest restrictions are always up-to-date
+  try {
+    const { labs } = await getMyLabs();
+    const activeLabId = localStorage.getItem("active_lab_id");
+    const activeLab = labs?.find((l) => l.lab_id === activeLabId);
+    if (activeLab) {
+      localStorage.setItem("active_lab_member_type", activeLab.member_type || "member");
+    }
+  } catch {
+    /* non-critical, fall back to stored value */
+  }
+
   showRoleSidebar(user);
   initSidebarNav();
+  initPopStateNav();
+  document
+    .querySelector("#dashboard-page .sidebar-logo")
+    ?.addEventListener("click", () => navigateToSection("overview"));
   window.removeEventListener("papers-updated", _onPapersUpdated);
   window.addEventListener("papers-updated", _onPapersUpdated);
   initSidebarToggle();
@@ -154,14 +206,29 @@ export async function showDashboard(onLogout, onSwitchLab) {
   initProfileDropdown(user, onSwitchLab);
   initJoinLab(user);
 
+  // Reset state from any prior session BEFORE fetching, so a stale render
+  // never bleeds across users (e.g. user A logs out, user B logs in without
+  // a page refresh and the SPA still has user A's papers in module memory
+  // and DOM).
+  cachedData = null;
+  allPapers = [];
+
+  // Show skeletons while data loads
+  showStatSkeletons();
+  showActivitySkeletons();
+
   // Load dashboard data from API
   try {
     cachedData = await apiRequest("/dashboard");
+    // Re-run sidebar visibility now that we have member_type from API
+    showRoleSidebar(user);
     renderOverview(cachedData, user);
-    renderPapersTable(cachedData.papers);
+    renderPapersTable(cachedData.papers, cachedData.member_type);
   } catch {
-    // API may not have data yet — render empty state
+    // No active lab (or unauthorized) — render an empty state so leftover
+    // DOM from a previous user doesn't surface.
     renderOverview(null, user);
+    renderPapersTable([], "member");
   }
 }
 
@@ -196,27 +263,43 @@ function wireDashSwitchLab(onSwitchLab) {
 }
 
 // ── Profile dropdown ────────────────────────────────────────────────────────
+let _profileDropdownAbort = null;
+
 function initProfileDropdown(user, onSwitchLab) {
   const btn = document.getElementById("dash-profile-btn");
   const dropdown = document.getElementById("dash-profile-dropdown");
   if (!btn || !dropdown) return;
 
+  // Clone button to clear stale listeners from previous lab switches
+  const newBtn = btn.cloneNode(true);
+  btn.parentNode.replaceChild(newBtn, btn);
+
   const isDirector = localStorage.getItem("active_lab_is_director") === "1";
   const labName = localStorage.getItem("active_lab_name") || "—";
 
-  btn.addEventListener("click", (e) => {
+  newBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     const isOpen = !dropdown.classList.contains("hidden");
-    if (isOpen) { dropdown.classList.add("hidden"); return; }
+    if (isOpen) {
+      dropdown.classList.add("hidden");
+      return;
+    }
     renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab);
     dropdown.classList.remove("hidden");
   });
 
-  document.addEventListener("click", (e) => {
-    if (!dropdown.contains(e.target) && e.target !== btn) {
-      dropdown.classList.add("hidden");
-    }
-  });
+  // Abort previous document listener before adding a new one
+  if (_profileDropdownAbort) _profileDropdownAbort.abort();
+  _profileDropdownAbort = new AbortController();
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!dropdown.contains(e.target) && e.target !== newBtn) {
+        dropdown.classList.add("hidden");
+      }
+    },
+    { signal: _profileDropdownAbort.signal }
+  );
 }
 
 function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab) {
@@ -226,21 +309,32 @@ function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab)
     const activeLabId = localStorage.getItem("active_lab_id");
     const labsDir = user.labs || [];
     const labItemsDir = labsDir.length
-      ? labsDir.map((l) => {
-          const isActive = l.lab_id === activeLabId;
-          const role = l.is_director ? "Coordinator" : "Member";
-          return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}">
+      ? labsDir
+          .map((l) => {
+            const isActive = l.lab_id === activeLabId;
+            const role = l.is_director
+              ? "Coordinator"
+              : l.member_type === "guest"
+                ? "Guest"
+                : "Member";
+            return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}" data-member-type="${l.member_type || "member"}">
             <span class="pdd-lab-dot"></span>
             <span class="pdd-lab-text">
               <span class="pdd-lab-item-name">${escapeHtml(l.name || "Unnamed lab")}</span>
               <span class="pdd-lab-item-role">${role}${isActive ? " · current" : ""}</span>
             </span>
           </button>`;
-        }).join("")
+          })
+          .join("")
       : `<div class="pdd-empty">No labs.</div>`;
 
     const displayName = user.full_name || user.email;
-    const initials = displayName.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
+    const initials = displayName
+      .split(" ")
+      .map((w) => w[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2);
 
     dropdown.innerHTML = `
       <div class="pdd-header pdd-header-user">
@@ -273,6 +367,7 @@ function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab)
         localStorage.setItem("active_lab_id", el.dataset.labId);
         localStorage.setItem("active_lab_name", el.dataset.labName);
         localStorage.setItem("active_lab_is_director", el.dataset.isDir);
+        localStorage.setItem("active_lab_member_type", el.dataset.memberType || "member");
         dropdown.classList.add("hidden");
         if (onSwitchLab) onSwitchLab();
       });
@@ -296,7 +391,9 @@ function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab)
         result.querySelector(".pdd-copy-btn")?.addEventListener("click", (e) => {
           navigator.clipboard.writeText(e.target.dataset.val);
           e.target.textContent = "Copied!";
-          setTimeout(() => { e.target.textContent = "Copy"; }, 2000);
+          setTimeout(() => {
+            e.target.textContent = "Copy";
+          }, 2000);
         });
       } catch (err) {
         result.classList.remove("hidden");
@@ -306,26 +403,36 @@ function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab)
         btn.textContent = "Generate Invite Code";
       }
     });
-
   } else {
     // Author view
     const activeLabId = localStorage.getItem("active_lab_id");
     const labItems = labs.length
-      ? labs.map((l) => {
-          const isActive = l.lab_id === activeLabId;
-          const role = l.is_director ? "Coordinator" : "Member";
-          return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}">
+      ? labs
+          .map((l) => {
+            const isActive = l.lab_id === activeLabId;
+            const role = l.is_director
+              ? "Coordinator"
+              : l.member_type === "guest"
+                ? "Guest"
+                : "Member";
+            return `<button class="pdd-lab-item pdd-lab-btn ${isActive ? "active" : ""}" data-lab-id="${l.lab_id}" data-lab-name="${escapeHtml(l.name || "")}" data-is-dir="${l.is_director ? "1" : "0"}" data-member-type="${l.member_type || "member"}">
             <span class="pdd-lab-dot"></span>
             <span class="pdd-lab-text">
               <span class="pdd-lab-item-name">${escapeHtml(l.name || "Unnamed lab")}</span>
               <span class="pdd-lab-item-role">${role}${isActive ? " · current" : ""}</span>
             </span>
           </button>`;
-        }).join("")
+          })
+          .join("")
       : `<div class="pdd-empty">No labs joined yet.</div>`;
 
     const authorDisplayName = user.full_name || user.email;
-    const authorInitials = authorDisplayName.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
+    const authorInitials = authorDisplayName
+      .split(" ")
+      .map((w) => w[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2);
     const activeLabChip = labs.find((l) => l.lab_id === activeLabId)?.name || labName || "—";
 
     dropdown.innerHTML = `
@@ -357,6 +464,7 @@ function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab)
         localStorage.setItem("active_lab_id", el.dataset.labId);
         localStorage.setItem("active_lab_name", el.dataset.labName);
         localStorage.setItem("active_lab_is_director", el.dataset.isDir);
+        localStorage.setItem("active_lab_member_type", el.dataset.memberType || "member");
         dropdown.classList.add("hidden");
         if (onSwitchLab) onSwitchLab();
       });
@@ -373,7 +481,10 @@ function renderProfileDropdown(dropdown, user, isDirector, labName, onSwitchLab)
         await joinLabByCode(code);
         result.classList.remove("hidden");
         result.innerHTML = `<div class="pdd-success">Joined successfully!</div>`;
-        setTimeout(() => { dropdown.classList.add("hidden"); location.reload(); }, 1200);
+        setTimeout(() => {
+          dropdown.classList.add("hidden");
+          location.reload();
+        }, 1200);
       } catch (err) {
         result.classList.remove("hidden");
         result.innerHTML = `<div class="pdd-error">${escapeHtml(err.message || "Invalid code")}</div>`;
@@ -388,53 +499,129 @@ function showRoleSidebar(user) {
   document.querySelectorAll("[class*='sidebar-role-']").forEach((el) => el.classList.add("hidden"));
 
   const isDirector = localStorage.getItem("active_lab_is_director") === "1";
+  const isGuest =
+    (cachedData?.member_type || localStorage.getItem("active_lab_member_type")) === "guest";
+
   if (isDirector) {
-    document.querySelectorAll(".sidebar-role-lab_director").forEach((el) => el.classList.remove("hidden"));
+    document
+      .querySelectorAll(".sidebar-role-lab_director")
+      .forEach((el) => el.classList.remove("hidden"));
   }
   if (user.is_system_admin) {
-    document.querySelectorAll(".sidebar-role-system_admin").forEach((el) => el.classList.remove("hidden"));
+    document
+      .querySelectorAll(".sidebar-role-system_admin")
+      .forEach((el) => el.classList.remove("hidden"));
+  }
+
+  // Guests cannot submit papers — hide that nav item
+  const submitEl = document.querySelector(".sidebar-link[data-section='submit-paper']");
+  if (submitEl) {
+    submitEl.closest("li")?.classList.toggle("hidden", isGuest);
+    submitEl.classList.toggle("hidden", isGuest);
   }
 }
 
 // ── Sidebar navigation ─────────────────────────────────────────────────────
+function navigateToSection(section, { pushHash = true } = {}) {
+  document
+    .querySelectorAll(".sidebar-link[data-section]")
+    .forEach((l) => l.classList.remove("active"));
+  document.querySelector(`.sidebar-link[data-section="${section}"]`)?.classList.add("active");
+
+  document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
+  const target = document.getElementById(`section-${section}`);
+  if (target) {
+    target.classList.remove("hidden");
+    target.style.animation = "none";
+    void target.offsetHeight;
+    target.style.animation = "";
+  }
+  setText(
+    "topbar-title",
+    document.querySelector(`.sidebar-link[data-section="${section}"] span`)?.textContent ||
+      "Overview"
+  );
+
+  if (section === "submit-paper") {
+    if (localStorage.getItem("active_lab_member_type") === "guest") {
+      navigateToSection("papers");
+      return;
+    }
+    showPaperSubmission();
+  } else if (section === "venues") showAuthorVenues();
+  else if (section === "game") initGamesHub();
+  else if (section === "settings") initSettings();
+
+  apiRequest("/dashboard")
+    .then((data) => {
+      cachedData = data;
+      if (section === "overview") {
+        renderOverview(data, cachedUser);
+        setTimeout(markAllActivitiesRead, 800);
+      }
+      renderPapersTable(data.papers, data.member_type);
+    })
+    .catch(() => {
+      // No active lab / unauthorized — wipe any leftover paper rows so
+      // they don't appear to belong to the current user.
+      cachedData = null;
+      renderPapersTable([], "member");
+    });
+
+  document.getElementById("dash-sidebar")?.classList.remove("open");
+
+  if (pushHash) {
+    history.pushState({ section }, "", `#/${section}`);
+  } else {
+    history.replaceState({ section }, "", `#/${section}`);
+  }
+}
+
 function initSidebarNav() {
   const links = document.querySelectorAll(".sidebar-link[data-section]");
   links.forEach((link) => {
     const clone = link.cloneNode(true);
     link.parentNode.replaceChild(clone, link);
-    clone.addEventListener("click", () => {
-      const section = clone.dataset.section;
-      // Update active state
-      document.querySelectorAll(".sidebar-link[data-section]").forEach((l) => l.classList.remove("active"));
-      clone.classList.add("active");
-      // Show matching section, hide others
-      document.querySelectorAll(".dash-section").forEach((s) => s.classList.add("hidden"));
-      const target = document.getElementById(`section-${section}`);
-      if (target) {
-        target.classList.remove("hidden");
-        target.style.animation = "none";
-        // eslint-disable-next-line no-void
-        void target.offsetHeight;
-        target.style.animation = "";
-      }
-      // Update topbar title
-      setText("topbar-title", clone.querySelector("span")?.textContent || "Overview");
-
-      if (section === "submit-paper") {
-        showPaperSubmission();
-      }
-      if (section === "venues") {
-        showAuthorVenues();
-      }
-
-      if (section === "game") {
-        initGamesHub();
-      }
-
-      // Close sidebar on mobile
-      document.getElementById("dash-sidebar")?.classList.remove("open");
-    });
+    clone.addEventListener("click", () => navigateToSection(clone.dataset.section));
   });
+
+  // Restore section from hash, or fall back to default
+  const hash = window.location.hash.replace(/^#\//, "");
+  const validSections = [
+    "overview",
+    "papers",
+    "submit-paper",
+    "venues",
+    "game",
+    "profile",
+    "settings",
+  ];
+  const initial = validSections.includes(hash) ? hash : "papers";
+  navigateToSection(initial, { pushHash: false });
+}
+
+let _popStateAbort = null;
+function initPopStateNav() {
+  if (_popStateAbort) _popStateAbort.abort();
+  _popStateAbort = new AbortController();
+  const validSections = [
+    "overview",
+    "papers",
+    "submit-paper",
+    "venues",
+    "game",
+    "profile",
+    "settings",
+  ];
+  window.addEventListener(
+    "popstate",
+    () => {
+      if (document.getElementById("dashboard-page")?.classList.contains("hidden")) return;
+      const hash = window.location.hash.replace(/^#\//, "");
+      if (validSections.includes(hash)) navigateToSection(hash, { pushHash: false });
+    },
+    { signal: _popStateAbort.signal }
+  );
 }
 
 function initSidebarToggle() {
@@ -465,6 +652,8 @@ function initDashThemeToggle() {
   clone.addEventListener("click", () => {
     toggleTheme();
     syncIcons();
+    const settingsCheck = document.getElementById("settings-theme-check");
+    if (settingsCheck) settingsCheck.checked = currentTheme() === "dark";
   });
 }
 
@@ -483,34 +672,54 @@ function wireLogout(onLogout) {
 // ── Overview rendering ─────────────────────────────────────────────────────
 function renderOverview(data, user) {
   const stats = data?.stats || {};
-  const badge = data?.badge || { name: "Newcomer", level: 1, icon: "🔰", color: "#94a3b8", progress: 0 };
+  const isGuest = data?.member_type === "guest";
 
-  // Badge
-  setText("badge-icon", badge.icon);
-  setText("badge-name", badge.name);
-  setText("badge-level", `Level ${badge.level}`);
-  const progressBar = document.getElementById("badge-progress");
-  if (progressBar) progressBar.style.width = `${badge.progress}%`;
-  setText("badge-next", badge.next_level_name ? `Next: ${badge.next_level_name}` : "Max level reached!");
+  // Competitive badges
+  const badgeRow = document.getElementById("comp-badges-row");
+  const badges = data?.badges || [];
+  if (badgeRow) {
+    if (!badges.length) {
+      badgeRow.classList.add("hidden");
+    } else {
+      badgeRow.classList.remove("hidden");
+      badgeRow.innerHTML = badges
+        .map(
+          (b) => `
+        <div class="comp-badge-chip" data-tooltip="${escapeHtml(b.description || b.name)}">
+          <span class="comp-badge-icon">${b.icon || "🏅"}</span>
+          <span class="comp-badge-name">${escapeHtml(b.name)}</span>
+        </div>`
+        )
+        .join("");
+    }
+  }
 
   // Stat cards
   const statGrid = document.getElementById("stat-grid");
   if (statGrid) {
-    const cards = [
-      { label: "Papers Authored", value: stats.total_papers_authored ?? 0, icon: "📄" },
-      { label: "Reviews Completed", value: stats.total_reviews_completed ?? 0, icon: "✅" },
-      { label: "Avg Review Score", value: stats.avg_review_score?.toFixed(1) ?? "0.0", icon: "⭐" },
-      { label: "Reviewer Points", value: stats.reviewer_points?.toFixed(0) ?? "0", icon: "🏅" },
-      { label: "Pending Reviews", value: stats.pending_assignments ?? 0, icon: "⏳" },
-      { label: "Accepted Papers", value: stats.accepted_papers ?? 0, icon: "🎉" },
-    ];
-    statGrid.innerHTML = cards.map((c) => `
+    const cards = isGuest
+      ? [
+          { label: "Papers Authored", value: stats.total_papers_authored ?? 0, icon: "📄" },
+          { label: "Accepted Papers", value: stats.accepted_papers ?? 0, icon: "🎉" },
+        ]
+      : [
+          { label: "Papers Authored", value: stats.total_papers_authored ?? 0, icon: "📄" },
+          { label: "Reviews Completed", value: stats.total_reviews_completed ?? 0, icon: "✅" },
+          { label: "Reviewer Points", value: stats.reviewer_points?.toFixed(0) ?? "0", icon: "🏅" },
+          { label: "Pending Reviews", value: stats.pending_assignments ?? 0, icon: "⏳" },
+          { label: "Accepted Papers", value: stats.accepted_papers ?? 0, icon: "🎉" },
+        ];
+    statGrid.innerHTML = cards
+      .map(
+        (c) => `
       <div class="stat-card">
         <span class="stat-icon">${c.icon}</span>
         <span class="stat-label">${c.label}</span>
         <span class="stat-value">${c.value}</span>
       </div>
-    `).join("");
+    `
+      )
+      .join("");
   }
 
   // Admin stats
@@ -527,13 +736,17 @@ function renderOverview(data, user) {
         { label: "Total Reviews", value: as.total_reviews, icon: "📝" },
         { label: "Active Assignments", value: as.active_assignments, icon: "📋" },
         { label: "System Avg Score", value: as.avg_system_score?.toFixed(1) ?? "0.0", icon: "📊" },
-      ].map((c) => `
+      ]
+        .map(
+          (c) => `
         <div class="stat-card">
           <span class="stat-icon">${c.icon}</span>
           <span class="stat-label">${c.label}</span>
           <span class="stat-value">${c.value}</span>
         </div>
-      `).join("");
+      `
+        )
+        .join("");
     }
   }
 
@@ -552,18 +765,55 @@ function renderOverview(data, user) {
         { label: "Lab Papers", value: ls.lab_papers, icon: "📄" },
         { label: "Lab Reviews", value: ls.lab_reviews, icon: "📝" },
         { label: "Lab Avg Score", value: ls.lab_avg_score?.toFixed(1) ?? "0.0", icon: "📊" },
-      ].map((c) => `
+      ]
+        .map(
+          (c) => `
         <div class="stat-card">
           <span class="stat-icon">${c.icon}</span>
           <span class="stat-label">${c.label}</span>
           <span class="stat-value">${c.value}</span>
         </div>
-      `).join("");
+      `
+        )
+        .join("");
     }
   }
 
   // Recent activities
   renderActivities(data?.recent_activities || []);
+  updateSidebarBadges(data?.papers || []);
+}
+
+const NEGATIVE_ACTIVITY_TYPES = new Set(["extension_declined"]);
+const POSITIVE_ACTIVITY_TYPES = new Set([
+  "submission",
+  "review",
+  "extension_accepted",
+  "status_change",
+]);
+
+function getActivityDotClass(type) {
+  if (NEGATIVE_ACTIVITY_TYPES.has(type)) return "activity-dot dot-negative";
+  if (POSITIVE_ACTIVITY_TYPES.has(type)) return "activity-dot dot-positive";
+  return `activity-dot ${type}`;
+}
+
+function getReadActivities() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem("read_activities") || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+function markActivityRead(key) {
+  const read = getReadActivities();
+  read.add(key);
+  localStorage.setItem("read_activities", JSON.stringify([...read]));
+}
+
+function activityKey(a) {
+  return `${a.type}:${a.title}:${a.timestamp}`;
 }
 
 function renderActivities(activities) {
@@ -571,30 +821,108 @@ function renderActivities(activities) {
   if (!list) return;
 
   if (!activities.length) {
-    list.innerHTML = '<div class="activity-empty">No recent activity yet. Start by submitting a paper!</div>';
+    list.innerHTML =
+      '<div class="activity-empty">No recent activity yet. Start by submitting a paper!</div>';
     return;
   }
 
-  list.innerHTML = activities.map((a) => {
-    const timeStr = a.timestamp ? formatRelativeTime(a.timestamp) : "";
-    return `
-      <div class="activity-item">
-        <div class="activity-dot ${a.type}"></div>
+  const read = getReadActivities();
+
+  list.innerHTML = activities
+    .map((a) => {
+      const timeStr = a.timestamp ? formatRelativeTime(a.timestamp) : "";
+      const key = activityKey(a);
+      const isRead = read.has(key);
+      return `
+      <div class="activity-item${isRead ? " activity-read" : " activity-unread"}" data-key="${escapeHtml(key)}">
+        <div class="${getActivityDotClass(a.type)}"></div>
         <div class="activity-text">
           <div class="activity-title">${escapeHtml(a.title)}</div>
           <div class="activity-details">${escapeHtml(a.details)}</div>
         </div>
-        <span class="activity-time">${timeStr}</span>
+        <div class="activity-right">
+          <span class="activity-time">${timeStr}</span>
+          ${isRead ? "" : `<span class="activity-unread-dot"></span>`}
+        </div>
       </div>
     `;
-  }).join("");
+    })
+    .join("");
+
+  staggerItems(list, ".activity-item");
+}
+
+function markAllActivitiesRead() {
+  const list = document.getElementById("activity-list");
+  if (!list) return;
+  list.querySelectorAll(".activity-item[data-key]").forEach((item) => {
+    markActivityRead(item.dataset.key);
+    item.classList.remove("activity-unread");
+    item.classList.add("activity-read");
+    item.querySelector(".activity-unread-dot")?.remove();
+  });
+  updateSidebarBadges(allPapers);
+}
+
+// ── Sidebar badges ─────────────────────────────────────────────────────────
+function countUnreadActivities() {
+  const read = getReadActivities();
+  const items = document.querySelectorAll(".activity-item[data-key]");
+  let count = 0;
+  items.forEach((item) => {
+    if (!read.has(item.dataset.key)) count++;
+  });
+  return count;
+}
+
+function updateSidebarBadges(papers) {
+  const list = papers || [];
+  // Reviewer: pending assignment requests
+  const pendingCount = list.filter(
+    (p) => p.role === "reviewer" && p.assignment_status === "pending"
+  ).length;
+  // Author: papers with pending extension requests from their reviewers
+  const extensionCount = list.filter(
+    (p) => p.role === "author" && p.extension_requested && p.extension_approved === null
+  ).length;
+
+  setBadge('[data-section="papers"]', pendingCount + extensionCount);
+
+  const unread = countUnreadActivities();
+  setBadge('[data-section="overview"]', unread);
+}
+
+function setBadge(selector, count) {
+  const btn = document.querySelector(selector);
+  if (!btn) return;
+  let badge = btn.querySelector(".sidebar-badge");
+  if (count > 0) {
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "sidebar-badge";
+      btn.appendChild(badge);
+    }
+    badge.textContent = count;
+  } else if (badge) {
+    badge.remove();
+  }
 }
 
 // ── Papers section ─────────────────────────────────────────────────────────
-const FINAL_STATUSES = new Set(["accepted", "rejected"]);
+const FINAL_STATUSES = new Set(["accepted", "rejected", "published"]);
 
+function isPublishedPaper(p) {
+  return p.role === "author" && p.status === "published";
+}
+function isRejectedPaper(p) {
+  return p.role === "author" && p.status === "rejected";
+}
+function isCompletePaper(p) {
+  // All reviewers submitted reviews — author can evaluate them and mark Published/Rejected.
+  return p.role === "author" && !!p.all_reviews_done && !FINAL_STATUSES.has(p.status);
+}
 function isAuthorPaper(p) {
-  return p.role === "author" && !FINAL_STATUSES.has(p.status) && !(p.unevaluated_review_count > 0);
+  return p.role === "author" && !FINAL_STATUSES.has(p.status) && !p.all_reviews_done;
 }
 function isPendingRequest(p) {
   return p.role === "reviewer" && p.assignment_status === "pending";
@@ -602,34 +930,38 @@ function isPendingRequest(p) {
 function isActiveReview(p) {
   return p.role === "reviewer" && p.assignment_status === "in_progress";
 }
-function isWaitingForReview(p) {
-  return p.role === "author" && (p.unevaluated_review_count > 0) && !FINAL_STATUSES.has(p.status);
-}
 function isHistoryPaper(p) {
-  return !isAuthorPaper(p) && !isPendingRequest(p) && !isActiveReview(p) && !isWaitingForReview(p);
+  return (
+    !isAuthorPaper(p) &&
+    !isPendingRequest(p) &&
+    !isActiveReview(p) &&
+    !isCompletePaper(p) &&
+    !isPublishedPaper(p) &&
+    !isRejectedPaper(p)
+  );
 }
 
-function renderPapersTable(papers) {
+function renderPapersTable(papers, memberType) {
   allPapers = papers || [];
+  updateSidebarBadges(allPapers);
   const container = document.getElementById("papers-content");
   if (!container) return;
 
-  const authorPapers   = allPapers.filter(isAuthorPaper);
-  const pendingReqs    = allPapers.filter(isPendingRequest);
-  const activeReviews  = allPapers.filter(isActiveReview);
-  const waiting        = allPapers.filter(isWaitingForReview);
-  const history        = allPapers.filter(isHistoryPaper);
+  const isGuest = (memberType || localStorage.getItem("active_lab_member_type")) === "guest";
+
+  const authorPapers = allPapers.filter(isAuthorPaper);
+  const pendingReqs = allPapers.filter(isPendingRequest);
+  const activeReviews = allPapers.filter(isActiveReview);
+  const waiting = allPapers.filter(isCompletePaper);
+  const publishedList = allPapers.filter(isPublishedPaper);
+  const rejectedList = allPapers.filter(isRejectedPaper);
+  const history = allPapers.filter(isHistoryPaper);
 
   const empty = (msg) => `<div class="activity-empty">${msg}</div>`;
 
-  container.innerHTML = `
-    <div class="section-header" style="margin-bottom:0;"><h2>My Papers</h2></div>
-
-    <div class="lm-subsection-header" style="margin-top:24px;">
-      <h3 class="ld-subsection-title">Author Papers</h3>
-    </div>
-    <div id="papers-author-list" class="mp-list">${authorPapers.length ? "" : empty("No submitted papers.")}</div>
-
+  const reviewerSections = isGuest
+    ? ""
+    : `
     <div class="lm-subsection-header" style="margin-top:28px;">
       <h3 class="ld-subsection-title">Pending Review Requests</h3>
     </div>
@@ -641,9 +973,30 @@ function renderPapersTable(papers) {
     <div id="papers-inprogress-list" class="mp-list">${activeReviews.length ? "" : empty("No active reviews.")}</div>
 
     <div class="lm-subsection-header" style="margin-top:28px;">
-      <h3 class="ld-subsection-title">Waiting for Review Evaluation</h3>
+      <h3 class="ld-subsection-title">Complete — Awaiting Decision</h3>
     </div>
-    <div id="papers-waiting-list" class="mp-list">${waiting.length ? "" : empty("No papers awaiting evaluation.")}</div>
+    <div id="papers-waiting-list" class="mp-list">${waiting.length ? "" : empty("No papers awaiting decision.")}</div>
+  `;
+
+  container.innerHTML = `
+    <div class="section-header" style="margin-bottom:0;"><h2>My Papers</h2></div>
+
+    <div class="lm-subsection-header" style="margin-top:24px;">
+      <h3 class="ld-subsection-title">Author Papers</h3>
+    </div>
+    <div id="papers-author-list" class="mp-list">${authorPapers.length ? "" : empty("No submitted papers.")}</div>
+
+    ${reviewerSections}
+
+    <div class="lm-subsection-header" style="margin-top:28px;">
+      <h3 class="ld-subsection-title">Published</h3>
+    </div>
+    <div id="papers-published-list" class="mp-list">${publishedList.length ? "" : empty("No published papers yet.")}</div>
+
+    <div class="lm-subsection-header" style="margin-top:28px;">
+      <h3 class="ld-subsection-title">Rejected</h3>
+    </div>
+    <div id="papers-rejected-list" class="mp-list">${rejectedList.length ? "" : empty("No rejected papers.")}</div>
 
     <div class="lm-subsection-header" style="margin-top:28px;">
       <h3 class="ld-subsection-title">History</h3>
@@ -720,6 +1073,27 @@ function renderPapersTable(papers) {
   `;
   document.body.appendChild(extModal);
 
+  // Pending extension info popup (body-mounted)
+  let extInfoModal = document.getElementById("mp-ext-info-modal");
+  if (extInfoModal) extInfoModal.remove();
+  extInfoModal = document.createElement("div");
+  extInfoModal.id = "mp-ext-info-modal";
+  extInfoModal.className = "lm-modal hidden";
+  extInfoModal.innerHTML = `
+    <div class="lm-modal-backdrop"></div>
+    <div class="lm-modal-card" style="max-width:420px;text-align:left;">
+      <button type="button" class="lm-modal-close" id="mp-ext-info-close">&times;</button>
+      <h3 style="margin-bottom:12px;">Extension Already Requested</h3>
+      <div id="mp-ext-info-body" style="margin-bottom:18px;"></div>
+      <p style="color:var(--text-secondary);font-size:.85rem;margin:0 0 18px;">Would you like to modify this request?</p>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn btn-secondary" id="mp-ext-info-close2">Close</button>
+        <button type="button" class="btn btn-primary" id="mp-ext-info-edit">Edit Request</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(extInfoModal);
+
   // Evaluate reviewer modal (body-mounted, wide)
   let evalModal = document.getElementById("mp-eval-modal");
   if (evalModal) evalModal.remove();
@@ -748,48 +1122,68 @@ function renderPapersTable(papers) {
   `;
   document.body.appendChild(evalModal);
 
-  renderPaperCards("papers-author-list",    authorPapers,  false);
-  renderPaperCards("papers-pending-list",   pendingReqs,   false);
+  renderPaperCards("papers-author-list", authorPapers, false);
+  renderPaperCards("papers-pending-list", pendingReqs, false);
   renderPaperCards("papers-inprogress-list", activeReviews, false);
-  renderPaperCards("papers-waiting-list",   waiting,       true);
-  renderPaperCards("papers-history-list",   history,       false);
+  renderPaperCards("papers-waiting-list", waiting, true, { showMarkDecision: true });
+  renderPaperCards("papers-published-list", publishedList, false);
+  renderPaperCards("papers-rejected-list", rejectedList, false, { showResubmit: true });
+  renderPaperCards("papers-history-list", history, false);
   wireSubmitModal();
   wireDeclineModal();
   wireExtModal();
   wireEvalModal();
 }
 
-function renderPaperCards(containerId, papers, showEvaluate) {
+function renderPaperCards(containerId, papers, showEvaluate, opts = {}) {
   if (!papers.length) return;
   const container = document.getElementById(containerId);
   if (!container) return;
 
-  container.innerHTML = papers.map((p) => {
-    const date = p.submitted_at || p.created_at;
-    const dateStr = date ? new Date(date).toLocaleDateString() : "—";
-    const overleafBtn = p.overleaf_link
-      ? `<a href="${escapeHtml(p.overleaf_link)}" target="_blank" rel="noopener" class="btn btn-chip btn-chip-teal">Overleaf ↗</a>`
-      : "";
-    const aiReviewBtn = p.overleaf_link
-      ? `<button id="ai-btn-${p.paper_id}" class="btn btn-chip btn-chip-ai mp-ai-review-btn"
-           data-paper-id="${p.paper_id}" data-overleaf-url="${escapeHtml(p.overleaf_link)}"
-           title="Run AI review and post inline comments to Overleaf">
-           ✨ AI Review
-         </button><span id="ai-badge-${p.paper_id}" style="display:none;"></span>`
-      : "";
-    const reviewerActions = buildReviewerActions(p);
-    const evaluateBtn = showEvaluate
-      ? `<button class="btn btn-chip btn-chip-purple mp-evaluate-btn" data-paper-id="${p.paper_id}" data-paper-title="${escapeHtml(p.title)}">Evaluate Reviewer</button>`
-      : "";
+  const { showMarkDecision = false, showResubmit = false } = opts;
 
-    return `
+  container.innerHTML = papers
+    .map((p) => {
+      const date = p.submitted_at || p.created_at;
+      const dateStr = date ? new Date(date).toLocaleDateString() : "—";
+      const overleafBtn = p.overleaf_link
+        ? `<a href="${escapeHtml(p.overleaf_link)}" target="_blank" rel="noopener" class="btn btn-chip btn-chip-teal">Overleaf ↗</a>`
+        : "";
+      const aiReviewBtn = p.overleaf_link
+        ? `<button id="ai-btn-${p.paper_id}" class="btn btn-chip btn-chip-ai mp-ai-review-btn"
+             data-paper-id="${p.paper_id}" data-overleaf-url="${escapeHtml(p.overleaf_link)}"
+             title="Run AI review and post inline comments to Overleaf">
+             ✨ AI Review
+           </button><span id="ai-badge-${p.paper_id}" style="display:none;"></span>`
+        : "";
+      const reviewerActions = buildReviewerActions(p);
+      const evaluateBtn =
+        showEvaluate && (p.unevaluated_review_count || 0) > 0
+          ? `<button class="btn btn-chip btn-chip-purple mp-evaluate-btn" data-paper-id="${p.paper_id}" data-paper-title="${escapeHtml(p.title)}">Evaluate Reviewer</button>`
+          : "";
+      // Author must evaluate every reviewer before deciding the paper's outcome.
+      const allEvaluated = (p.unevaluated_review_count || 0) === 0;
+      const markBtns =
+        showMarkDecision && allEvaluated
+          ? `<button class="btn btn-chip btn-chip-green mp-mark-published" data-paper-id="${p.paper_id}">Mark as Published</button>
+         <button class="btn btn-chip btn-chip-red mp-mark-rejected" data-paper-id="${p.paper_id}">Mark as Rejected</button>`
+          : "";
+      const resubmitBtn = showResubmit
+        ? `<button class="btn btn-chip btn-chip-purple mp-resubmit-btn" data-paper-id="${p.paper_id}">Resubmit</button>`
+        : "";
+      const versionTag = p.version
+        ? `<span class="mp-author" style="opacity:.85;">${escapeHtml(p.version)}</span>`
+        : "";
+
+      return `
       <div class="mp-card">
         <div class="mp-card-top">
           <div class="mp-card-info">
             <span class="mp-card-title" title="${escapeHtml(p.title)}">${escapeHtml(p.title)}</span>
             <div class="mp-card-meta">
               <span class="role-tag ${p.role}">${p.role}</span>
-              <span class="mp-author">Author: ${escapeHtml(cachedUser?.full_name || "—")}</span>
+              <span class="mp-author">Author: ${escapeHtml(p.author_name || "—")}</span>
+              ${versionTag}
               ${p.deadline ? deadlineBadge(p.deadline) : ""}
             </div>
           </div>
@@ -799,10 +1193,15 @@ function renderPaperCards(containerId, papers, showEvaluate) {
             <button class="btn btn-chip mp-view-btn" data-id="${p.paper_id}">View</button>
             ${reviewerActions}
             ${evaluateBtn}
+            ${markBtns}
+            ${resubmitBtn}
           </div>
         </div>
       </div>`;
-  }).join("");
+    })
+    .join("");
+
+  staggerItems(container, ".mp-card");
 
   container.querySelectorAll(".mp-view-btn").forEach((btn) => {
     btn.addEventListener("click", () => showPaperDetails(btn.dataset.id));
@@ -817,6 +1216,55 @@ function renderPaperCards(containerId, papers, showEvaluate) {
 
   wireReviewerButtons(container);
   wireEvaluateButtons(container);
+  wireMarkDecisionButtons(container);
+  wireResubmitButtons(container);
+}
+
+function wireMarkDecisionButtons(container) {
+  container.querySelectorAll(".mp-mark-published").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Mark this paper as Published?")) return;
+      btn.disabled = true;
+      try {
+        await updatePaperStatus(btn.dataset.paperId, "published");
+        const updated = await apiRequest("/dashboard");
+        renderPapersTable(updated.papers, updated.member_type);
+      } catch (err) {
+        alert(err.message || "Failed to mark as published.");
+        btn.disabled = false;
+      }
+    });
+  });
+  container.querySelectorAll(".mp-mark-rejected").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (
+        !confirm("Mark this paper as Rejected? You will be able to resubmit to a different venue.")
+      )
+        return;
+      btn.disabled = true;
+      try {
+        await updatePaperStatus(btn.dataset.paperId, "rejected");
+        const updated = await apiRequest("/dashboard");
+        renderPapersTable(updated.papers, updated.member_type);
+      } catch (err) {
+        alert(err.message || "Failed to mark as rejected.");
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+function wireResubmitButtons(container) {
+  container.querySelectorAll(".mp-resubmit-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const paperId = btn.dataset.paperId;
+      const paper = (allPapers || []).find((p) => String(p.paper_id) === String(paperId));
+      if (!paper) return;
+      // Switch to submit-paper section then prefill in resubmit mode
+      navigateToSection("submit-paper");
+      setTimeout(() => prefillForResubmit(paper), 50);
+    });
+  });
 }
 
 function deadlineBadge(deadline) {
@@ -824,6 +1272,9 @@ function deadlineBadge(deadline) {
   const ms = new Date(deadline) - Date.now();
   const days = Math.ceil(ms / 86400000);
   const label = new Date(deadline).toLocaleDateString();
+  if (days <= 0) {
+    return `<span class="mp-deadline mp-deadline-urgent">⚠ Due ${label}</span>`;
+  }
   if (days <= 3) {
     return `<span class="mp-deadline mp-deadline-urgent">⚠ Due ${label} (${days}d left)</span>`;
   }
@@ -833,28 +1284,27 @@ function deadlineBadge(deadline) {
 function buildReviewerActions(p) {
   if (p.role !== "reviewer") return "";
   if (p.assignment_status === "pending") {
-    return `
-      <button class="btn btn-chip btn-chip-green mp-accept-btn" data-aid="${p.assignment_id}">Accept</button>
-      <button class="btn btn-chip btn-chip-red mp-decline-btn" data-aid="${p.assignment_id}">Decline</button>`;
+    const isForceAssigned = !!p.is_force_assigned;
+    // Extension rejected = extension_approved is explicitly false and no active pending request
+    const extensionRejected = p.extension_approved === false && !p.extension_requested;
+    const declineBtn = isForceAssigned
+      ? ""
+      : `<button class="btn btn-chip btn-chip-red mp-decline-btn" data-aid="${p.assignment_id}">Decline</button>`;
+    let extBtn = "";
+    if (!extensionRejected) {
+      const label = p.extension_requested ? "Edit Extension Request" : "Request Extension";
+      extBtn = `<button class="btn btn-chip btn-chip-orange mp-ext-btn"
+          data-aid="${p.assignment_id}"
+          data-deadline="${p.deadline || ""}"
+          data-pending="${p.extension_requested ? "1" : "0"}"
+          data-ext-reason="${escapeHtml(p.extension_reason || "")}"
+          data-ext-days="${p.extension_days || ""}">${label}</button>`;
+    }
+    return `<button class="btn btn-chip btn-chip-green mp-accept-btn" data-aid="${p.assignment_id}">Accept</button>${declineBtn}${extBtn}`;
   }
   if (p.assignment_status === "in_progress") {
-    let extPart;
-    if (p.extension_approved === true) {
-      const dl = p.deadline ? new Date(p.deadline).toLocaleDateString() : "—";
-      extPart = `<span class="mp-ext-banner mp-ext-accepted">Extension accepted · New deadline: ${dl}</span>`;
-    } else if (p.extension_approved === false) {
-      const dl = p.deadline ? new Date(p.deadline).toLocaleDateString() : "—";
-      extPart = `
-        <span class="mp-ext-banner mp-ext-declined">Extension declined · Deadline remains: ${dl}</span>
-        <button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
-    } else if (p.extension_requested) {
-      extPart = `<span class="mp-ext-banner mp-ext-pending">Extension request sent — awaiting decision</span>`;
-    } else {
-      extPart = `<button class="btn btn-chip btn-chip-orange mp-ext-btn" data-aid="${p.assignment_id}" data-deadline="${p.deadline || ""}">Request Extension</button>`;
-    }
-    return `
-      ${extPart}
-      <button class="btn btn-chip btn-chip-purple mp-review-btn" data-aid="${p.assignment_id}">Submit Review</button>`;
+    // Deadline is fixed after accepting — no extension button
+    return `<button class="btn btn-chip btn-chip-purple mp-review-btn" data-aid="${p.assignment_id}">Submit Review</button>`;
   }
   return "";
 }
@@ -866,7 +1316,7 @@ function wireReviewerButtons(container) {
       try {
         await acceptAssignment(btn.dataset.aid);
         const updated = await apiRequest("/dashboard");
-        renderPapersTable(updated.papers);
+        renderPapersTable(updated.papers, updated.member_type);
       } catch (err) {
         alert(err.message || "Failed to accept assignment");
         btn.disabled = false;
@@ -877,40 +1327,102 @@ function wireReviewerButtons(container) {
   container.querySelectorAll(".mp-decline-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const modal = document.getElementById("mp-decline-modal");
-      if (modal) { modal.dataset.aid = btn.dataset.aid; modal.classList.remove("hidden"); }
+      if (modal) {
+        modal.dataset.aid = btn.dataset.aid;
+        modal.classList.remove("hidden");
+      }
     });
   });
 
   container.querySelectorAll(".mp-review-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const modal = document.getElementById("mp-submit-modal");
-      if (modal) { modal.dataset.aid = btn.dataset.aid; modal.classList.remove("hidden"); }
+      if (modal) {
+        modal.dataset.aid = btn.dataset.aid;
+        modal.classList.remove("hidden");
+      }
     });
   });
 
   container.querySelectorAll(".mp-ext-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const modal = document.getElementById("mp-ext-modal");
-      if (!modal) return;
-      modal.dataset.aid = btn.dataset.aid;
-      modal.dataset.deadline = btn.dataset.deadline || "";
-      const dateInput = document.getElementById("mp-ext-date");
-      if (dateInput) {
-        dateInput.value = "";
-        if (btn.dataset.deadline) {
-          const currentDl = new Date(btn.dataset.deadline);
-          const minDate = new Date(currentDl);
-          minDate.setDate(minDate.getDate() + 1);
-          dateInput.min = minDate.toISOString().split("T")[0];
-        } else {
-          const tomorrow = new Date();
-          tomorrow.setDate(tomorrow.getDate() + 1);
-          dateInput.min = tomorrow.toISOString().split("T")[0];
+      if (btn.dataset.pending === "1") {
+        const infoModal = document.getElementById("mp-ext-info-modal");
+        if (!infoModal) return;
+        infoModal.dataset.aid = btn.dataset.aid;
+        infoModal.dataset.deadline = btn.dataset.deadline || "";
+        infoModal.dataset.reason = btn.dataset.extReason || "";
+        infoModal.dataset.days = btn.dataset.extDays || "";
+
+        const body = document.getElementById("mp-ext-info-body");
+        if (body) {
+          const dl = btn.dataset.deadline
+            ? new Date(btn.dataset.deadline).toLocaleDateString()
+            : "—";
+          const days = btn.dataset.extDays ? `${btn.dataset.extDays} days` : "—";
+          const reason = btn.dataset.extReason || "—";
+          body.innerHTML = `
+            <div class="ext-info-row"><span class="ext-info-label">Current deadline</span><span class="ext-info-val">${dl}</span></div>
+            <div class="ext-info-row"><span class="ext-info-label">Requested extra</span><span class="ext-info-val">${days}</span></div>
+            <div class="ext-info-row"><span class="ext-info-label">Reason</span><span class="ext-info-val" style="white-space:pre-wrap;">${escapeHtml(reason)}</span></div>
+          `;
         }
+        infoModal.classList.remove("hidden");
+
+        document
+          .getElementById("mp-ext-info-close")
+          ?.addEventListener("click", () => infoModal.classList.add("hidden"), { once: true });
+        document
+          .getElementById("mp-ext-info-close2")
+          ?.addEventListener("click", () => infoModal.classList.add("hidden"), { once: true });
+        infoModal
+          .querySelector(".lm-modal-backdrop")
+          ?.addEventListener("click", () => infoModal.classList.add("hidden"), { once: true });
+
+        document.getElementById("mp-ext-info-edit")?.addEventListener(
+          "click",
+          () => {
+            infoModal.classList.add("hidden");
+            openExtModal(btn);
+          },
+          { once: true }
+        );
+        return;
       }
-      modal.classList.remove("hidden");
+      openExtModal(btn);
     });
   });
+}
+
+function openExtModal(btn) {
+  const modal = document.getElementById("mp-ext-modal");
+  if (!modal) return;
+  modal.dataset.aid = btn.dataset.aid;
+  modal.dataset.deadline = btn.dataset.deadline || "";
+  const dateInput = document.getElementById("mp-ext-date");
+  const reasonTA = document.getElementById("mp-ext-reason");
+  if (reasonTA) reasonTA.value = btn.dataset.extReason || "";
+  if (dateInput) {
+    if (btn.dataset.deadline) {
+      const currentDl = new Date(btn.dataset.deadline);
+      const minDate = new Date(currentDl);
+      minDate.setDate(minDate.getDate() + 1);
+      dateInput.min = minDate.toISOString().split("T")[0];
+    } else {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      dateInput.min = tomorrow.toISOString().split("T")[0];
+    }
+    // Pre-fill date if days known
+    if (btn.dataset.extDays && btn.dataset.deadline) {
+      const base = new Date(btn.dataset.deadline);
+      base.setDate(base.getDate() + parseInt(btn.dataset.extDays));
+      dateInput.value = base.toISOString().split("T")[0];
+    } else {
+      dateInput.value = "";
+    }
+  }
+  modal.classList.remove("hidden");
 }
 
 function wireDeclineModal() {
@@ -929,18 +1441,28 @@ function wireDeclineModal() {
   document.getElementById("mp-decline-cancel")?.addEventListener("click", close);
 
   document.getElementById("mp-decline-confirm")?.addEventListener("click", async () => {
-    const reason = document.getElementById("mp-decline-reason")?.value?.trim() || "other";
+    const reason = document.getElementById("mp-decline-reason")?.value?.trim() || "";
     const errEl = document.getElementById("mp-decline-error");
     const confirmBtn = document.getElementById("mp-decline-confirm");
+    if (!reason) {
+      if (errEl) {
+        errEl.textContent = "Please enter a reason for declining.";
+        errEl.classList.remove("hidden");
+      }
+      return;
+    }
     confirmBtn.disabled = true;
     errEl?.classList.add("hidden");
     try {
       await declineAssignment(modal.dataset.aid, { reason });
       close();
       const updated = await apiRequest("/dashboard");
-      renderPapersTable(updated.papers);
+      renderPapersTable(updated.papers, updated.member_type);
     } catch (err) {
-      if (errEl) { errEl.textContent = err.message || "Failed to decline."; errEl.classList.remove("hidden"); }
+      if (errEl) {
+        errEl.textContent = err.message || "Failed to decline.";
+        errEl.classList.remove("hidden");
+      }
       confirmBtn.disabled = false;
     }
   });
@@ -968,22 +1490,35 @@ function wireExtModal() {
     const confirmBtn = document.getElementById("mp-ext-confirm");
 
     if (!reason) {
-      if (errEl) { errEl.textContent = "Please enter a reason."; errEl.classList.remove("hidden"); }
+      if (errEl) {
+        errEl.textContent = "Please enter a reason.";
+        errEl.classList.remove("hidden");
+      }
       return;
     }
     if (!dateVal) {
-      if (errEl) { errEl.textContent = "Please select a new deadline date."; errEl.classList.remove("hidden"); }
+      if (errEl) {
+        errEl.textContent = "Please select a new deadline date.";
+        errEl.classList.remove("hidden");
+      }
       return;
     }
 
     // Normalize both to local midnight to avoid timezone off-by-one
-    const [ey, em, ed] = dateVal.split('-').map(Number);
+    const [ey, em, ed] = dateVal.split("-").map(Number);
     const newDateLocal = new Date(ey, em - 1, ed);
     const baseDeadline = modal.dataset.deadline ? new Date(modal.dataset.deadline) : new Date();
-    const baseLocal = new Date(baseDeadline.getFullYear(), baseDeadline.getMonth(), baseDeadline.getDate());
+    const baseLocal = new Date(
+      baseDeadline.getFullYear(),
+      baseDeadline.getMonth(),
+      baseDeadline.getDate()
+    );
     const days = Math.round((newDateLocal - baseLocal) / 86400000);
     if (days < 1) {
-      if (errEl) { errEl.textContent = "Please select a future date."; errEl.classList.remove("hidden"); }
+      if (errEl) {
+        errEl.textContent = "Please select a future date.";
+        errEl.classList.remove("hidden");
+      }
       return;
     }
 
@@ -993,9 +1528,12 @@ function wireExtModal() {
       await requestExtension(modal.dataset.aid, { reason, days });
       close();
       const updated = await apiRequest("/dashboard");
-      renderPapersTable(updated.papers);
+      renderPapersTable(updated.papers, updated.member_type);
     } catch (err) {
-      if (errEl) { errEl.textContent = err.message || "Failed to send request."; errEl.classList.remove("hidden"); }
+      if (errEl) {
+        errEl.textContent = err.message || "Failed to send request.";
+        errEl.classList.remove("hidden");
+      }
       confirmBtn.disabled = false;
     }
   });
@@ -1030,38 +1568,66 @@ async function openEvalModal(paperId, paperTitle) {
       return;
     }
 
-    // Pick first unevaluated reviewer; if all done show message
     const pending = reviewers.filter((r) => !r.already_evaluated);
     if (!pending.length) {
       qContainer.innerHTML = '<div class="activity-empty">All reviewers have been evaluated.</div>';
       return;
     }
-    const reviewer = pending[0];
-    modal.dataset.paperId = paperId;
-    modal.dataset.reviewerId = reviewer.reviewer_id;
-    document.getElementById("mp-eval-title").textContent = `Evaluate ${reviewer.masked_name}`;
 
-    qContainer.innerHTML = `
-      <div class="mp-eval-grid">${evalQuestions.map((q, i) => `
+    modal.dataset.paperId = paperId;
+    modal.dataset.reviewerId = pending[0].reviewer_id;
+
+    const questionsHtml = `
+      <div class="mp-eval-grid">${evalQuestions
+        .map(
+          (q, i) => `
         <div class="mp-eval-q-card">
           <p class="mp-eval-q-text">${i + 1}. ${escapeHtml(q.question_text)}</p>
           <div class="er-stars mp-eval-stars" data-index="${i}" data-max="${q.max_score}">
-            ${Array.from({ length: q.max_score }, (_, s) =>
-              `<button type="button" class="er-star" data-value="${s + 1}">&#9733;</button>`
+            ${Array.from(
+              { length: q.max_score },
+              (_, s) =>
+                `<button type="button" class="er-star" data-value="${s + 1}">&#9733;</button>`
             ).join("")}
           </div>
-        </div>`).join("")}
+        </div>`
+        )
+        .join("")}
       </div>
       <div class="mp-eval-comment-wrap">
         <label class="am-label">Comments (optional)</label>
         <textarea id="mp-eval-comment" class="ld-input" rows="4" placeholder="Any additional feedback about this reviewer..."></textarea>
       </div>`;
 
+    const reviewerPickerHtml =
+      pending.length > 1
+        ? `<div style="margin-bottom:16px;">
+           <label class="am-label" style="display:block;margin-bottom:6px;">Select Reviewer to Evaluate</label>
+           <select id="mp-eval-reviewer-select" class="ld-input" style="width:100%;">
+             ${pending.map((r) => `<option value="${r.reviewer_id}">${escapeHtml(r.reviewer_name)}</option>`).join("")}
+           </select>
+         </div>`
+        : `<div style="margin-bottom:16px;padding:10px 14px;background:var(--surface-secondary,#f8fafc);border-radius:8px;font-size:.9rem;color:var(--text-secondary);">
+           Evaluating: <strong style="color:var(--text-primary);">${escapeHtml(pending[0].reviewer_name)}</strong>
+         </div>`;
+
+    qContainer.innerHTML = reviewerPickerHtml + questionsHtml;
+
+    const selectEl = document.getElementById("mp-eval-reviewer-select");
+    if (selectEl) {
+      selectEl.addEventListener("change", () => {
+        modal.dataset.reviewerId = selectEl.value;
+      });
+    }
+
     qContainer.querySelectorAll(".mp-eval-stars").forEach((stars) => {
       stars.querySelectorAll(".er-star").forEach((btn) => {
         btn.addEventListener("mouseenter", () => hlStars(stars, +btn.dataset.value));
         btn.addEventListener("mouseleave", () => hlStars(stars, +stars.dataset.selected || 0));
-        btn.addEventListener("click", () => { stars.dataset.selected = btn.dataset.value; hlStars(stars, +btn.dataset.value); });
+        btn.addEventListener("click", () => {
+          stars.dataset.selected = btn.dataset.value;
+          hlStars(stars, +btn.dataset.value);
+        });
       });
     });
   } catch (err) {
@@ -1070,7 +1636,9 @@ async function openEvalModal(paperId, paperTitle) {
 }
 
 function hlStars(starsEl, upTo) {
-  starsEl.querySelectorAll(".er-star").forEach((b) => b.classList.toggle("active", +b.dataset.value <= upTo));
+  starsEl
+    .querySelectorAll(".er-star")
+    .forEach((b) => b.classList.toggle("active", +b.dataset.value <= upTo));
 }
 
 function wireEvalModal() {
@@ -1110,7 +1678,7 @@ function wireEvalModal() {
       await submitEvaluation(paperId, { reviewer_id: reviewerId, scores, comments });
       close();
       const updated = await apiRequest("/dashboard");
-      renderPapersTable(updated.papers);
+      renderPapersTable(updated.papers, updated.member_type);
     } catch (err) {
       errorEl.textContent = err.message || "Failed to submit evaluation.";
       errorEl.classList.remove("hidden");
@@ -1138,9 +1706,12 @@ function wireSubmitModal() {
       await submitReview(aid, { score: 3, recommendation: "borderline" });
       close();
       const updated = await apiRequest("/dashboard");
-      renderPapersTable(updated.papers);
+      renderPapersTable(updated.papers, updated.member_type);
     } catch (err) {
-      if (errorEl) { errorEl.textContent = err.message || "Failed to submit."; errorEl.classList.remove("hidden"); }
+      if (errorEl) {
+        errorEl.textContent = err.message || "Failed to submit.";
+        errorEl.classList.remove("hidden");
+      }
     } finally {
       confirmBtn.disabled = false;
     }

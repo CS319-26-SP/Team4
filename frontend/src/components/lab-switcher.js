@@ -1,10 +1,16 @@
 import { getCurrentUser, joinLabByCode, joinLabByToken } from "../services/lab-api.js";
 
-let mounted = false;
+let _docClickController = null;
 
 export function mountLabSwitcher(btnId, { onLabSelected, onLogout, showJoin = true }) {
   const btn = document.getElementById(btnId);
   if (!btn) return;
+
+  // Cancel any previous outside-click listener to prevent stale handlers
+  if (_docClickController) {
+    _docClickController.abort();
+  }
+  _docClickController = new AbortController();
 
   let dropdown = btn.parentElement.querySelector(".lab-switcher-dropdown");
   if (!dropdown) {
@@ -12,14 +18,18 @@ export function mountLabSwitcher(btnId, { onLabSelected, onLogout, showJoin = tr
     dropdown.className = "lab-switcher-dropdown hidden";
     dropdown.innerHTML = `
       <div class="lsd-labs"></div>
-      ${showJoin ? `
+      ${
+        showJoin
+          ? `
       <div class="lsd-divider"></div>
       <div class="lsd-join">
         <span class="lsd-heading">Join a Lab</span>
         <input type="text" class="lsd-input" placeholder="Enter code or paste invite link" />
         <button type="button" class="btn btn-primary btn-sm lsd-join-btn">Join</button>
         <div class="lsd-error hidden"></div>
-      </div>` : ""}
+      </div>`
+          : ""
+      }
     `;
     btn.parentElement.style.position = "relative";
     btn.parentElement.appendChild(dropdown);
@@ -39,11 +49,15 @@ export function mountLabSwitcher(btnId, { onLabSelected, onLogout, showJoin = tr
     await populateLabs(dropdown, onLabSelected);
   });
 
-  document.addEventListener("click", (e) => {
-    if (!dropdown.contains(e.target) && e.target !== freshBtn) {
-      dropdown.classList.add("hidden");
-    }
-  });
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!dropdown.contains(e.target) && e.target !== freshBtn) {
+        dropdown.classList.add("hidden");
+      }
+    },
+    { signal: _docClickController.signal }
+  );
 
   const joinBtn = dropdown.querySelector(".lsd-join-btn");
   const input = dropdown.querySelector(".lsd-input");
@@ -125,5 +139,7 @@ function escapeHtml(s) {
   return d.innerHTML;
 }
 function escapeAttr(s) {
-  return String(s ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  return String(s ?? "")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;");
 }
