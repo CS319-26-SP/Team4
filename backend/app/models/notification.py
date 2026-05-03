@@ -8,6 +8,17 @@ from app.models.base import Base
 
 
 class Notification(Base):
+    """ORM model representing an in-app notification delivered to a user.
+
+    A ``Notification`` is created whenever the system needs to alert a
+    specific user about an event — a new assignment, a review submission,
+    an invitation, etc. The ``type`` column carries a short discriminator
+    consumed by the frontend to pick the right icon and route, while
+    ``message`` holds the rendered text. ``is_read`` is flipped from the UI
+    once the user opens the notification panel; rows cascade-delete with
+    their recipient.
+    """
+
     __tablename__ = "notifications"
 
     notification_id: Mapped[uuid.UUID] = mapped_column(

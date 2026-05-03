@@ -8,7 +8,15 @@ from app.models.base import Base
 
 
 class Session(Base):
-    """Server-side session for 30-minute inactivity timeout (D1 requirement)."""
+    """ORM model representing a server-side session record for inactivity tracking.
+
+    Although authentication is JWT-based, the platform also maintains a
+    ``Session`` row per active token to enforce the 30-minute inactivity
+    timeout required by the D1 specification. ``token`` mirrors the JWT
+    string for lookup, ``expires_at`` stores the absolute expiry, and
+    ``session_time`` records the configured idle window in minutes. Sessions
+    cascade-delete with their owning user.
+    """
 
     __tablename__ = "sessions"
 

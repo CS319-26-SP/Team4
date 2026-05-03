@@ -8,7 +8,15 @@ from app.models.base import Base
 
 
 class EvaluationQuestion(Base):
-    """Reference table: 10 standard questions for author-evaluates-reviewer."""
+    """ORM model defining a single evaluation question shown to authors.
+
+    The catalogue of questions populates the post-review evaluation form an
+    author fills out about a reviewer. Rows with ``lab_id = NULL`` represent
+    the global default question set; rows scoped to a specific lab override
+    or extend the defaults for that lab only. ``display_order`` controls UI
+    ordering and ``max_score`` defines the upper bound of the Likert scale
+    (default 5).
+    """
 
     __tablename__ = "evaluation_questions"
 
@@ -24,7 +32,16 @@ class EvaluationQuestion(Base):
 
 
 class ReviewerEvaluation(Base):
-    """Author evaluates a reviewer after review is completed."""
+    """ORM model storing an author's evaluation of a reviewer after review submission.
+
+    Each row links a Paper to a (reviewer, author) pair and records the
+    numeric scores (one entry per question in ``EvaluationQuestion``) plus the
+    derived ``average_score`` used to drive reviewer-quality badges (e.g.
+    "The Sage" leaderboard). Optional free-text ``comments`` and a
+    ``request_new_reviewer`` flag let authors signal dissatisfaction so the
+    director can intervene. Cascading deletes follow paper, reviewer, and
+    author rows.
+    """
 
     __tablename__ = "reviewer_evaluations"
 

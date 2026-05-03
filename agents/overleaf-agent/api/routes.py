@@ -33,11 +33,37 @@ router = APIRouter()
 
 
 def _project_id_from_url(url: str) -> str:
+    """Extract the Overleaf project identifier from a project URL.
+
+    Matches both ``overleaf.com/project/<id>`` (editor) and
+    ``overleaf.com/<id>`` (legacy) shapes. Used as the namespacing key for
+    the dedup cache so the same project's findings are deduplicated across
+    submissions.
+
+    Args:
+        url: Full Overleaf URL.
+
+    Returns:
+        The extracted project ID, or ``"unknown-project"`` if no ID can be
+        parsed (caller still receives a stable, non-empty key).
+    """
     match = re.search(r"overleaf\.com/(?:project/)?([a-zA-Z0-9]+)", url)
     return match.group(1) if match else "unknown-project"
 
 
 async def _delete_ai_comments_in_project(url: str) -> int:
+    """Open the Overleaf project and delete every AI-generated review comment.
+
+    Spawns a fresh authenticated browser session, hands it to
+    :func:`services.editor.delete_ai_generated_comments`, and ensures the
+    page/context are torn down whether or not deletion succeeds.
+
+    Args:
+        url: Full Overleaf project URL.
+
+    Returns:
+        Number of comments successfully deleted from the project.
+    """
     from services.editor import delete_ai_generated_comments
 
     removed = 0
@@ -60,6 +86,38 @@ async def process_submission(
     add_comments: bool = False,
     advanced_comments: bool = False,
 ) -> None:
+    """Run the full review pipeline for a single submission and persist results.
+
+    Background-task entry point invoked by the queue worker. Performs the
+    following steps in order:
+
+    1. Reads the job's saved AI settings from Postgres and binds them to the
+       async context via :func:`use_ai_settings`.
+    2. Scrapes the Overleaf project for ordered ``.tex`` files.
+    3. Calls :func:`generate_review_for_files` to produce structured findings.
+    4. If ``add_comments`` is ``True``, filters out duplicates via the
+       project-scoped cache, posts the remaining findings as comments, and
+       caches them.
+    5. Otherwise, runs the SIGSOFT empirical-standards check on the combined
+       LaTeX text.
+    6. Updates the job row with progress, findings, results, and final status
+       (``completed`` or ``failed``).
+
+    Side effects:
+        - Mutates the ``overleaf_agent_jobs`` row via the job manager.
+        - Posts inline comments to the Overleaf project (when enabled).
+        - Adds entries to the SQLite findings dedup cache.
+        - Closes the Playwright page/context in the ``finally`` block.
+
+    Args:
+        submission_id: Job UUID (also used as the dedup namespace key).
+        url: Full Overleaf project URL.
+        add_comments: When ``True``, posts findings back as Overleaf
+            comments. When ``False``, only the empirical-standards check is
+            run after the AI review.
+        advanced_comments: When ``True``, asks the reviewer to include a
+            consolidated bibliography summary finding.
+    """
     page = None
     context = None
     try:
@@ -132,6 +190,23 @@ async def process_submission(
 
 @router.post("/submissions", status_code=status.HTTP_202_ACCEPTED)
 async def create_submission(payload: SubmissionRequest) -> dict:
+    """Accept a new Overleaf review submission and enqueue it for processing.
+
+    Creates a new job row (or reuses an existing active job for the same
+    URL — only one queued/running job per URL is permitted) and returns a
+    ``202 Accepted`` response with the assigned ``job_id``. The actual
+    review runs asynchronously via the queue worker calling
+    :func:`process_submission`.
+
+    Args:
+        payload: ``SubmissionRequest`` containing the Overleaf URL plus the
+            comment-posting and AI-settings flags.
+
+    Returns:
+        A dict with ``job_id``, current ``status`` (typically ``"queued"``),
+        ``queue_position`` (0 = running), and a ``reused`` flag that is
+        ``True`` when an active job for the same URL already existed.
+    """
     url = str(payload.overleaf_url)
     job, reused = await job_manager.create_or_reuse_job(
         url=url,
@@ -150,6 +225,12 @@ async def create_submission(payload: SubmissionRequest) -> dict:
 
 
 class AITestRequest(BaseModel):
+    """Request body for ``POST /ai/test``.
+
+    Attributes:
+        ai_settings: The provider/model/credentials bundle to validate.
+    """
+
     ai_settings: AISettings
 
 
@@ -220,6 +301,19 @@ async def ai_test(payload: AITestRequest) -> dict:
 
 @router.get("/jobs/{job_id}")
 async def get_job(job_id: str) -> dict:
+    """Return the current state of a single job.
+
+    Args:
+        job_id: The UUID of the job to inspect.
+
+    Returns:
+        A dict containing ``job_id``, ``status``, ``queue_position``,
+        ``progress`` counters, ``findings``, ``empirical_check_results``,
+        and ``error`` (when the job failed).
+
+    Raises:
+        HTTPException: ``404`` when no job with that ID exists.
+    """
     data = await job_manager.get_job(job_id)
     if not data:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -237,11 +331,37 @@ async def get_job(job_id: str) -> dict:
 
 @router.get("/submissions/{submission_id}")
 async def get_submission(submission_id: str) -> dict:
+    """Backwards-compatible alias for :func:`get_job`.
+
+    Older clients of the agent referred to jobs as "submissions"; this
+    endpoint preserves that naming while delegating directly to
+    :func:`get_job`.
+
+    Args:
+        submission_id: The UUID of the job to look up.
+
+    Returns:
+        Same payload as ``GET /jobs/{job_id}``.
+    """
     return await get_job(submission_id)
 
 
 @router.delete("/jobs/{job_id}")
 async def delete_job(job_id: str) -> dict:
+    """Delete a terminal (completed or failed) job from the database.
+
+    Active (queued/running) jobs are intentionally protected from deletion
+    so they cannot be removed mid-pipeline.
+
+    Args:
+        job_id: The UUID of the job to delete.
+
+    Returns:
+        ``{"job_id": <id>, "deleted": True}`` on success.
+
+    Raises:
+        HTTPException: ``404`` if no completed/failed job matches the ID.
+    """
     deleted = await job_manager.delete_job(job_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Completed/failed job not found")
@@ -250,6 +370,22 @@ async def delete_job(job_id: str) -> dict:
 
 @router.delete("/jobs/{job_id}/comments")
 async def delete_job_comments(job_id: str) -> dict:
+    """Remove every AI-generated comment from the Overleaf project for a job.
+
+    Looks up the job's stored URL, opens an authenticated browser session,
+    and deletes any comment whose body starts with one of the recognised
+    AI tag prefixes (``[REFERENCE]``, ``[LOGIC]``, ``[GRAMMAR]``, etc.).
+
+    Args:
+        job_id: The UUID of the job whose comments should be erased.
+
+    Returns:
+        ``{"job_id": <id>, "comments_removed": <int>}``.
+
+    Raises:
+        HTTPException: ``404`` if the job does not exist; ``400`` if the
+            job row has no associated URL.
+    """
     data = await job_manager.get_job(job_id)
     if not data:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -267,7 +403,20 @@ async def delete_job_comments(job_id: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def _match_ref_to_file(ref: str, candidates: list[str]) -> str | None:
-    """Return the filename in candidates that matches an \\input/\\include reference."""
+    r"""Return the filename in candidates that matches an ``\input``/``\include`` reference.
+
+    Tries three normalisations to bridge the gap between the bare names that
+    appear inside ``\input{...}`` (often ``./section/intro`` without the
+    ``.tex`` extension) and the absolute paths Overleaf reports in its file
+    tree.
+
+    Args:
+        ref: The raw reference string from ``\input``/``\include``.
+        candidates: List of file paths from the Overleaf project tree.
+
+    Returns:
+        The first matching candidate path, or ``None`` if no match is found.
+    """
     for candidate in candidates:
         normalized = candidate.replace("./", "")
         norm_no_ext = normalized[:-4] if normalized.endswith(".tex") else normalized
@@ -277,10 +426,24 @@ def _match_ref_to_file(ref: str, candidates: list[str]) -> str | None:
 
 
 async def _collect_ordered_tex(page, all_files: list[str]) -> str:
-    """
-    Read .tex files one-by-one until the root file (\\documentclass) is found,
-    then follow its \\input/\\include declarations to read the rest in document order.
-    Returns concatenated LaTeX source.
+    r"""Read every ``.tex`` file from a project in document order.
+
+    Walks the tree in two phases:
+
+    1. Open files one at a time until one containing ``\documentclass`` is
+       found — that is treated as the root document.
+    2. Parse the root for ``\input`` and ``\include`` declarations and open
+       each referenced file (delegating subdirectory expansion to
+       ``overleaf.open_file``). Files referenced but not in the initial
+       tree listing are still attempted by name.
+
+    Args:
+        page: Playwright ``Page`` already navigated to the Overleaf editor.
+        all_files: Full list of file paths from the project tree.
+
+    Returns:
+        Concatenated LaTeX source in document order, separated by newlines.
+        Files that fail to open are silently skipped.
     """
     tex_files = [f for f in all_files if f.lower().endswith(".tex")]
     file_contents: dict[str, str] = {}
@@ -328,12 +491,37 @@ async def _collect_ordered_tex(page, all_files: list[str]) -> str:
 # ---------------------------------------------------------------------------
 
 class ReferenceCheckRequest(BaseModel):
+    """Request body for ``POST /reference-check``.
+
+    Attributes:
+        overleaf_url: Full Overleaf project URL whose bibliography should
+            be verified against Crossref.
+    """
+
     overleaf_url: str
 
 
 @router.post("/reference-check")
 async def reference_check(payload: ReferenceCheckRequest) -> dict:
-    """Scrape Overleaf and validate bibliography against Crossref. Supports both \\bibitem and .bib files."""
+    r"""Scrape Overleaf and validate the bibliography against Crossref.
+
+    Handles both inline ``\bibitem`` blocks and external ``.bib`` files.
+    When no ``.bib`` file appears in the project tree the handler falls
+    back to opening any file referenced by ``\bibliography`` /
+    ``\addbibresource``, then to a list of common filenames
+    (``references.bib``, ``refs.bib``, etc.).
+
+    Side effects:
+        - Spawns and tears down a Playwright browser session.
+        - Issues network requests to ``api.crossref.org``.
+
+    Args:
+        payload: ``ReferenceCheckRequest`` with the Overleaf URL.
+
+    Returns:
+        ``{"findings": [...]}`` — a list of ``ReferenceFinding`` payloads.
+        Returns an empty list (never raises) if scraping fails.
+    """
     from services.reference_checker import check_references
     page = None
     context = None
@@ -380,6 +568,24 @@ async def reference_check(payload: ReferenceCheckRequest) -> dict:
 
 @router.post("/venue-compliance")
 async def venue_compliance(payload: VenueComplianceRequest) -> dict:
+    """Check a paper against the published submission rules of a target venue.
+
+    Delegates rule extraction to :func:`perform_venue_compliance_check`,
+    which scrapes the supplied Call-for-Papers URL, asks the LLM to
+    extract page limit / anonymity / mandatory-section requirements, and
+    evaluates the supplied paper metadata against them.
+
+    Args:
+        payload: ``VenueComplianceRequest`` with the venue URL and the
+            paper metadata dict.
+
+    Returns:
+        Serialised ``VenueComplianceResult`` (rules, per-field issues,
+        desk-rejection flag, summary).
+
+    Raises:
+        HTTPException: ``400`` if no URL is provided.
+    """
     if not payload.url or not str(payload.url).strip():
         raise HTTPException(
             status_code=400,

@@ -130,6 +130,23 @@ async def delete_account(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
+    """Permanently delete the current user's account and all dependent data.
+
+    For every lab where the caller is director, the entire lab is deleted —
+    cascading to members, invitations, papers, and reviews. Memberships in
+    other labs (where the caller is just a member) are removed individually.
+    Finally the User row itself is deleted. This action cannot be undone.
+
+    Args:
+        current_user: User ORM instance resolved from the JWT Bearer token.
+        db: Injected async database session.
+
+    Returns:
+        An empty 204 No Content response on success.
+
+    Raises:
+        HTTPException 401: If the token is missing, malformed, or expired.
+    """
     # Delete all labs where this user is the director (cascades members + invitations)
     director_rows = (
         await db.execute(select(LabDirector).where(LabDirector.user_id == current_user.user_id))

@@ -1,7 +1,22 @@
+// ---------------------------------------------------------------------------
+// venue-management.js — Lab director "Venues" tab
+//
+// Two responsibilities: render the lab's existing venues and handle the
+// pending venue requests submitted by lab authors via author-venue.js.
+// Director can create venues directly or approve/reject author requests.
+// ---------------------------------------------------------------------------
 import { getVenues, createVenue, getLabVenueRequests, approveVenueRequest, rejectVenueRequest } from "../services/lab-api.js";
 
 let inited = false;
 
+/**
+ * Entry point for the director-facing Venues tab. Wires the static click
+ * handlers exactly once and refreshes both the venues list and pending
+ * requests list for the active lab.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 export async function showVenueManagement() {
   if (!inited) {
     wireHandlers();
@@ -10,6 +25,14 @@ export async function showVenueManagement() {
   await refresh();
 }
 
+/**
+ * Loads venues and pending venue requests in parallel and re-renders both
+ * panels. Fetch failures for requests are swallowed so a missing endpoint
+ * still allows the venues table to render.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 async function refresh() {
   try {
     const [venues, requests] = await Promise.all([
@@ -23,6 +46,15 @@ async function refresh() {
   }
 }
 
+/**
+ * Renders the venues list into the director-facing table (#vm-venues-tbody).
+ *
+ * Toggles the empty-state element (#vm-venues-empty) when the array is empty
+ * and HTML-escapes every user-supplied field to prevent XSS.
+ *
+ * @param {Array<Object>} venues - Venue rows with name, type, and link fields.
+ * @returns {void}
+ */
 function renderVenues(venues) {
   const tbody = document.getElementById("vm-venues-tbody");
   const empty = document.getElementById("vm-venues-empty");
@@ -47,6 +79,18 @@ function renderVenues(venues) {
     .join("");
 }
 
+/**
+ * Renders the pending venue-request cards (#vm-requests-list).
+ *
+ * Hides the entire section (#vm-requests-section) when there are no pending
+ * requests. Each card has Approve/Reject buttons that call the corresponding
+ * lab-api endpoint and then trigger a full refresh on success. Errors are
+ * surfaced via alert() and the button is re-enabled.
+ *
+ * @param {Array<Object>} requests - Pending venue requests with request_id,
+ *   name, type, link, requester_name, and requester_email fields.
+ * @returns {void}
+ */
 function renderRequests(requests) {
   const container = document.getElementById("vm-requests-list");
   const section = document.getElementById("vm-requests-section");
@@ -104,6 +148,15 @@ function renderRequests(requests) {
   });
 }
 
+/**
+ * Attaches one-time click and submit listeners for the venues tab:
+ *   - #vm-new-btn opens the create-venue modal.
+ *   - Every [data-vm-close] element closes the modal.
+ *   - #vm-create-form posts a new venue via createVenue() and refreshes the
+ *     table on success.
+ *
+ * @returns {void}
+ */
 function wireHandlers() {
   document.getElementById("vm-new-btn")?.addEventListener("click", () => {
     document.getElementById("vm-modal-create")?.classList.remove("hidden");

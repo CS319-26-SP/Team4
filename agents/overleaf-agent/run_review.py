@@ -25,6 +25,22 @@ from services import pipeline
 
 
 def _get_url(cli_url: str | None) -> str:
+    """Resolve the target Overleaf URL from CLI args or the environment.
+
+    Falls back to the ``OVERLEAF_URL`` environment variable (with surrounding
+    quotes stripped, since ``.env`` files sometimes wrap values) when no
+    ``--url`` argument is provided.
+
+    Args:
+        cli_url: URL passed via the ``--url`` command-line flag, or ``None``.
+
+    Returns:
+        The resolved Overleaf project URL as a non-empty string.
+
+    Raises:
+        SystemExit: If neither ``cli_url`` nor ``OVERLEAF_URL`` produces a
+            non-empty value.
+    """
     url = cli_url or os.getenv("OVERLEAF_URL", "").strip().strip('"')
     if not url:
         raise SystemExit("Provide --url or set OVERLEAF_URL in .env")
@@ -32,6 +48,18 @@ def _get_url(cli_url: str | None) -> str:
 
 
 async def main_async(url: str, add_comments: bool) -> None:
+    """Run the Overleaf review pipeline once and print a human-readable summary.
+
+    Drives :func:`services.pipeline.run` end-to-end and pretty-prints the
+    aggregate counters (files/sections processed, comments posted/failed,
+    references checked) along with up to ten findings and ten invalid
+    references. Intended for smoke-testing from the command line.
+
+    Args:
+        url: Full Overleaf project URL.
+        add_comments: When ``True``, posts findings as comments back to the
+            project; when ``False``, runs a dry-run review only.
+    """
     started = time.monotonic()
     print(f"[run] starting review for {url} (add_comments={add_comments})")
     result = await pipeline.run(url, add_comments=add_comments)
@@ -66,6 +94,13 @@ async def main_async(url: str, add_comments: bool) -> None:
 
 
 def main() -> None:
+    """Parse command-line arguments and dispatch :func:`main_async`.
+
+    Recognised flags:
+
+    * ``--url`` — Overleaf project URL (overrides ``OVERLEAF_URL``).
+    * ``--no-comments`` — skip posting comments and run a dry-run review.
+    """
     parser = argparse.ArgumentParser(description="Overleaf review smoke test")
     parser.add_argument("--url", help="Overleaf project URL (overrides OVERLEAF_URL in .env)")
     parser.add_argument(

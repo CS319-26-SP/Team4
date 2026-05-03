@@ -31,6 +31,30 @@ from core.config import settings
 
 
 async def setup() -> None:
+    """Open a real Chromium window so the user can solve Overleaf's reCAPTCHA once.
+
+    Workflow:
+
+    1. Ensures ``DATA_DIR`` exists, then launches a non-headless Playwright
+       Chromium with anti-automation flags so Overleaf does not refuse the
+       login.
+    2. Pre-fills the ``OVERLEAF_EMAIL`` / ``OVERLEAF_PASSWORD`` from settings
+       on the login page so the user only needs to solve the CAPTCHA and
+       click "Log in".
+    3. Polls the page URL for up to five minutes, waiting until it is no
+       longer on the ``login`` or ``restricted`` page.
+    4. Persists ``context.storage_state()`` (cookies + localStorage) to
+       ``data/overleaf_session.json`` so the headless Docker run can reuse
+       the authenticated session.
+
+    Side effects:
+        - Creates ``DATA_DIR`` if missing.
+        - Writes ``SESSION_FILE`` with the captured browser state.
+        - Calls ``sys.exit(1)`` if the login does not complete in time.
+
+    Raises:
+        SystemExit: If the login times out before the user reaches the editor.
+    """
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     overleaf_url = os.getenv("OVERLEAF_URL", "").strip().strip('"') or "https://www.overleaf.com/login"

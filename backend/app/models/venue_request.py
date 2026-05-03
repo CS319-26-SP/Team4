@@ -8,6 +8,17 @@ from app.models.base import Base
 
 
 class VenueRequest(Base):
+    """ORM model representing a member's request to add a new venue to their lab.
+
+    Lab members (other than the director) propose new venues via this table
+    instead of writing directly to ``venues``. The director then approves
+    or rejects each row, transitioning ``status`` from "pending" to
+    "approved" or "declined". On approval the application copies the
+    submitted fields into a new ``Venue`` row owned by the same lab. The
+    ``is_ai_recommended`` flag is preserved from the original suggestion
+    source.
+    """
+
     __tablename__ = "venue_requests"
 
     request_id: Mapped[uuid.UUID] = mapped_column(

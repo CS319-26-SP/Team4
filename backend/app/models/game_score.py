@@ -8,6 +8,16 @@ from app.models.base import Base
 
 
 class GameScore(Base):
+    """ORM model recording a single play-through of a mini-game by a user.
+
+    Each row captures the result of one quiz or wordle session
+    (``game_type`` is "quiz" or "wordle"). Business rules in the games
+    service enforce one play per game type per user per day, so this table
+    doubles as both a leaderboard source and a daily-attempt ledger. The
+    optional ``extra`` JSONB column carries game-specific metadata
+    (e.g. wordle guess history) without expanding the schema.
+    """
+
     __tablename__ = "game_scores"
 
     score_id: Mapped[uuid.UUID] = mapped_column(

@@ -73,6 +73,30 @@ async def approve_lab_request(
     _admin: dict = Depends(get_admin_session),
     db: AsyncSession = Depends(get_db_session),
 ):
+    """Approve a pending lab request and provision the new User + Lab atomically.
+
+    Re-checks email and lab-name uniqueness at decision time to defend
+    against a duplicate user or lab having been created between submission
+    and approval. On success, materializes the request into a real User,
+    Lab, LabMember, and LabDirector row and dispatches a verification email
+    to the new coordinator.
+
+    Args:
+        request_id: UUID of the pending LabRequest to approve.
+        _admin: Admin-session payload from the bearer token; presence
+            enforces admin auth.
+        db: Injected async database session.
+
+    Returns:
+        A MessageResponse confirming approval and that the coordinator has
+        been notified.
+
+    Raises:
+        HTTPException 404: If no LabRequest matches the request_id.
+        HTTPException 409: If the request is no longer pending, or if a
+            User with the request's email or a Lab with the requested name
+            now already exists.
+    """
     req = await service.get_lab_request(db, request_id)
     if req is None:
         raise HTTPException(status_code=404, detail="Lab request not found")
@@ -111,6 +135,27 @@ async def decline_lab_request(
     _admin: dict = Depends(get_admin_session),
     db: AsyncSession = Depends(get_db_session),
 ):
+    """Decline a pending lab request and persist the optional reason.
+
+    Sets the request's status to "declined" and stores the supplied
+    ``reason`` (if any) on the row for the audit trail. No User or Lab is
+    created.
+
+    Args:
+        request_id: UUID of the pending LabRequest to decline.
+        body: Payload with an optional human-readable rejection reason.
+        _admin: Admin-session payload from the bearer token; presence
+            enforces admin auth.
+        db: Injected async database session.
+
+    Returns:
+        A MessageResponse confirming the request was declined.
+
+    Raises:
+        HTTPException 404: If no LabRequest matches the request_id.
+        HTTPException 409: If the request is no longer pending (already
+            approved or declined).
+    """
     req = await service.get_lab_request(db, request_id)
     if req is None:
         raise HTTPException(status_code=404, detail="Lab request not found")

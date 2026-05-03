@@ -12,10 +12,22 @@ import { clearToken } from "../services/auth.js";
 import { clearActiveLab } from "../services/lab-api.js";
 
 /**
- * @param {object}   user        — user object from getCurrentUser()
- * @param {Function} onSelected  — called with the chosen lab row
- * @param {Function} onNoLabs    — called when user has 0 labs
- * @param {Function} onLogout    — called when user signs out from this screen
+ * Renders the post-login lab picker for users with 2+ lab memberships.
+ *
+ * Hides every other top-level page section, then branches on the number of
+ * labs in `user.labs`: with zero labs the picker stays hidden and `onNoLabs`
+ * fires (the caller usually routes to the "Join a lab" flow); with exactly
+ * one lab the lab is auto-selected and `onSelected` fires immediately;
+ * otherwise a clickable list of lab cards is rendered with director/guest
+ * badges and a join-date label, plus a logout button that clears the token
+ * and active lab before invoking `onLogout`.
+ *
+ * @param {Object} user - User payload from getCurrentUser(); requires labs[].
+ * @param {Object} handlers - Callback bag for picker outcomes.
+ * @param {Function} handlers.onSelected - Called with the chosen lab row.
+ * @param {Function} handlers.onNoLabs - Called when user has 0 labs.
+ * @param {Function} handlers.onLogout - Called when user signs out from this screen.
+ * @returns {void}
  */
 export function showSelectLabPage(user, { onSelected, onNoLabs, onLogout }) {
   const page = document.getElementById("select-lab-page");
@@ -94,6 +106,18 @@ export function showSelectLabPage(user, { onSelected, onNoLabs, onLogout }) {
   }
 }
 
+/**
+ * Persists the chosen lab as the active lab in localStorage and invokes the
+ * `onSelected` callback so the caller can route to the appropriate dashboard.
+ *
+ * Stores active_lab_id, active_lab_name, active_lab_is_director ("1"/"0"),
+ * and active_lab_member_type — the keys consumed by api.js when sending the
+ * X-Lab-Id header.
+ *
+ * @param {Object} lab - The selected lab row from user.labs.
+ * @param {Function} onSelected - Callback invoked with the chosen lab.
+ * @returns {void}
+ */
 function pick(lab, onSelected) {
   localStorage.setItem("active_lab_id", lab.lab_id);
   localStorage.setItem("active_lab_name", lab.name);
@@ -102,6 +126,13 @@ function pick(lab, onSelected) {
   onSelected?.(lab);
 }
 
+/**
+ * Escapes a string for safe interpolation into innerHTML by replacing the
+ * five HTML-significant characters.
+ *
+ * @param {*} s - Any value; coerced to string.
+ * @returns {string} HTML-escaped string.
+ */
 function escapeHtml(s) {
   return String(s).replace(
     /[&<>"']/g,
@@ -109,6 +140,13 @@ function escapeHtml(s) {
   );
 }
 
+/**
+ * Formats an ISO 8601 timestamp as a locale-aware date string like
+ * "Jan 5, 2026". Returns an empty string if no date is provided.
+ *
+ * @param {string} iso - ISO date string (e.g. "2026-01-05T10:00:00Z").
+ * @returns {string} Formatted date, or "" if `iso` is falsy.
+ */
 function formatDate(iso) {
   if (!iso) return "";
   const d = new Date(iso);

@@ -8,6 +8,15 @@ from app.models.base import Base
 
 
 class PaperType(Base):
+    """ORM model defining a category of paper supported by the platform.
+
+    ``PaperType`` rows back the dropdown shown on the submission form
+    (e.g. "conference", "journal", "workshop"). The optional
+    ``checklist_template`` JSONB column holds a structured checklist that
+    reviewers must complete for papers of this type — leaving it ``None``
+    indicates no type-specific checklist applies.
+    """
+
     __tablename__ = "paper_types"
 
     type_id: Mapped[uuid.UUID] = mapped_column(

@@ -1,7 +1,22 @@
+// ---------------------------------------------------------------------------
+// author-venue.js — Author "Venues" tab on the researcher dashboard
+//
+// Read-only listing of the lab's known venues plus a modal that lets the
+// author request a new venue be added (the request is approved by the lab
+// director from venue-management.js).
+// ---------------------------------------------------------------------------
 import { getVenues, createVenueRequest } from "../services/lab-api.js";
 
 let inited = false;
 
+/**
+ * Entry point invoked by the dashboard when the user navigates to the
+ * Venues tab. Wires the static click handlers exactly once and then refreshes
+ * the venue table for the active lab.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 export async function showAuthorVenues() {
   if (!inited) {
     wireHandlers();
@@ -10,6 +25,14 @@ export async function showAuthorVenues() {
   await refresh();
 }
 
+/**
+ * Loads the current list of venues for the active lab and re-renders the
+ * table. On failure (typically when no active lab is set) the table is
+ * cleared so a previous lab's venues do not linger.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 async function refresh() {
   try {
     const venues = await getVenues();
@@ -22,6 +45,16 @@ async function refresh() {
   }
 }
 
+/**
+ * Renders the venues into the dashboard venues table (#dash-vm-venues-tbody).
+ *
+ * Shows the empty-state element (#dash-vm-venues-empty) when the array is
+ * empty. Each row escapes user-provided strings to prevent XSS and renders
+ * the optional link as a target="_blank" anchor.
+ *
+ * @param {Array<Object>} venues - Venue objects with name, type, and link fields.
+ * @returns {void}
+ */
 function renderVenues(venues) {
   const tbody = document.getElementById("dash-vm-venues-tbody");
   const empty = document.getElementById("dash-vm-venues-empty");
@@ -46,6 +79,15 @@ function renderVenues(venues) {
     .join("");
 }
 
+/**
+ * Attaches one-time click and submit listeners to the venues tab UI:
+ *   - #dash-vm-new-btn opens the create-request modal.
+ *   - Every [data-dash-vm-close] element closes the modal.
+ *   - #dash-vm-create-form posts the request via createVenueRequest() and
+ *     shows a transient success message on success.
+ *
+ * @returns {void}
+ */
 function wireHandlers() {
   document.getElementById("dash-vm-new-btn")?.addEventListener("click", () => {
     document.getElementById("dash-vm-modal-create")?.classList.remove("hidden");
@@ -84,10 +126,22 @@ function wireHandlers() {
   });
 }
 
+/**
+ * Hides the venue-request modal (#dash-vm-modal-create).
+ *
+ * @returns {void}
+ */
 function closeModal() {
   document.getElementById("dash-vm-modal-create")?.classList.add("hidden");
 }
 
+/**
+ * Escapes an arbitrary string so it can be safely interpolated into innerHTML
+ * by leveraging the browser's text-to-HTML encoding through a detached div.
+ *
+ * @param {*} str - Any value; null/undefined are coerced to an empty string.
+ * @returns {string} HTML-escaped string.
+ */
 function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str == null ? "" : String(str);
