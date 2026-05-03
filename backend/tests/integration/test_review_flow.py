@@ -62,7 +62,7 @@ class TestSubmitReview:
         r = await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/review",
             json={
-                "score": 8,
+                "score": 4,
                 "comments": "Solid contribution",
                 "confidential_remarks": "minor concerns",
                 "recommendation": "accept",
@@ -72,7 +72,7 @@ class TestSubmitReview:
         assert r.status_code == 201, r.text
         body = r.json()
         assert body["assignment_id"] == assignment_id
-        assert body["score"] == 8
+        assert body["score"] == 4
         assert body["recommendation"] == "accept"
         assert body["submitted_at"] is not None
 
@@ -85,7 +85,7 @@ class TestSubmitReview:
 
         r = await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/review",
-            json={"score": 7, "recommendation": "revision"},
+            json={"score": 4, "recommendation": "revision"},
             headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 400
@@ -112,7 +112,7 @@ class TestSubmitReview:
         _a, reviewer, assignment_id = await _ready_for_review(backend, coordinator)
         first = await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/review",
-            json={"score": 7, "recommendation": "accept"},
+            json={"score": 4, "recommendation": "accept"},
             headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         assert first.status_code == 201
@@ -130,7 +130,7 @@ class TestSubmitReview:
     ):
         r = await backend.c.post(
             f"/api/v1/auth/assignments/{uuid.uuid4()}/review",
-            json={"score": 7, "recommendation": "accept"},
+            json={"score": 4, "recommendation": "accept"},
             headers=backend.headers(author["token"]),
         )
         assert r.status_code == 404
@@ -144,7 +144,7 @@ class TestGetReview:
         _a, reviewer, assignment_id = await _ready_for_review(backend, coordinator)
         await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/review",
-            json={"score": 9, "recommendation": "accept", "comments": "great"},
+            json={"score": 5, "recommendation": "accept", "comments": "great"},
             headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
 
@@ -154,7 +154,7 @@ class TestGetReview:
         )
         assert r.status_code == 200
         body = r.json()
-        assert body["score"] == 9
+        assert body["score"] == 5
         assert body["comments"] == "great"
 
     async def test_get_review_when_none_returns_404(

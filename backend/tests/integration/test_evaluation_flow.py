@@ -48,7 +48,7 @@ async def _paper_with_completed_review(
 
     review = await backend.c.post(
         f"/api/v1/auth/assignments/{assignment_id}/review",
-        json={"score": 8, "recommendation": "accept", "comments": "good"},
+        json={"score": 4, "recommendation": "accept", "comments": "good"},
         headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
     )
     assert review.status_code == 201

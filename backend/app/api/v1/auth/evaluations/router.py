@@ -359,21 +359,24 @@ async def submit_evaluation(
             detail="You have already evaluated this reviewer for this paper",
         )
 
-    # Validate score count matches number of questions
-    question_count_result = await db.execute(
-        select(func.count()).select_from(EvaluationQuestion)
-    )
-    question_count = question_count_result.scalar_one()
+    # Resolve the questions for this paper's lab (lab-specific if customized, else globals)
+    lab_qs = (await db.execute(
+        select(EvaluationQuestion)
+        .where(EvaluationQuestion.lab_id == paper.lab_id)
+        .order_by(EvaluationQuestion.display_order)
+    )).scalars().all()
+    questions = lab_qs if lab_qs else (await db.execute(
+        select(EvaluationQuestion)
+        .where(EvaluationQuestion.lab_id.is_(None))
+        .order_by(EvaluationQuestion.display_order)
+    )).scalars().all()
+
+    question_count = len(questions)
     if len(payload.scores) != question_count:
         raise HTTPException(
             status_code=400,
             detail=f"Expected {question_count} scores, got {len(payload.scores)}",
         )
-
-    # Validate each score is within [1, max_score]
-    questions = (
-        await db.execute(select(EvaluationQuestion).order_by(EvaluationQuestion.display_order))
-    ).scalars().all()
     for i, (score, q) in enumerate(zip(payload.scores, questions)):
         if score < 1 or score > q.max_score:
             raise HTTPException(
