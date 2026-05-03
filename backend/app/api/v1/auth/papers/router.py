@@ -328,34 +328,6 @@ async def _read_validated_upload(file: UploadFile) -> tuple[str, bytes]:
     return safe_name, contents
 
 
-async def _load_coauthors(paper_id: UUID, db: AsyncSession) -> list:
-    """Fetch the CoAuthor rows attached to a paper."""
-    result = await db.execute(select(CoAuthor).where(CoAuthor.paper_id == paper_id))
-    return result.scalars().all()
-
-
-def _paper_out(paper: Paper, coauthors: list) -> PaperOut:
-    """Serialize a Paper + its co-authors into the PaperOut response shape."""
-    return PaperOut(
-        paper_id=paper.paper_id,
-        title=paper.title,
-        short_description=paper.short_description,
-        author_ids=paper.author_ids or [],
-        co_authors=[CoAuthorSchema(name=ca.name, email=ca.email) for ca in coauthors],
-        status=paper.status,
-        version=paper.version,
-        subject_area=paper.subject_area,
-        keywords=paper.keywords,
-        overleaf_link=paper.overleaf_link,
-        file_name=paper.file_name,
-        file_path=paper.file_path,
-        reference_findings=paper.reference_findings,
-        empirical_check_results=paper.empirical_check_results,
-        created_at=paper.created_at,
-        submitted_at=paper.submitted_at,
-    )
-
-
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
