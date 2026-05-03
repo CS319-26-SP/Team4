@@ -55,7 +55,21 @@ async def list_venues(
     active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """List venues for the active lab. Users without a lab get nothing."""
+    """Return all venues belonging to the active lab, ordered alphabetically.
+
+    The active lab is resolved from the ``X-Lab-Id`` request header.  Users
+    who are not members of any lab — i.e. those who cannot resolve an active
+    lab — receive an empty list (enforced upstream by the ``get_active_lab``
+    dependency).
+
+    Args:
+        current_user: The JWT-authenticated user making the request.
+        active_lab: The lab resolved from the ``X-Lab-Id`` header.
+        db: An active async SQLAlchemy session (injected by FastAPI).
+
+    Returns:
+        A list of ``VenueOut`` objects for the active lab, sorted by name.
+    """
     result = await db.execute(
         select(Venue).where(Venue.lab_id == active_lab.lab_id).order_by(Venue.name)
     )
@@ -69,7 +83,23 @@ async def create_venue(
     active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Add a new venue to the active lab (coordinator direct creation)."""
+    """Create a new venue and associate it directly with the active lab.
+
+    This endpoint is intended for lab coordinators who have permission to add
+    venues without going through the approval workflow.  Regular lab members
+    should use ``POST /venues/requests`` instead.
+
+    Args:
+        venue_data: The venue fields to create — ``name``, optional ``type``,
+            ``link``, and optional ``is_ai_recommended`` flag.
+        current_user: The JWT-authenticated user making the request.
+        active_lab: The lab resolved from the ``X-Lab-Id`` header; the new
+            venue will be assigned to this lab.
+        db: An active async SQLAlchemy session (injected by FastAPI).
+
+    Returns:
+        The newly created ``VenueOut`` record with its generated ``venue_id``.
+    """
     new_venue = Venue(
         name=venue_data.name,
         type=venue_data.type,

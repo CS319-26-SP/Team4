@@ -2,13 +2,36 @@
 // theme.js — Dark / Light mode + Colorblind mode
 // ---------------------------------------------------------------------------
 
+/**
+ * localStorage key under which the user's preferred theme ("light" or "dark")
+ * is persisted across page loads.
+ *
+ * @type {string}
+ */
 const STORAGE_KEY = "theme";
+
+/**
+ * Returns the per-user localStorage key used to persist the colorblind mode
+ * preference. The key is namespaced by the stored user id so that different
+ * accounts on the same browser each have an independent setting.
+ *
+ * @returns {string} The colorblind preference storage key for the current user.
+ */
 export function colorblindKey() {
   return "r2r_colorblind_" + (localStorage.getItem("r2r_user_id") || "anon");
 }
 
 // ── Theme ─────────────────────────────────────────────────────────────────
 
+/**
+ * Applies the specified theme by setting the data-theme attribute on the
+ * document root, persisting the choice to localStorage, and updating all
+ * theme-toggle icon pairs across the welcome, auth, dashboard, and lab-director
+ * pages so the correct sun/moon icon is shown for the active mode.
+ *
+ * @param {"light"|"dark"} theme - The theme to apply.
+ * @returns {void}
+ */
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
   localStorage.setItem(STORAGE_KEY, theme);
@@ -54,14 +77,34 @@ function applyTheme(theme) {
   }
 }
 
+/**
+ * Returns the currently active theme name read from the document root's
+ * data-theme attribute, defaulting to "light" if none is set.
+ *
+ * @returns {"light"|"dark"} The current theme.
+ */
 export function currentTheme() {
   return document.documentElement.getAttribute("data-theme") || "light";
 }
 
+/**
+ * Toggles the active theme between "light" and "dark" by calling
+ * {@link applyTheme} with the opposite of the current theme.
+ *
+ * @returns {void}
+ */
 export function toggleTheme() {
   applyTheme(currentTheme() === "dark" ? "light" : "dark");
 }
 
+/**
+ * Initializes the theme on page load by restoring the persisted preference
+ * from localStorage or falling back to the OS-level prefers-color-scheme
+ * media query. Also binds click handlers to all theme-toggle buttons
+ * (dashboard sidebar, welcome page, and auth page).
+ *
+ * @returns {void}
+ */
 export function initTheme() {
   const saved = localStorage.getItem(STORAGE_KEY);
   if (saved) {
@@ -85,6 +128,14 @@ export function initTheme() {
 
 // ── Colorblind mode ───────────────────────────────────────────────────────
 
+/**
+ * Restores the user's colorblind mode preference on page load by reading the
+ * per-user key from localStorage (see {@link colorblindKey}) and applying the
+ * saved mode as a data-colorblind attribute on document.body. Has no effect if
+ * no preference has been saved or if the saved value is "none".
+ *
+ * @returns {void}
+ */
 export function initColorblind() {
   const saved = localStorage.getItem(colorblindKey());
   if (saved && saved !== "none") {

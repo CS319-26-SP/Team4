@@ -9,13 +9,56 @@ from app.models.base import Base
 
 
 class Assignment(Base):
-    """Reviewer-paper assignment. Review state (D2 state diagram) is derived from fields:
+    """Reviewer-to-paper assignment record.
 
-    - accepted IS NULL  → PendingAcceptance
-    - accepted = TRUE   → InProgress (or Completed if review exists)
-    - accepted = FALSE  → Declined
-    - extension_requested = TRUE, extension_approved IS NULL → ExtensionRequested
-    - deadline < now() and no review → Overdue
+    Encodes the full D2 state-machine for a single review task.  The current
+    state is derived from the combination of nullable Boolean columns rather
+    than a stored enum, which avoids migration overhead when new states are
+    added:
+
+    - ``accepted IS NULL``  → **PendingAcceptance** (awaiting reviewer response)
+    - ``accepted = TRUE``   → **InProgress** (reviewer accepted; no review yet)
+      or **Completed** (a ``Review`` row exists for this assignment)
+    - ``accepted = FALSE``  → **Declined** (reviewer refused the task)
+    - ``extension_requested = TRUE``, ``extension_approved IS NULL``
+      → **ExtensionRequested**
+    - ``deadline < now()`` and ``accepted = TRUE`` and no ``Review`` row
+      → **Overdue**
+
+    ``paper_version`` is a snapshot of ``Paper.version`` at creation time so
+    that historical assignments can be grouped by submission round even after
+    the paper is re-submitted and its version is bumped forward.
+
+    Attributes:
+        assignment_id: Primary key; auto-generated UUID v4.
+        paper_id: FK to ``papers.paper_id``; cascades on paper deletion.
+        reviewer_id: FK to ``users.user_id`` of the assigned reviewer;
+            cascades on user deletion.
+        assigned_by: FK to ``users.user_id`` of the director who created the
+            assignment; cascades on user deletion.
+        deadline: Timezone-aware UTC deadline by which the review must be
+            submitted.
+        accepted: Tri-state acceptance flag (``None`` = pending,
+            ``True`` = accepted, ``False`` = declined).
+        decline_reason: Short categorised reason code when ``accepted`` is
+            ``False``.
+        decline_comments: Free-text elaboration of the decline reason.
+        extension_requested: ``True`` when the reviewer has asked for more
+            time.
+        extension_reason: Short explanation provided by the reviewer when
+            requesting an extension.
+        extension_days: Number of additional days requested.
+        extension_approved: Tri-state director decision on the extension
+            request (``None`` = pending, ``True`` = approved,
+            ``False`` = rejected).
+        extension_decided_at: UTC timestamp of the director's extension
+            decision.
+        is_force_assigned: ``True`` when the director overrode the
+            reviewer's workload limit to create this assignment.
+        paper_version: Snapshot of ``Paper.version`` at the time this
+            assignment was created; used to group assignments by submission
+            round.
+        created_at: UTC timestamp set by the database at row insertion.
     """
 
     __tablename__ = "assignments"

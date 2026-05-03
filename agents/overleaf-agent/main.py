@@ -19,7 +19,15 @@ _SESSION_RENEW_LOCK = 81001
 
 
 async def _session_renewal_loop() -> None:
-    """Runs 24/7. Every 12 h: validates the Overleaf session; re-logs in if expired."""
+    """Periodically validate and refresh the Overleaf browser session.
+
+    Runs continuously as a background task for the lifetime of the application.
+    Every 12 hours it acquires a PostgreSQL advisory lock so that only one
+    replica performs the renewal, checks whether the persisted session is still
+    valid, and re-authenticates via HTTP login if the session has expired.
+    Credentials must be present in settings; if they are not, a warning is
+    logged and the renewal is skipped until the next interval.
+    """
     while True:
         lock_connection = None
         try:
@@ -62,6 +70,15 @@ async def _session_renewal_loop() -> None:
 
 
 async def _job_worker_loop() -> None:
+    """Continuously poll the job queue and process submissions one at a time.
+
+    Runs as a background task during the FastAPI application lifespan. On each
+    iteration it attempts to claim the next queued job from the database. If a
+    job is available it executes the full review pipeline; otherwise it sleeps
+    for ``_JOB_POLL_INTERVAL`` seconds before polling again. Unexpected
+    exceptions are caught and logged so the loop can self-recover without
+    crashing the worker.
+    """
     while True:
         try:
             job = await job_manager.claim_next_job()
@@ -83,6 +100,20 @@ async def _job_worker_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Manage startup and shutdown of all shared application resources.
+
+    FastAPI lifespan context manager that is executed once on startup and once
+    on shutdown. On startup it initialises the database connection pool, prunes
+    old terminal jobs, recovers stale running jobs, and launches the background
+    session-renewal and job-worker tasks. On shutdown it cancels those tasks
+    and closes the database pool cleanly.
+
+    Args:
+        app: The FastAPI application instance being started or stopped.
+
+    Yields:
+        None — control is yielded to FastAPI while the application is running.
+    """
     await init_db()
     pruned = await job_manager.prune_terminal_jobs()
     if pruned:
@@ -127,11 +158,35 @@ app.include_router(router, prefix="/api/v1")
 
 @app.get("/api/v1/health")
 async def health() -> dict:
+    """Return a lightweight liveness probe for the service.
+
+    Used by load balancers, container orchestrators, and monitoring systems to
+    confirm the process is alive and accepting requests. No database or
+    downstream calls are made.
+
+    Returns:
+        A dict with a single ``"status"`` key set to ``"ok"``.
+    """
     return {"status": "ok"}
 
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Catch all unhandled exceptions and return a structured JSON error response.
+
+    Registered as a FastAPI exception handler for the base ``Exception`` type so
+    that any uncaught error surfacing from a route handler or dependency is
+    converted to a consistent ``ErrorResponse`` payload with HTTP 500 rather than
+    exposing a raw traceback to the caller.
+
+    Args:
+        request: The incoming HTTP request that triggered the exception.
+        exc: The unhandled exception instance.
+
+    Returns:
+        A ``JSONResponse`` with status code 500 and an ``ErrorResponse`` body
+        containing the string representation of the exception.
+    """
     return JSONResponse(
         status_code=500,
         content=ErrorResponse(message=str(exc)).model_dump(),

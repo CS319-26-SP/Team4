@@ -9,6 +9,24 @@ from app.models.base import Base
 
 
 class Badge(Base):
+    """ORM model representing an achievement badge definition.
+
+    Badges are platform-wide definitions that can be awarded to users by
+    individual labs.  The ``criteria`` JSONB blob is interpreted by the
+    application layer to determine when a badge should be automatically
+    awarded (e.g. after a certain number of completed reviews).
+
+    Attributes:
+        badge_id: Primary key; auto-generated UUID v4.
+        name: Human-readable badge name (max 100 characters).
+        description: Optional longer description shown in the UI
+            (max 500 characters).
+        icon: Optional identifier or URL for the badge icon asset
+            (max 100 characters).
+        criteria: Optional JSONB object encoding the conditions that
+            trigger automatic badge award.
+    """
+
     __tablename__ = "badges"
 
     badge_id: Mapped[uuid.UUID] = mapped_column(
@@ -21,10 +39,22 @@ class Badge(Base):
 
 
 class UserBadge(Base):
-    """Junction: which users hold which badges, scoped to the awarding lab.
+    """Junction table recording badge awards scoped to a lab.
 
-    Composite PK (user_id, badge_id, lab_id) allows the same badge to be
-    held from multiple labs independently.
+    The composite primary key ``(user_id, badge_id, lab_id)`` allows the
+    same badge definition to be awarded to the same user independently by
+    multiple labs.  This means a user can earn the same badge in each lab
+    they are a member of without the rows conflicting.
+
+    Attributes:
+        user_id: Part of composite PK; FK to ``users.user_id``; cascades on
+            user deletion.
+        badge_id: Part of composite PK; FK to ``badges.badge_id``; cascades
+            on badge deletion.
+        lab_id: Part of composite PK; FK to ``labs.lab_id``; scopes the
+            award to the awarding lab; cascades on lab deletion.
+        awarded_at: UTC timestamp set by the database when the award row is
+            inserted.
     """
 
     __tablename__ = "user_badges"

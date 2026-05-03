@@ -2,6 +2,13 @@
 // uni-combo.js — Reusable searchable university combo-box
 // ---------------------------------------------------------------------------
 
+/**
+ * Curated list of university names used as autocomplete suggestions in the
+ * institution combo-box. Covers institutions in Turkey, the USA, the UK,
+ * mainland Europe, Asia/Pacific, and Canada.
+ *
+ * @type {string[]}
+ */
 export const UNIVERSITIES = [
   // Turkey
   "Bilkent University",

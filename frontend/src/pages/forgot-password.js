@@ -8,6 +8,21 @@ let _resetCtrl = null;
 
 // ── Forgot Password ─────────────────────────────────────────────────────────
 
+/**
+ * Initialises the "forgot password" form, wiring up the submit handler and
+ * the back-navigation button.
+ *
+ * Uses an `AbortController` to remove event listeners if the function is
+ * called again (e.g., when the user navigates away and returns), preventing
+ * duplicate handler registrations. The backend intentionally returns a
+ * success response regardless of whether the email exists, so the UI always
+ * shows the success message to avoid account enumeration.
+ *
+ * @param {object}        options          - Configuration object.
+ * @param {Function}      [options.onBack] - Optional callback invoked when
+ *   the user clicks the back button.
+ * @returns {void}
+ */
 export function initForgotPasswordPage({ onBack }) {
   _forgotCtrl?.abort();
   _forgotCtrl = new AbortController();
@@ -53,6 +68,24 @@ export function initForgotPasswordPage({ onBack }) {
 
 // ── Reset Password ──────────────────────────────────────────────────────────
 
+/**
+ * Initialises the "reset password" form for the token-bearing reset URL.
+ *
+ * Uses an `AbortController` to remove event listeners if the function is
+ * called again, preventing duplicate handler registrations. Validates that
+ * the new password is at least 8 characters and that both password fields
+ * match before submitting. On success, displays a confirmation alert and
+ * calls the `onSuccess` callback after a short delay so the user can read
+ * the message before being redirected.
+ *
+ * @param {object}   options             - Configuration object.
+ * @param {string}   options.token       - The password-reset token parsed
+ *   from the URL query string.
+ * @param {Function} [options.onSuccess] - Optional callback invoked after
+ *   the password has been successfully reset, typically used to redirect
+ *   the user back to the login page.
+ * @returns {void}
+ */
 export function initResetPasswordPage({ token, onSuccess }) {
   _resetCtrl?.abort();
   _resetCtrl = new AbortController();
@@ -101,16 +134,54 @@ export function initResetPasswordPage({ token, onSuccess }) {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
+/**
+ * Displays an inline alert message inside the given element.
+ *
+ * Sets the element's text content and swaps its CSS class to one of the
+ * predefined alert variants (`auth-success`, `auth-error`, etc.) so the
+ * correct colour and icon are applied via CSS.
+ *
+ * @param {HTMLElement|null} el   - The alert container element. A `null`
+ *   value is silently ignored.
+ * @param {string}           msg  - The human-readable message to display.
+ * @param {"success"|"error"}type - The alert variant; appended to the
+ *   `auth-` CSS class prefix.
+ * @returns {void}
+ */
 function _showAlert(el, msg, type) {
   if (!el) return;
   el.textContent = msg;
   el.className = `auth-${type}`;
 }
+
+/**
+ * Hides the inline alert element by clearing its text and restoring the
+ * `hidden` CSS class.
+ *
+ * @param {HTMLElement|null} el - The alert container element to clear. A
+ *   `null` value is silently ignored.
+ * @returns {void}
+ */
 function _clearAlert(el) {
   if (!el) return;
   el.textContent = "";
   el.className = "hidden";
 }
+
+/**
+ * Toggles a form submit button into a loading state while an async request
+ * is in flight, preventing duplicate submissions.
+ *
+ * Hides the `.btn-text` label (via `opacity`) and the `.btn-arrow` element,
+ * and reveals the `.btn-spinner` element while loading. All changes are
+ * reversed when `loading` is `false`.
+ *
+ * @param {HTMLButtonElement|null} btn - The submit button element to update.
+ *   A `null` value is silently ignored.
+ * @param {boolean} loading - `true` to enter the loading state; `false` to
+ *   restore the button to its interactive state.
+ * @returns {void}
+ */
 function _setLoading(btn, loading) {
   if (!btn) return;
   btn.disabled = loading;

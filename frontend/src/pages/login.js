@@ -5,7 +5,18 @@ import { login as apiLogin } from "../services/auth.js";
 import { showError, showSuccess, hideMessages } from "../components/banner.js";
 
 /**
- * @param {Function} onLoginSuccess  callback after successful login
+ * Attaches the submit handler to the login form and wires up role-based
+ * access checks before delegating to the auth service.
+ *
+ * Reads the hidden `data-auth-mode` attribute on `#auth-page` to determine
+ * whether the sign-in attempt is for a coordinator or a reviewer/author.
+ * On success, persists the "remember me" preference to `localStorage` and
+ * invokes the provided callback after a short delay so the success banner
+ * is visible.
+ *
+ * @param {Function} onLoginSuccess - Callback invoked with the authenticated
+ *   user object once login succeeds and the role check passes.
+ * @returns {void}
  */
 export function initLoginForm(onLoginSuccess) {
   const form = document.getElementById("login-form");
@@ -53,6 +64,20 @@ export function initLoginForm(onLoginSuccess) {
   });
 }
 
+/**
+ * Toggles the login button into a loading state while the request is in
+ * flight, preventing duplicate submissions.
+ *
+ * Hides the `.btn-text` label (via `opacity`) and any `.btn-arrow` /
+ * `.btn-icon` element, and reveals the `.btn-spinner` element while loading.
+ * All changes are reversed when `loading` is `false`.
+ *
+ * @param {HTMLButtonElement|null} btn - The submit button element to update.
+ *   A `null` value is silently ignored.
+ * @param {boolean} loading - `true` to enter the loading state; `false` to
+ *   restore the button to its interactive state.
+ * @returns {void}
+ */
 function setLoading(btn, loading) {
   if (!btn) return;
   btn.disabled = loading;

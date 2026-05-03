@@ -41,6 +41,18 @@ let _aiSettings = null;
  * becomes visible. First call wires event listeners; subsequent calls just
  * refresh data.
  */
+/**
+ * Entry point called by lab-director-dashboard.js each time the Lab
+ * Management section becomes visible. Wires static event handlers on the
+ * first call, then delegates to the appropriate refresh function based on
+ * which sub-section is being shown.
+ *
+ * @async
+ * @param {string} [subSection] - Optional sub-section identifier. Accepted
+ *   values are `"lab-members"` and `"lab-settings"`. Any other value (or
+ *   omitting the argument) triggers a full refresh of all panels.
+ * @returns {Promise<void>}
+ */
 export async function showLabManagement(subSection) {
   if (!inited) {
     wireStaticHandlers();
@@ -55,6 +67,14 @@ export async function showLabManagement(subSection) {
   }
 }
 
+/**
+ * Performs a full reload of all Lab Management panels: stats, members table,
+ * invitations list, settings form, lab-info form, and AI settings form.
+ * All API calls are made in parallel; a console error is logged if any fail.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 async function refresh() {
   try {
     const [stats, membersRes, invitesRes, settingsRes, labInfo, aiSettingsRes] = await Promise.all([
@@ -80,6 +100,14 @@ async function refresh() {
   }
 }
 
+/**
+ * Reloads only the members table and the current max-review-count setting.
+ * Used when navigating directly to the "lab-members" sub-section so that the
+ * heavier settings/stats panels are not fetched unnecessarily.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 async function refreshMembers() {
   try {
     const [membersRes, settingsRes] = await Promise.all([
@@ -93,6 +121,15 @@ async function refreshMembers() {
   }
 }
 
+/**
+ * Reloads all panels shown on the "lab-settings" sub-section: stats, invites,
+ * settings form, lab-info form, AI settings form, and evaluation questions.
+ * Member rows are intentionally skipped because the members table is not
+ * visible on this sub-section.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 async function refreshSettings() {
   try {
     const [stats, invitesRes, settingsRes, labInfo, aiSettingsRes] = await Promise.all([
@@ -117,6 +154,14 @@ async function refreshSettings() {
   }
 }
 
+/**
+ * Fetches the lab's evaluation questions from the API and re-renders the
+ * evaluation question list. Called after every add/delete/reset action so the
+ * UI always reflects the current server state.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 async function refreshEvalQuestions() {
   try {
     const questions = await getLabEvaluationQuestions();
@@ -126,6 +171,15 @@ async function refreshEvalQuestions() {
   }
 }
 
+/**
+ * Renders the evaluation question cards into `#lm-eval-questions-list`.
+ * Shows the empty-state placeholder when the array is empty. Each card
+ * receives a remove button that calls the delete API and refreshes the list.
+ *
+ * @param {Array<{question_id: string, question_text: string, max_score: number}>} questions
+ *   The evaluation questions returned by the API.
+ * @returns {void}
+ */
 function renderEvalQuestions(questions) {
   const list = document.getElementById("lm-eval-questions-list");
   const empty = document.getElementById("lm-eval-questions-empty");
@@ -158,6 +212,15 @@ function renderEvalQuestions(questions) {
   });
 }
 
+/**
+ * Populates the Lab Information form inputs (`#lm-info-*`) with the values
+ * from the provided lab object. Missing or null values are rendered as an
+ * empty string so no stale placeholder is left behind.
+ *
+ * @param {{ name?: string, university?: string, department?: string, research_area?: string, website?: string }} lab
+ *   The lab data object returned by {@link getCurrentLab}.
+ * @returns {void}
+ */
 function syncLabInfoForm(lab) {
   const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ""; };
   set("lm-info-name",       lab.name);
@@ -167,11 +230,27 @@ function syncLabInfoForm(lab) {
   set("lm-info-website",    lab.website);
 }
 
+/**
+ * Writes the current value of the module-level `maxReviewCount` variable into
+ * the `#lm-max-review-count` input so the form always reflects the last-loaded
+ * server value. Should be called after any fetch that updates `maxReviewCount`.
+ *
+ * @returns {void}
+ */
 function syncSettingsInput() {
   const input = document.getElementById("lm-max-review-count");
   if (input) input.value = maxReviewCount;
 }
 
+/**
+ * Shows or hides the API-key and Ollama-endpoint rows in the AI settings form
+ * based on the selected provider. Also resets the model-name field to the
+ * appropriate default when the user switches between providers.
+ *
+ * @param {string} provider - The provider value from the select element
+ *   (e.g. `"gemini"` or `"ollama"`).
+ * @returns {void}
+ */
 function _toggleAIProviderUI(provider) {
   const apiKeyRow = document.getElementById("lm-ai-api-key-row");
   const endpointRow = document.getElementById("lm-ai-endpoint-row");
@@ -188,6 +267,17 @@ function _toggleAIProviderUI(provider) {
   }
 }
 
+/**
+ * Populates the AI settings form with values from the given AI settings
+ * object. Adjusts visible rows for the selected provider via
+ * {@link _toggleAIProviderUI} and shows the "key saved" indicator when a key
+ * is already stored. The API key input is intentionally left blank to avoid
+ * displaying a saved secret.
+ *
+ * @param {{ provider?: string, model_name?: string, endpoint_url?: string, effort?: string, additional_system_instructions?: string, has_api_key?: boolean }} ai
+ *   The AI settings object returned by {@link getLabAISettings}.
+ * @returns {void}
+ */
 function syncAISettingsForm(ai) {
   const providerEl = document.getElementById("lm-ai-provider");
   const modelEl = document.getElementById("lm-ai-model-name");
@@ -210,6 +300,14 @@ function syncAISettingsForm(ai) {
   if (apiKeyInput) apiKeyInput.value = "";
 }
 
+/**
+ * Reads all AI settings fields from the DOM and returns a sanitised payload
+ * ready for the API. The `endpoint_url` is only included when the provider is
+ * `"ollama"`; the `api_key` field is omitted (set to `null`) when the input is
+ * left blank so an existing saved key is not inadvertently cleared.
+ *
+ * @returns {{ provider: string, model_name: string, endpoint_url: string|null, effort: string, api_key: string|null, additional_system_instructions: string|null }}
+ */
 function _readAISettingsFromForm() {
   const provider = (document.getElementById("lm-ai-provider")?.value || "gemini").toLowerCase();
   const model_name = (document.getElementById("lm-ai-model-name")?.value || "").trim();
@@ -230,6 +328,15 @@ function _readAISettingsFromForm() {
   };
 }
 
+/**
+ * Displays a transient status message in the AI settings message element
+ * (`#lm-ai-settings-msg`). The message auto-hides after a delay that is
+ * shorter for success (2.2 s) than for errors (4.5 s).
+ *
+ * @param {string} text - The message text to display.
+ * @param {boolean} ok - `true` for a success style, `false` for an error style.
+ * @returns {void}
+ */
 function _showAISettingsMsg(text, ok) {
   const msg = document.getElementById("lm-ai-settings-msg");
   if (!msg) return;
@@ -241,6 +348,14 @@ function _showAISettingsMsg(text, ok) {
 
 // ── Stats ─────────────────────────────────────────────────────────────────
 
+/**
+ * Updates the four stats counters in the Lab Management header strip with the
+ * values returned by the API. Defaults to `0` when a field is absent.
+ *
+ * @param {{ member_count?: number, active_invitations?: number, total_papers?: number, pending_reviews?: number }} stats
+ *   The statistics object returned by {@link getLabStats}.
+ * @returns {void}
+ */
 function renderStats(stats) {
   setText("lm-stat-members", stats.member_count ?? 0);
   setText("lm-stat-invites", stats.active_invitations ?? 0);
@@ -250,6 +365,14 @@ function renderStats(stats) {
 
 // ── Members table ─────────────────────────────────────────────────────────
 
+/**
+ * Generates the HTML string for a colour-coded workload progress bar.
+ * The bar turns green at ≤ 50 %, amber at ≤ 80 %, and red above 80 % of the
+ * configured `maxReviewCount`.
+ *
+ * @param {number} workload - The number of active review assignments for the member.
+ * @returns {string} An HTML string containing the workload bar markup.
+ */
 function _workloadBar(workload) {
   const max = maxReviewCount || 7;
   const pct = Math.min(100, Math.round((workload / max) * 100));

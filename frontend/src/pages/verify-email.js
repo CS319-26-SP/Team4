@@ -4,8 +4,17 @@
 import { verifyEmail } from "../services/auth.js";
 
 /**
- * Initialise the email-verification flow.
- * Reads `?token=...` from the URL, calls the backend, and displays the result.
+ * Initialises the email-verification flow for the dedicated
+ * `/verify-email` page.
+ *
+ * Replaces the entire `#app` container (or `document.body` as a fallback)
+ * with the verification UI via {@link buildPageHTML}, then reads the
+ * `?token=` query parameter from the current URL. If no token is present,
+ * an error result is shown immediately. Otherwise, the token is submitted
+ * to the backend and {@link showResult} renders the success or failure
+ * outcome once the request settles.
+ *
+ * @returns {void}
  */
 export function initVerifyEmailPage() {
   const params = new URLSearchParams(window.location.search);
@@ -42,6 +51,19 @@ export function initVerifyEmailPage() {
 
 // ── UI builders ───────────────────────────────────────────────────────────
 
+/**
+ * Generates the static HTML scaffold for the email-verification page.
+ *
+ * The returned markup contains three mutable elements that
+ * {@link showResult} updates once the verification request resolves:
+ * - `#verify-icon` — swapped between loading spinner, success tick, and
+ *   error cross icons.
+ * - `#verify-title` — the heading text.
+ * - `#verify-message` — the supporting message paragraph.
+ * - `#verify-action` — the "Go to Login" anchor, initially hidden.
+ *
+ * @returns {string} An HTML string ready to be assigned to `innerHTML`.
+ */
 function buildPageHTML() {
   return `
     <div class="email-page">
@@ -76,6 +98,22 @@ function buildPageHTML() {
     </div>`;
 }
 
+/**
+ * Renders the email-verification outcome to the DOM.
+ *
+ * Updates the four mutable elements produced by {@link buildPageHTML}:
+ * - Replaces the loading-spinner icon with either a green checkmark (success)
+ *   or a red cross (failure) and swaps the corresponding CSS modifier class.
+ * - Sets the heading and message text.
+ * - Makes the "Go to Login" action button visible.
+ *
+ * @param {boolean} success - `true` if verification succeeded; `false` if
+ *   the token was invalid or expired.
+ * @param {string}  title   - The heading text to display (e.g.,
+ *   `"Email verified!"` or `"Verification failed"`).
+ * @param {string}  message - The supporting message shown below the heading.
+ * @returns {void}
+ */
 function showResult(success, title, message) {
   const icon = document.getElementById("verify-icon");
   const heading = document.getElementById("verify-title");

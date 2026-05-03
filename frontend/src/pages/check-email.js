@@ -4,10 +4,19 @@
 import { resendVerification } from "../services/auth.js";
 
 /**
- * Replace the auth page content with a "check your email" screen.
- * Includes a resend button and a link back to login.
+ * Replaces the `#auth-page` content with a "check your email" confirmation
+ * screen shown immediately after registration.
  *
- * @param {string} email  The email address the user registered with
+ * Injects the full HTML for the screen, then wires up two interactive
+ * elements:
+ * - A "Resend verification email" button that calls the resend API and
+ *   displays a success or error banner inline.
+ * - A "Log in" link that clears the URL hash and reloads the page to return
+ *   to the login form.
+ *
+ * @param {string} email - The email address the user registered with;
+ *   displayed prominently in the confirmation message.
+ * @returns {void}
  */
 export function showCheckEmailScreen(email) {
   const page = document.getElementById("auth-page");

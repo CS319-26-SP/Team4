@@ -21,7 +21,33 @@ async def get_dashboard(
     active_lab: Lab = Depends(get_active_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Return all dashboard data for the authenticated user, scoped to the active lab."""
+    """Aggregate and return the complete dashboard payload for the authenticated user.
+
+    Combines personal stats (papers authored, reviews completed, reviewer
+    points, pending assignments, paper statuses), earned competitive badges
+    (computed live — not read from ``user_badges``), a recent-activity timeline,
+    and the user's paper list — all scoped to the active lab supplied via the
+    ``X-Lab-Id`` request header.
+
+    Additional sections are conditionally populated:
+
+    - ``admin_stats`` — system-wide counters, included only for system admins.
+    - ``lab_stats``   — lab-level aggregates, included only for lab directors.
+
+    The ``member_type`` field reflects the caller's role within the lab
+    (e.g. ``"member"``, ``"guest"``, ``"coordinator"``).
+
+    Args:
+        current_user: The JWT-authenticated user making the request.
+        active_lab: The lab resolved from the ``X-Lab-Id`` header; the caller
+            must be a member of this lab.
+        db: An active async SQLAlchemy session (injected by FastAPI).
+
+    Returns:
+        A ``DashboardResponse`` containing ``stats``, ``badges``,
+        ``recent_activities``, ``papers``, ``admin_stats`` (or ``None``),
+        ``lab_stats`` (or ``None``), and ``member_type``.
+    """
     lab_id = active_lab.lab_id
     stats = await service.get_personal_stats(db, current_user.user_id, lab_id)
 

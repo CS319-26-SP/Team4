@@ -17,7 +17,15 @@ from app.utils.email import (
 
 
 async def get_user_by_email(db: AsyncSession, email: str) -> User | None:
-    """Fetch a single user by email address."""
+    """Fetch a single user by their email address.
+
+    Args:
+        db: Async database session.
+        email: The email address to look up (case-sensitive, as stored).
+
+    Returns:
+        The matching User ORM instance, or None if no record is found.
+    """
     result = await db.execute(select(User).where(User.email == email))
     return result.scalar_one_or_none()
 
@@ -30,12 +38,24 @@ async def create_user(
     full_name: str | None = None,
     bilkent_id: str | None = None,
 ) -> User:
-    """Hash the password, generate an email-verification token, persist the
-    User row, and fire off a verification email via Resend.
+    """Create a new author user, persist it, and dispatch a verification email.
 
-    Roles are now derived from lab membership + ``is_system_admin``, so
-    no role is pinned here. Lab-director onboarding goes through
-    ``create_coordinator_with_lab`` which inserts the LabDirector row.
+    Hashes the plain-text password with bcrypt, generates a secure
+    email-verification token, inserts the User row, and fires off a
+    verification email via the Resend API (no-op in dev when no API key is
+    configured). Roles are derived from lab membership and
+    ``is_system_admin`` — no role column is written here. Lab-director
+    onboarding uses ``create_coordinator_with_lab`` instead.
+
+    Args:
+        db: Async database session.
+        email: Email address for the new account. Must be unique.
+        password: Plain-text password; hashed before storage.
+        full_name: Optional display name for the user.
+        bilkent_id: Optional institutional ID string.
+
+    Returns:
+        The newly created and committed User ORM instance.
     """
     token = generate_verification_token()
     user = User(
@@ -57,12 +77,33 @@ async def create_user(
 
 
 async def get_lab_by_name(db: AsyncSession, name: str) -> Lab | None:
-    """Fetch a single lab by its unique name."""
+    """Fetch a single lab by its unique name.
+
+    Args:
+        db: Async database session.
+        name: The lab name to look up (exact, case-sensitive match).
+
+    Returns:
+        The matching Lab ORM instance, or None if no lab is found.
+    """
     result = await db.execute(select(Lab).where(Lab.name == name))
     return result.scalar_one_or_none()
 
 
 async def has_pending_lab_request_for_email(db: AsyncSession, email: str) -> bool:
+    """Check whether an unapproved lab request already exists for an email address.
+
+    Used during coordinator registration to prevent duplicate submissions
+    from the same email while an admin review is in progress.
+
+    Args:
+        db: Async database session.
+        email: Email address to check against pending LabRequest records.
+
+    Returns:
+        True if a LabRequest with status "pending" exists for the email,
+        False otherwise.
+    """
     result = await db.execute(
         select(LabRequest).where(LabRequest.email == email, LabRequest.status == "pending")
     )
@@ -70,6 +111,21 @@ async def has_pending_lab_request_for_email(db: AsyncSession, email: str) -> boo
 
 
 async def has_pending_lab_request_for_lab_name(db: AsyncSession, lab_name: str) -> bool:
+    """Check whether an unapproved lab request already exists for a lab name.
+
+    Used during coordinator registration to prevent duplicate pending
+    requests targeting the same lab name while an admin review is in
+    progress.
+
+    Args:
+        db: Async database session.
+        lab_name: Proposed lab name to check against pending LabRequest
+            records.
+
+    Returns:
+        True if a LabRequest with status "pending" exists for the lab name,
+        False otherwise.
+    """
     result = await db.execute(
         select(LabRequest).where(
             LabRequest.lab_name == lab_name, LabRequest.status == "pending"
@@ -93,8 +149,29 @@ async def create_lab_request(
     website: str | None = None,
     notes: str | None = None,
 ) -> LabRequest:
-    """Persist a pending LabRequest. No User or Lab is created until an
-    admin approves the request via the /admin endpoints."""
+    """Persist a new LabRequest with status "pending" awaiting admin approval.
+
+    The password is hashed before storage. No User or Lab row is created at
+    this point — those are inserted only when a system admin approves the
+    request via the /admin endpoints.
+
+    Args:
+        db: Async database session.
+        email: Coordinator's email address (will become the new user's login).
+        password: Plain-text password; hashed before storage.
+        full_name: Coordinator's display name.
+        lab_name: Desired name for the new lab.
+        title: Optional academic title (e.g. "Dr.", "Prof.").
+        university: Optional institution name.
+        department: Optional department within the institution.
+        research_area: Optional primary research focus of the lab.
+        team_size: Optional free-text estimate of lab size.
+        website: Optional URL for the lab's public page.
+        notes: Optional free-text notes for the admin reviewer.
+
+    Returns:
+        The newly created and committed LabRequest ORM instance.
+    """
     req = LabRequest(
         email=email,
         password_hash=hash_password(password),
@@ -123,9 +200,25 @@ async def create_coordinator_with_lab(
     full_name: str,
     lab_name: str,
 ) -> tuple[User, Lab]:
-    """Create a lab_director user, a Lab, and the membership/director rows
-    atomically. Caller is expected to have already validated email/lab-name
-    uniqueness at the HTTP layer so we can 409 cleanly."""
+    """Create a lab director user and a new lab in a single atomic transaction.
+
+    Inserts the User, Lab, LabMember, and LabDirector rows in one flush/
+    commit cycle so the database never holds a partially-created state.
+    Dispatches a verification email after the commit. The caller is
+    responsible for validating email and lab-name uniqueness before calling
+    this function so that any conflicts can be surfaced as clean 409
+    responses at the HTTP layer.
+
+    Args:
+        db: Async database session.
+        email: Email address for the new coordinator (becomes login).
+        password: Plain-text password; hashed before storage.
+        full_name: Display name for the new coordinator.
+        lab_name: Name for the new lab; must be unique across all labs.
+
+    Returns:
+        A (user, lab) tuple of the freshly committed ORM instances.
+    """
     token = generate_verification_token()
     user = User(
         email=email,
@@ -154,10 +247,23 @@ async def create_coordinator_with_lab(
 
 
 async def load_user_labs(db: AsyncSession, user_id) -> list[dict]:
-    """Return a list of {lab_id, name, is_director, joined_at} for every lab
-    a user belongs to. Used by /auth/login, /auth/register, and /auth/me so
-    the client can decide which dashboard to show without a second round-
-    trip. Ordered by joined_at asc so the UI's "first lab" is deterministic."""
+    """Return metadata for every lab a user belongs to, ordered by join date.
+
+    Performs a single joined query (Lab + LabMember + optional LabDirector)
+    to retrieve membership data. Consumed by the /auth/login, and /auth/me
+    endpoints so the client can decide which dashboard to render without an
+    additional round-trip. Ordering by ``joined_at`` ascending ensures the
+    UI's "first lab" selection is deterministic.
+
+    Args:
+        db: Async database session.
+        user_id: UUID of the user whose lab memberships are being queried.
+
+    Returns:
+        A list of dicts, each containing ``lab_id`` (UUID), ``name`` (str),
+        ``is_director`` (bool), and ``joined_at`` (datetime), ordered
+        oldest-membership-first.
+    """
     member_stmt = (
         select(Lab, LabMember, LabDirector)
         .join(LabMember, LabMember.lab_id == Lab.lab_id)
@@ -182,7 +288,22 @@ async def load_user_labs(db: AsyncSession, user_id) -> list[dict]:
 
 
 async def authenticate_user(db: AsyncSession, email: str, password: str) -> User | None:
-    """Return the user if credentials are valid, otherwise None."""
+    """Validate email/password credentials and return the matching user.
+
+    Looks up the user by email, then uses bcrypt to verify the supplied
+    plain-text password against the stored hash. Returns None on any
+    failure so that callers cannot distinguish between "no such user" and
+    "wrong password", preventing account enumeration.
+
+    Args:
+        db: Async database session.
+        email: The email address submitted by the user.
+        password: The plain-text password submitted by the user.
+
+    Returns:
+        The authenticated User ORM instance, or None if the email is not
+        found or the password does not match.
+    """
     user = await get_user_by_email(db, email)
     if user is None:
         return None
@@ -192,16 +313,40 @@ async def authenticate_user(db: AsyncSession, email: str, password: str) -> User
 
 
 def create_token_for_user(user: User) -> str:
-    """Build a JWT whose 'sub' claim carries the user id."""
+    """Build a signed JWT for the given user.
+
+    Delegates to ``create_access_token`` in ``app.core.security``, setting
+    the ``sub`` claim to the user's UUID string and embedding
+    ``is_system_admin`` so the client can perform role-based rendering
+    without decoding the token on the server again.
+
+    Args:
+        user: The authenticated User ORM instance whose identity is being
+            encoded into the token.
+
+    Returns:
+        A signed HS256 JWT string ready to be returned in a TokenResponse.
+    """
     return create_access_token(
         data={"sub": str(user.user_id), "is_system_admin": user.is_system_admin}
     )
 
 
 async def verify_email(db: AsyncSession, token: str) -> User | None:
-    """Find and verify the user matching the given verification token.
+    """Mark a user's email address as verified using a single-use token.
 
-    Returns the user on success, or None if the token is invalid.
+    Looks up the user whose ``email_verification_token`` matches the
+    supplied value. On a successful match, sets ``is_email_verified`` to
+    True, clears the token field, commits the change, and sends a welcome
+    email. The token cannot be reused after this call.
+
+    Args:
+        db: Async database session.
+        token: The opaque verification token from the emailed link.
+
+    Returns:
+        The updated User ORM instance if the token was valid, or None if
+        no user record carries that token (e.g., invalid or already used).
     """
     result = await db.execute(
         select(User).where(User.email_verification_token == token)

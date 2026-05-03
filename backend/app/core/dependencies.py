@@ -16,9 +16,31 @@ async def get_current_user(
     token: str = Depends(oauth2_scheme),
     db: AsyncSession = Depends(get_db_session),
 ) -> User:
-    """Decode JWT and return the authenticated User row.
+    """Decode the bearer JWT and return the corresponding active User record.
 
-    Raises 401 if the token is invalid or the user no longer exists.
+    This is the primary FastAPI authentication dependency.  It is injected
+    into any route that requires an authenticated user.  The function:
+
+    1. Extracts and decodes the JWT supplied in the ``Authorization: Bearer``
+       header via the :data:`oauth2_scheme` scheme.
+    2. Reads the ``sub`` claim, which must be a valid UUID string matching a
+       :class:`~app.models.user.User` primary key.
+    3. Fetches the user row from the database and verifies ``is_active``.
+
+    Args:
+        token: Raw JWT string injected by FastAPI's OAuth2 password-bearer
+            scheme from the ``Authorization`` header.
+        db: Async SQLAlchemy session injected by :func:`~app.core.db.get_db_session`.
+
+    Returns:
+        The authenticated and active :class:`~app.models.user.User` ORM
+        instance.
+
+    Raises:
+        HTTPException: With status ``401 Unauthorized`` when the token is
+            missing, expired, or malformed; when the ``sub`` claim is absent
+            or not a valid UUID; or when the referenced user does not exist or
+            has ``is_active = False``.
     """
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,

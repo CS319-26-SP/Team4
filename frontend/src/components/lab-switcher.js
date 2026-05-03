@@ -1,7 +1,29 @@
 import { getCurrentUser, joinLabByCode, joinLabByToken } from "../services/lab-api.js";
 
+/**
+ * AbortController used to cancel the document-level outside-click listener
+ * from a previous mountLabSwitcher call, preventing stale handler accumulation.
+ *
+ * @type {AbortController|null}
+ */
 let _docClickController = null;
 
+/**
+ * Mounts a lab-switcher dropdown widget onto a trigger button.
+ *
+ * Creates (or reuses) a dropdown panel adjacent to the button that lists the
+ * current user's labs and optionally includes a "Join a Lab" form. Selecting a
+ * lab stores it in localStorage and invokes the onLabSelected callback. Any
+ * previously registered outside-click listener is cancelled before the new one
+ * is attached to prevent duplicate handlers across re-mounts.
+ *
+ * @param {string} btnId - The id of the button element that toggles the dropdown.
+ * @param {object} options - Configuration options.
+ * @param {Function} options.onLabSelected - Callback invoked after the active lab changes (either by selection or join).
+ * @param {Function} [options.onLogout] - Reserved callback for logout action (currently unused).
+ * @param {boolean} [options.showJoin=true] - Whether to render the "Join a Lab" section in the dropdown.
+ * @returns {void}
+ */
 export function mountLabSwitcher(btnId, { onLabSelected, onLogout, showJoin = true }) {
   const btn = document.getElementById(btnId);
   if (!btn) return;
@@ -96,6 +118,16 @@ export function mountLabSwitcher(btnId, { onLabSelected, onLogout, showJoin = tr
   });
 }
 
+/**
+ * Fetches the current user's labs from the API and renders them as selectable
+ * buttons inside the dropdown's lab list container. Marks the currently active
+ * lab (read from localStorage) and attaches click handlers that persist the
+ * selection to localStorage and invoke the onLabSelected callback.
+ *
+ * @param {HTMLElement} dropdown - The dropdown container element.
+ * @param {Function} onLabSelected - Callback invoked after a lab is selected.
+ * @returns {Promise<void>}
+ */
 async function populateLabs(dropdown, onLabSelected) {
   const container = dropdown.querySelector(".lsd-labs");
   container.innerHTML = '<div class="lsd-loading">Loading...</div>';
@@ -133,11 +165,26 @@ async function populateLabs(dropdown, onLabSelected) {
   }
 }
 
+/**
+ * Escapes a string for safe insertion as HTML text content, preventing XSS
+ * when injecting arbitrary values into innerHTML.
+ *
+ * @param {string|null|undefined} s - The raw string to escape.
+ * @returns {string} The HTML-escaped string.
+ */
 function escapeHtml(s) {
   const d = document.createElement("div");
   d.textContent = s ?? "";
   return d.innerHTML;
 }
+
+/**
+ * Escapes a string for safe use inside an HTML attribute value enclosed in
+ * double quotes, preventing attribute injection attacks.
+ *
+ * @param {string|null|undefined} s - The raw string to escape.
+ * @returns {string} The attribute-safe escaped string.
+ */
 function escapeAttr(s) {
   return String(s ?? "")
     .replace(/"/g, "&quot;")
