@@ -21,9 +21,7 @@
 }
 
 [data-theme="light"] .auth-page {
-  background-image:
-    radial-gradient(circle at 15% 50%, rgba(167, 139, 250, 0.08) 0%, transparent 40%),
-    radial-gradient(circle at 85% 90%, rgba(167, 139, 250, 0.05) 0%, transparent 60%);
+  background-image: none;
 }
 
 /* Atmospheric blur orb — mirrors .bg-orb from welcome */
@@ -87,20 +85,20 @@
 }
 
 [data-theme="light"] .auth-card {
-  background: rgba(255, 255, 255, 0.96);
-  border-color: rgba(139, 92, 246, 0.15);
-  box-shadow: 0 25px 50px -12px rgba(139, 92, 246, 0.12);
+  background: #ffffff;
+  border-color: #e2e8f0;
+  box-shadow: 0 1px 3px rgba(0,0,0,.06), 0 6px 16px rgba(0,0,0,.04);
   color: #0f172a;
 
-  --bg-input: #f8f7ff;
-  --border-input: rgba(139, 92, 246, 0.2);
+  --bg-input: #ffffff;
+  --border-input: #cbd5e1;
   --text-primary: #0f172a;
   --text-secondary: #64748b;
   --text-placeholder: #94a3b8;
   --brand-400: #a78bfa;
   --shadow-focus: 0 0 0 3px rgba(139,92,246,.15);
-  --gray-100: #f1f0fe;
-  --bg-card: #faf9ff;
+  --gray-100: #f1f5f9;
+  --bg-card: #f8fafc;
 }
 
 .select-lab-card {
@@ -705,60 +703,62 @@
 
 /* ── Light mode overrides for hardcoded-dark elements ────────────────── */
 
-[data-theme="light"] .auth-page::before { opacity: 0.07; }
-[data-theme="light"] .auth-page::after  { opacity: 0.2; }
+[data-theme="light"] .auth-page::before { opacity: 0; }
+[data-theme="light"] .auth-page::after  { opacity: 0; }
 
 [data-theme="light"] .auth-back-btn {
-  border-color: rgba(139, 92, 246, 0.2);
+  border-color: #e2e8f0;
   color: #64748b;
 }
 [data-theme="light"] .auth-back-btn:hover {
-  background: rgba(139, 92, 246, 0.06);
-  color: #7c3aed;
-  border-color: rgba(139, 92, 246, 0.35);
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
 }
 
 [data-theme="light"] .remember-me { color: #64748b; }
 
 [data-theme="light"] .auth-divider { color: #94a3b8; }
 [data-theme="light"] .auth-divider::before,
-[data-theme="light"] .auth-divider::after { background: rgba(139, 92, 246, 0.12); }
+[data-theme="light"] .auth-divider::after { background: #e2e8f0; }
 
 [data-theme="light"] .sso-btn {
   color: #334155;
-  border-color: rgba(139, 92, 246, 0.2);
+  border-color: #e2e8f0;
 }
 [data-theme="light"] .sso-btn:hover {
-  background: rgba(139, 92, 246, 0.06);
-  border-color: rgba(139, 92, 246, 0.35);
+  background: #f1f5f9;
+  border-color: #cbd5e1;
   color: #0f172a;
 }
 
 [data-theme="light"] .coord-note {
-  background: rgba(167, 139, 250, 0.06);
+  background: #f8fafc;
+  border-color: #e2e8f0;
   color: #64748b;
 }
 
 [data-theme="light"] .reg-panel-title {
-  border-bottom-color: rgba(139, 92, 246, 0.12);
+  border-bottom-color: #e2e8f0;
 }
 
 [data-theme="light"] .lab-card {
-  background: rgba(139, 92, 246, 0.03);
-  border-color: rgba(139, 92, 246, 0.12);
+  background: #f8fafc;
+  border-color: #e2e8f0;
   color: #0f172a;
 }
 [data-theme="light"] .lab-card:hover {
-  background: rgba(139, 92, 246, 0.07);
+  background: #f1f5f9;
+  border-color: #cbd5e1;
 }
 [data-theme="light"] .lab-card-name { color: #0f172a; }
 [data-theme="light"] .lab-card-meta { color: #64748b; }
 [data-theme="light"] .lab-card-arrow { color: #94a3b8; }
 [data-theme="light"] .lab-card:hover .lab-card-arrow { color: #7c3aed; }
 [data-theme="light"] .lab-card-badge.muted {
-  background: rgba(139, 92, 246, 0.06);
-  border-color: rgba(139, 92, 246, 0.15);
-  color: #6d28d9;
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+  color: #475569;
 }
 
 /* Auth page theme toggle button */

@@ -13,12 +13,28 @@ function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
   localStorage.setItem(STORAGE_KEY, theme);
 
-  // Dashboard sidebar icons
+  // Dashboard sidebar icons (legacy — kept for settings panel)
   const sunIcon = document.getElementById("icon-sun");
   const moonIcon = document.getElementById("icon-moon");
   if (sunIcon && moonIcon) {
     sunIcon.classList.toggle("hidden", theme === "dark");
     moonIcon.classList.toggle("hidden", theme !== "dark");
+  }
+
+  // Regular dashboard topbar toggle icons
+  const dashSun = document.getElementById("dash-icon-sun");
+  const dashMoon = document.getElementById("dash-icon-moon");
+  if (dashSun && dashMoon) {
+    dashSun.classList.toggle("hidden", theme === "dark");
+    dashMoon.classList.toggle("hidden", theme !== "dark");
+  }
+
+  // Lab director topbar toggle icons
+  const ldSun = document.getElementById("ld-icon-sun");
+  const ldMoon = document.getElementById("ld-icon-moon");
+  if (ldSun && ldMoon) {
+    ldSun.classList.toggle("hidden", theme === "dark");
+    ldMoon.classList.toggle("hidden", theme !== "dark");
   }
 
   // Welcome page toggle icons (sun shown in dark mode to offer switching to light)

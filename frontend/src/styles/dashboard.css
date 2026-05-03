@@ -166,6 +166,34 @@
   gap: 16px;
 }
 
+.topbar-theme-toggle {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+  flex-shrink: 0;
+}
+.topbar-theme-toggle:hover {
+  background: var(--brand-50);
+  color: var(--brand-600);
+  border-color: var(--brand-400);
+}
+[data-theme="dark"] .topbar-theme-toggle {
+  border-color: rgba(255,255,255,.08);
+}
+[data-theme="dark"] .topbar-theme-toggle:hover {
+  background: rgba(139,92,246,.12);
+  color: var(--brand-400);
+  border-color: var(--brand-400);
+}
+
 /* ── Profile card button ──────────────────────────────────────────────────── */
 .profile-card-wrap {
   position: relative;
