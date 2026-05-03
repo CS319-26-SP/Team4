@@ -163,9 +163,9 @@ async def ai_test(payload: AITestRequest) -> dict:
     ai = payload.ai_settings
     provider = (ai.provider or "gemini").lower()
     if provider == "ollama":
-        endpoint = (ai.endpoint_url or "").rstrip("/")
-        if not endpoint:
-            raise HTTPException(status_code=400, detail="Endpoint URL is required for Ollama.")
+        from core.config import settings as agent_settings
+
+        endpoint = (ai.endpoint_url or agent_settings.ollama_base_url or "").rstrip("/")
         try:
             import httpx
 
@@ -194,14 +194,13 @@ async def ai_test(payload: AITestRequest) -> dict:
         return {"ok": True}
 
     if provider == "gemini":
-        if not ai.api_key:
-            raise HTTPException(status_code=400, detail="Invalid API Key")
         try:
-            from google import genai
+            from services.ai_context import use_ai_settings
+            from services.ai_provider import ai_provider
 
-            client = genai.Client(api_key=ai.api_key)
-            resp = await client.aio.models.generate_content(model=ai.model_name, contents="ping")
-            if not (resp.text or "").strip():
+            async with use_ai_settings(ai):
+                text = await ai_provider.generate_text("ping")
+            if not (text or "").strip():
                 raise HTTPException(status_code=400, detail="Gemini returned an empty response.")
         except Exception as exc:
             msg = str(exc)
@@ -494,4 +493,3 @@ JSON only:"""
     except Exception as exc:
         print(f"[venue_recommend] error: {exc}", flush=True)
         return VenueRecommendResponse(recommendations=[])
-

@@ -43,7 +43,7 @@ def _effective_ai_config() -> _EffectiveAIConfig:
 
     provider = (injected.provider if injected else env_provider).lower()
     model_name = (injected.model_name if injected else env_model) or env_model
-    endpoint_url = injected.endpoint_url if injected else env_endpoint
+    endpoint_url = (injected.endpoint_url if injected else None) or env_endpoint
     api_key = injected.api_key if injected and injected.api_key else env_key
     effort = (injected.effort if injected else "medium").lower()
     additional = injected.additional_system_instructions if injected else None
@@ -144,4 +144,3 @@ class AIProvider:
 
 
 ai_provider = AIProvider()
-

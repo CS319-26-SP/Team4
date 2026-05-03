@@ -181,6 +181,11 @@ function _toggleAIProviderUI(provider) {
   apiKeyRow?.classList.toggle("hidden", !isGemini);
   endpointRow?.classList.toggle("hidden", isGemini);
   helpRow?.classList.toggle("hidden", isGemini);
+
+  const modelEl = document.getElementById("lm-ai-model-name");
+  if (modelEl && (!modelEl.value || ["gemini-2.5-pro", "mistral:latest"].includes(modelEl.value))) {
+    modelEl.value = isGemini ? "gemini-2.5-pro" : "mistral:latest";
+  }
 }
 
 function syncAISettingsForm(ai) {
@@ -193,7 +198,7 @@ function syncAISettingsForm(ai) {
 
   if (providerEl) providerEl.value = (ai.provider || "gemini").toLowerCase();
   if (modelEl) modelEl.value = ai.model_name || "";
-  if (endpointEl) endpointEl.value = ai.endpoint_url || "http://localhost:11434";
+  if (endpointEl) endpointEl.value = ai.endpoint_url || "";
   if (effortEl) effortEl.value = (ai.effort || "medium").toLowerCase();
   if (instrEl) instrEl.value = ai.additional_system_instructions || "";
 
@@ -532,10 +537,8 @@ function renderInvites(invites) {
             <div class="lm-invite-meta">
               Uses: ${uses} · Expires: ${expires} · Created ${formatDate(inv.created_at)}
             </div>
-            <div class="lm-invite-url">${escapeHtml(inv.invite_url)}</div>
           </div>
           <div class="lm-invite-actions">
-            <button class="ld-btn secondary" type="button" data-copy-text="${escapeHtml(inv.invite_url)}">Copy link</button>
             <button class="ld-btn secondary" type="button" data-copy-text="${escapeHtml(inv.code)}">Copy code</button>
             <button class="ld-btn danger lm-revoke-btn" type="button" data-revoke-id="${escapeHtml(inv.id)}">Delete</button>
           </div>
@@ -631,14 +634,6 @@ function wireStaticHandlers() {
       const payload = _readAISettingsFromForm();
       if (!payload.model_name) {
         _showAISettingsMsg("Model name is required.", false);
-        return;
-      }
-      if (payload.provider === "gemini" && !payload.api_key && !_aiSettings?.has_api_key) {
-        _showAISettingsMsg("Gemini API key is required.", false);
-        return;
-      }
-      if (payload.provider === "ollama" && !payload.endpoint_url) {
-        _showAISettingsMsg("Ollama endpoint URL is required.", false);
         return;
       }
       const res = await updateLabAISettings(payload);
@@ -800,9 +795,7 @@ function wireStaticHandlers() {
 
 function showCreatedModal(inv) {
   const codeEl = document.getElementById("lm-created-code");
-  const urlEl = document.getElementById("lm-created-url");
   if (codeEl) codeEl.textContent = inv.code;
-  if (urlEl) urlEl.value = inv.invite_url;
   openModal("lm-modal-created");
 }
 

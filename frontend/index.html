@@ -660,27 +660,6 @@
             <span class="btn-spinner hidden"></span>
           </button>
 
-          <!-- SSO divider -->
-          <div class="auth-divider"><span>or</span></div>
-
-          <!-- SSO button -->
-          <button type="button" id="login-sso-btn" class="auth-btn sso-btn">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-            <span>Sign in with SSO</span>
-          </button>
         </form>
 
         <!-- ======= REGISTER FORM ======= -->
@@ -2349,13 +2328,8 @@
           <button class="lm-modal-close" type="button" data-join-close aria-label="Close">×</button>
           <h3>Join a Lab</h3>
           <p class="lm-modal-desc">
-            Use an invitation code from your coordinator, or paste an invite link.
+            Use an invitation code from your coordinator.
           </p>
-
-          <div class="join-tabs">
-            <button type="button" class="join-tab active" data-join-tab="code">Enter code</button>
-            <button type="button" class="join-tab" data-join-tab="link">Invite link</button>
-          </div>
 
           <div id="join-tab-code" class="join-tab-panel">
             <div class="form-group">
@@ -2372,25 +2346,6 @@
             </div>
             <div id="join-error" class="auth-error hidden"></div>
             <button id="join-by-code-btn" class="ld-btn lm-modal-submit" type="button">
-              Join lab
-            </button>
-          </div>
-
-          <div id="join-tab-link" class="join-tab-panel hidden">
-            <div class="form-group">
-              <label for="join-link-input">Invite link or token</label>
-              <div class="input-wrapper">
-                <input
-                  type="text"
-                  id="join-link-input"
-                  placeholder="https://...?join=..."
-                  autocomplete="off"
-                />
-              </div>
-            </div>
-            <div id="join-preview" class="join-preview hidden"></div>
-            <div id="join-error-link" class="auth-error hidden"></div>
-            <button id="join-by-token-btn" class="ld-btn lm-modal-submit" type="button">
               Join lab
             </button>
           </div>
@@ -2906,29 +2861,30 @@
             </div>
 
             <!-- AI Settings card -->
-            <div class="ld-subsection ld-card">
+            <div class="ld-subsection ld-card lm-ai-card">
               <div class="lm-subsection-header">
                 <h3 class="ld-subsection-title">AI Settings</h3>
               </div>
-              <form id="lm-ai-settings-form" class="lm-settings-form">
-                <div class="lm-settings-row">
+              <form id="lm-ai-settings-form" class="lm-settings-form lm-ai-settings-form">
+                <div class="lm-ai-grid">
+                <div class="lm-settings-row lm-ai-field">
                   <label for="lm-ai-provider" class="lm-settings-label">
                     AI Provider
                     <span class="lm-settings-hint">Choose the LLM provider used by the review agent.</span>
                   </label>
                   <div class="lm-settings-input-wrap">
-                    <select id="lm-ai-provider" class="lm-settings-input" style="min-width: 220px">
+                    <select id="lm-ai-provider" class="lm-settings-input">
                       <option value="gemini">Gemini</option>
                       <option value="ollama">Ollama</option>
                     </select>
                   </div>
                 </div>
 
-                <div class="lm-settings-row" id="lm-ai-api-key-row">
+                <div class="lm-settings-row lm-ai-field" id="lm-ai-api-key-row">
                   <label for="lm-ai-api-key" class="lm-settings-label">
                     API Key
                     <span class="lm-settings-hint"
-                      >Stored securely on the server. Leave blank to keep the existing key.</span
+                      >Leave blank to use the saved lab key or Docker environment key.</span
                     >
                   </label>
                   <div class="lm-settings-input-wrap">
@@ -2937,43 +2893,32 @@
                       id="lm-ai-api-key"
                       class="lm-settings-input"
                       autocomplete="off"
-                      placeholder="Enter a new Gemini API key"
+                      placeholder="Use saved or Docker key"
                     />
                     <span
                       id="lm-ai-api-key-saved"
-                      class="lm-settings-hint"
-                      style="margin-left: 10px; display: none"
+                      class="lm-ai-key-pill"
                       >Key saved ✓</span
                     >
                   </div>
                 </div>
 
-                <div class="lm-settings-row hidden" id="lm-ai-endpoint-row">
+                <div class="lm-settings-row lm-ai-field hidden" id="lm-ai-endpoint-row">
                   <label for="lm-ai-endpoint-url" class="lm-settings-label">
                     Endpoint URL
-                    <span class="lm-settings-hint">Default: http://localhost:11434</span>
+                    <span class="lm-settings-hint">Blank uses the Ollama URL configured in Docker.</span>
                   </label>
                   <div class="lm-settings-input-wrap">
                     <input
                       type="url"
                       id="lm-ai-endpoint-url"
                       class="lm-settings-input"
-                      value="http://localhost:11434"
-                      placeholder="http://localhost:11434"
+                      placeholder="http://host.docker.internal:11434"
                     />
                   </div>
                 </div>
-                <div class="lm-settings-row hidden" id="lm-ai-ollama-help-row">
-                  <div class="lm-settings-label" style="line-height: 1.5">
-                    <span class="lm-settings-hint">
-                      To run Ollama locally: install Ollama, start it, then pull a model (e.g.
-                      <code>ollama pull mistral</code>). Ensure the endpoint is reachable from the
-                      server running the agent.
-                    </span>
-                  </div>
-                </div>
 
-                <div class="lm-settings-row">
+                <div class="lm-settings-row lm-ai-field">
                   <label for="lm-ai-model-name" class="lm-settings-label">
                     Model Name
                     <span class="lm-settings-hint">Example: gemini-2.5-pro or mistral:latest</span>
@@ -2988,45 +2933,47 @@
                   </div>
                 </div>
 
-                <div class="lm-settings-row">
+                <div class="lm-settings-row lm-ai-field">
                   <label for="lm-ai-effort" class="lm-settings-label">
                     Effort Level
                     <span class="lm-settings-hint">Controls how much work the model does per request.</span>
                   </label>
                   <div class="lm-settings-input-wrap">
-                    <select id="lm-ai-effort" class="lm-settings-input" style="min-width: 220px">
+                    <select id="lm-ai-effort" class="lm-settings-input">
                       <option value="low">Low</option>
                       <option value="medium" selected>Medium</option>
                       <option value="high">High</option>
                     </select>
                   </div>
                 </div>
+                </div>
 
-                <div class="lm-settings-row" style="align-items: flex-start">
+                <div class="lm-settings-row lm-ai-field lm-ai-instructions">
                   <label for="lm-ai-system-instructions" class="lm-settings-label">
                     Additional System Instructions
                     <span class="lm-settings-hint"
                       >Optional. Appended as “User Preferences” — core guardrails remain unchanged.</span
                     >
                   </label>
-                  <div class="lm-settings-input-wrap" style="flex-direction: column; align-items: stretch; gap: 10px">
+                  <div class="lm-settings-input-wrap">
                     <textarea
                       id="lm-ai-system-instructions"
                       class="lm-settings-input"
                       rows="4"
                       placeholder="E.g., prefer concise comments, focus on citation accuracy, avoid overly harsh language."
-                      style="resize: vertical"
                     ></textarea>
-                    <div style="display: flex; gap: 8px; flex-wrap: wrap">
-                      <button type="button" class="ld-btn secondary" id="lm-ai-test-btn">
-                        Test Connection
-                      </button>
-                      <button type="submit" class="ld-btn" id="lm-ai-save-btn">Save AI Settings</button>
-                    </div>
                   </div>
                 </div>
 
-                <div id="lm-ai-settings-msg" class="lm-settings-msg hidden"></div>
+                <div class="lm-ai-actions">
+                  <div id="lm-ai-settings-msg" class="lm-settings-msg hidden"></div>
+                  <div class="lm-ai-action-buttons">
+                    <button type="button" class="ld-btn secondary" id="lm-ai-test-btn">
+                      Test Connection
+                    </button>
+                    <button type="submit" class="ld-btn" id="lm-ai-save-btn">Save AI Settings</button>
+                  </div>
+                </div>
               </form>
             </div>
 
@@ -3102,21 +3049,13 @@
               </button>
               <h3>Invitation Ready</h3>
               <p class="lm-modal-desc">
-                Share either the code or the link with the researcher you're inviting.
+                Share the code with the researcher you're inviting.
               </p>
 
               <label class="lm-field-label">Invitation code</label>
               <div class="lm-copy-row">
                 <code id="lm-created-code" class="lm-code-big">——</code>
                 <button type="button" class="ld-btn secondary" data-lm-copy="lm-created-code">
-                  Copy
-                </button>
-              </div>
-
-              <label class="lm-field-label" style="margin-top: 18px">Invitation link</label>
-              <div class="lm-copy-row">
-                <input id="lm-created-url" class="lm-url-input" type="text" readonly />
-                <button type="button" class="ld-btn secondary" data-lm-copy="lm-created-url">
                   Copy
                 </button>
               </div>

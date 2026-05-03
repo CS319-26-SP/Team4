@@ -1350,16 +1350,111 @@
 .lm-settings-hint { font-size: .75rem; font-weight: 400; color: var(--text-secondary); }
 .lm-settings-input-wrap { display: flex; align-items: center; gap: 10px; }
 .lm-settings-input {
-  width: 80px; padding: 8px 10px; font-size: .875rem; font-family: inherit;
+  width: min(100%, 360px); min-width: 220px; padding: 8px 10px; font-size: .875rem; font-family: inherit;
   border: 1px solid var(--border-input); border-radius: var(--radius-sm);
   background: var(--bg-input); color: var(--text-primary); outline: none;
   transition: border-color .15s var(--ease);
+  text-align: left;
+}
+#lm-max-review-count {
+  width: 84px;
+  min-width: 84px;
   text-align: center;
 }
 .lm-settings-input:focus { border-color: var(--brand-400); box-shadow: var(--shadow-focus); }
 .lm-settings-msg { margin-top: 10px; font-size: .8rem; font-weight: 500; }
 .lm-settings-msg.success { color: var(--color-success); }
 .lm-settings-msg.error   { color: var(--color-error); }
+
+.lm-ai-card .lm-subsection-header {
+  margin-bottom: 4px;
+}
+.lm-ai-settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.lm-ai-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(240px, 1fr));
+  gap: 16px 20px;
+}
+.lm-ai-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.lm-ai-field .lm-settings-input-wrap,
+.lm-ai-instructions .lm-settings-input-wrap {
+  width: 100%;
+  align-items: stretch;
+}
+.lm-ai-field .lm-settings-input,
+.lm-ai-instructions .lm-settings-input {
+  width: 100%;
+  min-width: 0;
+}
+.lm-ai-field select.lm-settings-input {
+  cursor: pointer;
+}
+.lm-ai-key-pill {
+  display: none;
+  flex-shrink: 0;
+  align-self: center;
+  padding: 5px 8px;
+  border: 1px solid rgba(16,185,129,.35);
+  border-radius: var(--radius-sm);
+  background: rgba(16,185,129,.1);
+  color: var(--color-success);
+  font-size: .72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+#lm-ai-api-key {
+  flex: 1 1 240px;
+}
+.lm-ai-instructions {
+  align-items: stretch;
+}
+.lm-ai-instructions textarea {
+  min-height: 112px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.lm-ai-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-top: 2px;
+}
+.lm-ai-actions .lm-settings-msg {
+  margin-top: 0;
+}
+.lm-ai-action-buttons {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+@media (max-width: 760px) {
+  .lm-ai-grid {
+    grid-template-columns: 1fr;
+  }
+  .lm-ai-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .lm-ai-action-buttons {
+    justify-content: stretch;
+  }
+  .lm-ai-action-buttons .ld-btn {
+    flex: 1 1 160px;
+  }
+}
 
 /* ── Evaluation questions ────────────────────────────────────────────────── */
 .lm-eval-questions-list {

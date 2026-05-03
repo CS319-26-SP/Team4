@@ -1,4 +1,9 @@
-import { getPaperDetails, triggerEmpiricalCheck, triggerReferenceCheck } from "../services/lab-api.js";
+import {
+  createLabAIReviewSubmission,
+  getPaperDetails,
+  triggerEmpiricalCheck,
+  triggerReferenceCheck,
+} from "../services/lab-api.js";
 
 let previousSection = "overview";
 let _empiricalPollTimer = null;
@@ -1001,16 +1006,10 @@ async function runAiReview(paperId, overleafUrl, btn) {
   setReviewStatus("AI Review: Starting…", "blue");
 
   try {
-    const res = await fetch(`${AGENT_BASE}/api/v1/submissions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ overleaf_url: overleafUrl, add_comments: true }),
+    const data = await createLabAIReviewSubmission({
+      overleaf_url: overleafUrl,
+      add_comments: true,
     });
-    const data = await res.json();
-    if (!res.ok) {
-      const detail = data.detail || {};
-      throw new Error(detail.message || data.error || `Agent error ${res.status}`);
-    }
     const jobId = data.job_id;
     if (!jobId) throw new Error("No job_id returned from agent");
     saveJob(paperId, jobId);
