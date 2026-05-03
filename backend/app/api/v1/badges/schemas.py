@@ -26,7 +26,7 @@ class LeaderboardEntry(BaseModel):
 class LabLeaderboard(BaseModel):
     lab_id: uuid.UUID
     lab_name: str
-    period_start: datetime  # start of current month (UTC)
+    period_start: datetime  # start of the 3-month rolling window (UTC)
     entries: list[LeaderboardEntry]
 
 

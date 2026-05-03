@@ -5,6 +5,7 @@ from app.api.v1.auth.assignments.router import router as assignments_router
 from app.api.v1.auth.evaluations.router import router as evaluations_router
 from app.api.v1.auth.papers.router import router as papers_router
 from app.api.v1.auth.reviews.router import router as reviews_router
+from app.api.v1.admin.router import router as admin_router
 from app.api.v1.auth.router import router as auth_router
 from app.api.v1.auth.users.router import router as users_router
 from app.api.v1.badges.router import router as badges_router
@@ -40,6 +41,7 @@ def create_app() -> FastAPI:
     app.include_router(labs_router, prefix="/api/v1/labs", tags=["labs"])
     app.include_router(games_router, prefix="/api/v1/games", tags=["games"])
     app.include_router(badges_router, prefix="/api/v1/badges", tags=["badges"])
+    app.include_router(admin_router, prefix="/api/v1/admin", tags=["admin"])
 
     return app
 

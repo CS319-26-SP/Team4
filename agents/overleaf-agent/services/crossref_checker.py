@@ -40,17 +40,12 @@ def validate_crossrefs(file_map: dict[str, str]) -> list[ReviewFinding]:
     for label, locations in label_locations.items():
         if len(locations) <= 1:
             continue
-
-        first_file, first_line = locations[0]
         findings.append(
             ReviewFinding(
-                issue=f"Duplicate LaTeX label detected: '{label}'",
-                suggestion="Rename duplicate labels so each \\label key is globally unique.",
-                severity="critical",
-                anchor_text=f"\\label{{{label}}}",
-                section_name="Cross References",
-                target_file=first_file,
-                line_hint=first_line,
+                target_text=f"\\label{{{label}}}",
+                comment_type="reference",
+                comment_body=f"Duplicate LaTeX label detected: '{label}'. Rename duplicate labels so each \\label key is globally unique.",
+                internal_reasoning="crossref_checker: duplicate label found in multiple files",
             )
         )
 
@@ -60,13 +55,10 @@ def validate_crossrefs(file_map: dict[str, str]) -> list[ReviewFinding]:
             if "??" in line:
                 findings.append(
                     ReviewFinding(
-                        issue="Unresolved rendered reference marker '??' found.",
-                        suggestion="Check missing labels/citations and recompile until references resolve.",
-                        severity="critical",
-                        anchor_text="??",
-                        section_name="Cross References",
-                        target_file=file_name,
-                        line_hint=line_number,
+                        target_text="??",
+                        comment_type="reference",
+                        comment_body="Unresolved reference marker '??' found. Check missing labels/citations and recompile until references resolve.",
+                        internal_reasoning="crossref_checker: ?? marker indicates unresolved reference",
                     )
                 )
 
@@ -75,13 +67,10 @@ def validate_crossrefs(file_map: dict[str, str]) -> list[ReviewFinding]:
                 if label and label not in known_labels:
                     findings.append(
                         ReviewFinding(
-                            issue=f"Broken reference: label '{label}' is not defined.",
-                            suggestion=f"Add \\label{{{label}}} at the correct target or update the reference key.",
-                            severity="critical",
-                            anchor_text=match.group(0),
-                            section_name="Cross References",
-                            target_file=file_name,
-                            line_hint=line_number,
+                            target_text=match.group(0)[:60],
+                            comment_type="reference",
+                            comment_body=f"Broken reference: label '{label}' is not defined anywhere in the project. Add \\label{{{label}}} at the correct target or update the reference key.",
+                            internal_reasoning=f"crossref_checker: \\ref{{{label}}} has no matching \\label",
                         )
                     )
 
@@ -92,20 +81,17 @@ def validate_crossrefs(file_map: dict[str, str]) -> list[ReviewFinding]:
                         if key not in bib_keys:
                             findings.append(
                                 ReviewFinding(
-                                    issue=f"Broken citation: key '{key}' not found in bibliography.",
-                                    suggestion=f"Add bibliography entry '{key}' in a .bib file or fix the citation key.",
-                                    severity="critical",
-                                    anchor_text=f"\\cite{{{key}}}",
-                                    section_name="Cross References",
-                                    target_file=file_name,
-                                    line_hint=line_number,
+                                    target_text=f"\\cite{{{key}}}",
+                                    comment_type="reference",
+                                    comment_body=f"Broken citation: key '{key}' not found in bibliography. Add a .bib entry for '{key}' or correct the citation key.",
+                                    internal_reasoning=f"crossref_checker: \\cite{{{key}}} has no matching bib entry",
                                 )
                             )
 
     deduped: list[ReviewFinding] = []
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple[str, str]] = set()
     for finding in findings:
-        key = (finding.target_file or "", finding.anchor_text, finding.issue)
+        key = (finding.target_text, finding.comment_body[:60])
         if key in seen:
             continue
         seen.add(key)

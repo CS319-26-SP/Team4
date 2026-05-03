@@ -4,7 +4,7 @@
 
 ```bash
 ./quick-run.sh                    # starts postgres, runs migrations, starts both services
-docker compose up --build        # alternative: full Docker
+docker compose up --build          # alternative: full Docker
 ```
 
 ## Local Dev Commands
@@ -12,11 +12,11 @@ docker compose up --build        # alternative: full Docker
 ### Backend
 ```bash
 cd backend
-uv sync --dev                    # install deps (--dev required for pytest)
-uv run alembic upgrade head      # apply migrations first time
+uv sync --dev                     # install deps (--dev required for pytest)
+uv run alembic upgrade head       # apply migrations first time
 uv run uvicorn app.main:app --reload --port 8000
-uv run ruff check .              # lint
-uv run pytest -q                # tests
+uv run ruff check .               # lint
+uv run pytest -q                 # tests
 ```
 
 ### Frontend
@@ -26,12 +26,12 @@ npm install
 npm run dev
 ```
 
-### Overleaf Agent (isolated)
+### Overleaf Agent (isolated, separate port 8001)
 ```bash
 cd agents/overleaf-agent
-source .venv/bin/activate        # ACTIVATE BEFORE any commands
+source .venv/bin/activate        # ACTIVATE before any commands
 pip install -r requirements.txt
-playwright install chromium      # required after install
+playwright install chromium      # required after pip install
 uvicorn main:app --reload --port 8001
 ```
 
@@ -54,3 +54,14 @@ uv run pytest tests/ -k "test_name_pattern"  # pattern match
 
 - Ruff: line-length 100, rules E/F/I/UP/B, target Python 3.12
 - Prettier: semi: true, double quotes, printWidth: 100
+
+## Service URLs (local)
+
+- Frontend: http://localhost:5173
+- Backend: http://localhost:8000
+- Overleaf Agent: http://localhost:8001
+
+## Git Workflow
+
+- Branch from `development`, PR to `development`, squash merge to `main`
+- Conventional commits: `feat(...)`, `fix(...)`, `docs`, `test`, `chore`

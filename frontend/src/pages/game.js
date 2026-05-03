@@ -3,44 +3,194 @@
 // ---------------------------------------------------------------------------
 import { apiRequest } from "../services/api.js";
 
-const GAME_DURATION    = 90;    // seconds per round
-const TIME_PER_PAPER   = 6000;  // ms before auto-miss
-const POINTS_CORRECT   = 10;
-const STREAK_BONUS     = 5;     // extra per 3-streak tier
-const POINTS_WRONG     = -5;
+const GAME_DURATION = 90; // seconds per round
+const TIME_PER_PAPER = 6000; // ms before auto-miss
+const POINTS_CORRECT = 10;
+const STREAK_BONUS = 5; // extra per 3-streak tier
+const POINTS_WRONG = -5;
 
 const PAPERS = [
-  { title: "My Cat Co-Authored This Paper and Deserves First Authorship", abstract: "Mr. Whiskers provided invaluable inspiration by sitting on my keyboard during every writing session. His contributions to noise generation are formally acknowledged.", verdict: "reject", tag: "🐱 Cat Science" },
-  { title: "Blockchain for Ordering Lab Coffee: A Decentralised Approach", abstract: "We propose CoffeeCoin, a trustless peer-to-peer protocol enabling PhD students to fund their caffeine dependency without relying on central lab authorities.", verdict: "reject", tag: "☕ Highly Caffeinated" },
-  { title: "Why My Thesis Will Be Finished Next Week (A 5-Year Longitudinal Study)", abstract: "This paper examines the recurring hypothesis 'I will finish next week' over 260 consecutive weeks. Preliminary results suggest the deadline is always 7 days away.", verdict: "reject", tag: "📅 Temporal Delusion" },
-  { title: "Quantum Entanglement in Undergraduate Procrastination Behaviour", abstract: "We show that two students, regardless of physical distance, can simultaneously decide not to start their assignment until 3 AM the night before submission.", verdict: "reject", tag: "⚛️ Quantum Nonsense" },
-  { title: "GPT-4 Reviews Its Own Paper and Awards Itself Best Paper", abstract: "In a groundbreaking self-evaluation study, our model achieved a perfect review score of 10/10 across all criteria, citing its own strengths as 'exceptional and revolutionary'.", verdict: "reject", tag: "🤖 Self-Congratulatory AI" },
-  { title: "The Eiffel Tower Is a Valid Hash Function: An Analysis", abstract: "By mapping tourist selfies to GPS coordinates, we achieve O(1) lookup time for locating croissants within 500m. Collision resistance is left as future work.", verdict: "reject", tag: "🗼 French CS" },
-  { title: "10× Developer Productivity With Motivational Posters", abstract: "We A/B tested 'Hang In There' cat posters versus plain walls in 3 tech companies. The poster group shipped 2.3× more features, mostly by ignoring code review.", verdict: "reject", tag: "😸 Management Science" },
-  { title: "A Formal Proof That All Bugs Are Actually Features", abstract: "Using type theory and a generous interpretation of system requirements, we demonstrate that any unexpected behaviour can be reframed as undocumented functionality.", verdict: "reject", tag: "🐛 Feature Engineering" },
-  { title: "Why Reviewer 2 Always Asks for More Experiments: A Game-Theoretic Model", abstract: "We model peer review as a Stackelberg game where Reviewer 2 maximises the author's suffering subject to a constraint of at least one impossible-to-run benchmark.", verdict: "reject", tag: "😤 Reviewer 2" },
-  { title: "Neural Networks Achieve SOTA by Copying Stack Overflow", abstract: "We present CopyNet, which achieves 99.8% accuracy on LeetCode benchmarks by fine-tuning on accepted answers filtered by upvote count ≥ 42.", verdict: "reject", tag: "🏆 Plagiarism SOTA" },
-  { title: "I Asked ChatGPT to Write My Abstract and It's Pretty Good Actually", abstract: "With sufficient prompt engineering, large language models can produce abstracts indistinguishable from ones written by sleep-deprived PhD students.", verdict: "reject", tag: "🤖 Abstract Laundering" },
-  { title: "Dark Mode vs Light Mode: A 10-Year Randomised Controlled Trial", abstract: "Dark mode users reported feeling 40% more like a hacker. Light mode users submitted papers 12% faster but were judged 'too cheerful' by co-authors.", verdict: "reject", tag: "🌙 UI Wars" },
-  { title: "We Trained a Model on 1 Data Point and It Generalised Just Fine", abstract: "By carefully selecting which data point to use, we achieve 100% training accuracy with zero overfitting concerns. Dataset available upon request.", verdict: "reject", tag: "📉 Minimal Data" },
-  { title: "The Number 42 Appears Suspiciously Often in CS Benchmarks", abstract: "A meta-analysis of 3,000 papers reveals that 42 is the most common answer in AI datasets, supporting the hypothesis that authors are Douglas Adams fans.", verdict: "reject", tag: "🌌 The Answer" },
-  { title: "Vim vs Emacs: Which Editor Leads to Better Research Outcomes", abstract: "Vim users publish 0.3 more papers per year but have 40% fewer friends. Emacs users have more friends but spend 60% of their time configuring their editor.", verdict: "reject", tag: "⌨️ Editor Wars" },
-  { title: "Reproducibility Crisis in ML: A Systematic Study of Missing Random Seeds", abstract: "78% of ML papers omit random seeds, 45% use undisclosed data splits, and 12% report results only achievable by the original GPU on a Tuesday.", verdict: "accept", tag: "🔬 Reproducibility" },
-  { title: "The Effect of Deadline Proximity on Academic Paper Quality", abstract: "We analyse 4,200 submissions and find a statistically significant negative correlation between time-to-deadline and abstract coherence (p < 0.001).", verdict: "accept", tag: "📊 Peer-Reviewed Irony" },
-  { title: "Sleep Deprivation as a Feature, Not a Bug, in PhD Programs", abstract: "A cross-institutional survey of 800 doctoral students reveals that 94% consider chronic sleep deprivation a rite of passage rather than a health concern.", verdict: "accept", tag: "😴 PhD Suffering" },
-  { title: "Do Longer Paper Titles Predict Higher Citation Counts?", abstract: "Using a dataset of 50,000 CS papers, we find that titles containing colons and at least one question mark receive 23% more citations on average.", verdict: "accept", tag: "📖 Bibliometrics" },
-  { title: "A Survey of Reasons Reviewers Reject Papers They Haven't Read", abstract: "Through anonymous reviewer interviews, we catalogue 47 heuristics used to reject submissions based solely on author affiliations and font choices.", verdict: "accept", tag: "🔍 Review Quality" },
-  { title: "Attention Is All You Need (But So Is Sleep)", abstract: "We propose a modified transformer architecture incorporating circadian rhythm awareness, reducing training loss and improving researcher wellbeing simultaneously.", verdict: "accept", tag: "🧠 Transformer++" },
-  { title: "The Academic Social Network: Co-Author Graphs Predict Career Outcomes", abstract: "Graph neural networks applied to co-authorship networks predict h-index trajectories with RMSE of 1.8, suggesting the importance of who you know.", verdict: "accept", tag: "🕸️ Social Networks" },
-  { title: "On the Thermodynamics of Running Gradient Descent at 3 AM", abstract: "We quantify the heat dissipated per training epoch and propose a cooling schedule correlated with ambient lab temperature and coffee consumption rate.", verdict: "reject", tag: "🌡️ Thermal ML" },
-  { title: "Large Language Models Have Read More Than Your Entire Department", abstract: "We compute an upper bound on the corpus size of GPT-class models and compare it to the reading lists of 400 computer science PhD programmes worldwide.", verdict: "accept", tag: "📚 LLM Scale" },
-  { title: "Please Just Let Me Graduate: An Autoethnographic Study of the PhD Experience", abstract: "Through participant observation of myself over 6 years, I document 847 instances of supervisor feedback, 12 rejected paper drafts, and 1 existential crisis per semester.", verdict: "reject", tag: "🎓 Autoethnography" },
+  {
+    title: "My Cat Co-Authored This Paper and Deserves First Authorship",
+    abstract:
+      "Mr. Whiskers provided invaluable inspiration by sitting on my keyboard during every writing session. His contributions to noise generation are formally acknowledged.",
+    verdict: "reject",
+    tag: "🐱 Cat Science",
+  },
+  {
+    title: "Blockchain for Ordering Lab Coffee: A Decentralised Approach",
+    abstract:
+      "We propose CoffeeCoin, a trustless peer-to-peer protocol enabling PhD students to fund their caffeine dependency without relying on central lab authorities.",
+    verdict: "reject",
+    tag: "☕ Highly Caffeinated",
+  },
+  {
+    title: "Why My Thesis Will Be Finished Next Week (A 5-Year Longitudinal Study)",
+    abstract:
+      "This paper examines the recurring hypothesis 'I will finish next week' over 260 consecutive weeks. Preliminary results suggest the deadline is always 7 days away.",
+    verdict: "reject",
+    tag: "📅 Temporal Delusion",
+  },
+  {
+    title: "Quantum Entanglement in Undergraduate Procrastination Behaviour",
+    abstract:
+      "We show that two students, regardless of physical distance, can simultaneously decide not to start their assignment until 3 AM the night before submission.",
+    verdict: "reject",
+    tag: "⚛️ Quantum Nonsense",
+  },
+  {
+    title: "GPT-4 Reviews Its Own Paper and Awards Itself Best Paper",
+    abstract:
+      "In a groundbreaking self-evaluation study, our model achieved a perfect review score of 10/10 across all criteria, citing its own strengths as 'exceptional and revolutionary'.",
+    verdict: "reject",
+    tag: "🤖 Self-Congratulatory AI",
+  },
+  {
+    title: "The Eiffel Tower Is a Valid Hash Function: An Analysis",
+    abstract:
+      "By mapping tourist selfies to GPS coordinates, we achieve O(1) lookup time for locating croissants within 500m. Collision resistance is left as future work.",
+    verdict: "reject",
+    tag: "🗼 French CS",
+  },
+  {
+    title: "10× Developer Productivity With Motivational Posters",
+    abstract:
+      "We A/B tested 'Hang In There' cat posters versus plain walls in 3 tech companies. The poster group shipped 2.3× more features, mostly by ignoring code review.",
+    verdict: "reject",
+    tag: "😸 Management Science",
+  },
+  {
+    title: "A Formal Proof That All Bugs Are Actually Features",
+    abstract:
+      "Using type theory and a generous interpretation of system requirements, we demonstrate that any unexpected behaviour can be reframed as undocumented functionality.",
+    verdict: "reject",
+    tag: "🐛 Feature Engineering",
+  },
+  {
+    title: "Why Reviewer 2 Always Asks for More Experiments: A Game-Theoretic Model",
+    abstract:
+      "We model peer review as a Stackelberg game where Reviewer 2 maximises the author's suffering subject to a constraint of at least one impossible-to-run benchmark.",
+    verdict: "reject",
+    tag: "😤 Reviewer 2",
+  },
+  {
+    title: "Neural Networks Achieve SOTA by Copying Stack Overflow",
+    abstract:
+      "We present CopyNet, which achieves 99.8% accuracy on LeetCode benchmarks by fine-tuning on accepted answers filtered by upvote count ≥ 42.",
+    verdict: "reject",
+    tag: "🏆 Plagiarism SOTA",
+  },
+  {
+    title: "I Asked ChatGPT to Write My Abstract and It's Pretty Good Actually",
+    abstract:
+      "With sufficient prompt engineering, large language models can produce abstracts indistinguishable from ones written by sleep-deprived PhD students.",
+    verdict: "reject",
+    tag: "🤖 Abstract Laundering",
+  },
+  {
+    title: "Dark Mode vs Light Mode: A 10-Year Randomised Controlled Trial",
+    abstract:
+      "Dark mode users reported feeling 40% more like a hacker. Light mode users submitted papers 12% faster but were judged 'too cheerful' by co-authors.",
+    verdict: "reject",
+    tag: "🌙 UI Wars",
+  },
+  {
+    title: "We Trained a Model on 1 Data Point and It Generalised Just Fine",
+    abstract:
+      "By carefully selecting which data point to use, we achieve 100% training accuracy with zero overfitting concerns. Dataset available upon request.",
+    verdict: "reject",
+    tag: "📉 Minimal Data",
+  },
+  {
+    title: "The Number 42 Appears Suspiciously Often in CS Benchmarks",
+    abstract:
+      "A meta-analysis of 3,000 papers reveals that 42 is the most common answer in AI datasets, supporting the hypothesis that authors are Douglas Adams fans.",
+    verdict: "reject",
+    tag: "🌌 The Answer",
+  },
+  {
+    title: "Vim vs Emacs: Which Editor Leads to Better Research Outcomes",
+    abstract:
+      "Vim users publish 0.3 more papers per year but have 40% fewer friends. Emacs users have more friends but spend 60% of their time configuring their editor.",
+    verdict: "reject",
+    tag: "⌨️ Editor Wars",
+  },
+  {
+    title: "Reproducibility Crisis in ML: A Systematic Study of Missing Random Seeds",
+    abstract:
+      "78% of ML papers omit random seeds, 45% use undisclosed data splits, and 12% report results only achievable by the original GPU on a Tuesday.",
+    verdict: "accept",
+    tag: "🔬 Reproducibility",
+  },
+  {
+    title: "The Effect of Deadline Proximity on Academic Paper Quality",
+    abstract:
+      "We analyse 4,200 submissions and find a statistically significant negative correlation between time-to-deadline and abstract coherence (p < 0.001).",
+    verdict: "accept",
+    tag: "📊 Peer-Reviewed Irony",
+  },
+  {
+    title: "Sleep Deprivation as a Feature, Not a Bug, in PhD Programs",
+    abstract:
+      "A cross-institutional survey of 800 doctoral students reveals that 94% consider chronic sleep deprivation a rite of passage rather than a health concern.",
+    verdict: "accept",
+    tag: "😴 PhD Suffering",
+  },
+  {
+    title: "Do Longer Paper Titles Predict Higher Citation Counts?",
+    abstract:
+      "Using a dataset of 50,000 CS papers, we find that titles containing colons and at least one question mark receive 23% more citations on average.",
+    verdict: "accept",
+    tag: "📖 Bibliometrics",
+  },
+  {
+    title: "A Survey of Reasons Reviewers Reject Papers They Haven't Read",
+    abstract:
+      "Through anonymous reviewer interviews, we catalogue 47 heuristics used to reject submissions based solely on author affiliations and font choices.",
+    verdict: "accept",
+    tag: "🔍 Review Quality",
+  },
+  {
+    title: "Attention Is All You Need (But So Is Sleep)",
+    abstract:
+      "We propose a modified transformer architecture incorporating circadian rhythm awareness, reducing training loss and improving researcher wellbeing simultaneously.",
+    verdict: "accept",
+    tag: "🧠 Transformer++",
+  },
+  {
+    title: "The Academic Social Network: Co-Author Graphs Predict Career Outcomes",
+    abstract:
+      "Graph neural networks applied to co-authorship networks predict h-index trajectories with RMSE of 1.8, suggesting the importance of who you know.",
+    verdict: "accept",
+    tag: "🕸️ Social Networks",
+  },
+  {
+    title: "On the Thermodynamics of Running Gradient Descent at 3 AM",
+    abstract:
+      "We quantify the heat dissipated per training epoch and propose a cooling schedule correlated with ambient lab temperature and coffee consumption rate.",
+    verdict: "reject",
+    tag: "🌡️ Thermal ML",
+  },
+  {
+    title: "Large Language Models Have Read More Than Your Entire Department",
+    abstract:
+      "We compute an upper bound on the corpus size of GPT-class models and compare it to the reading lists of 400 computer science PhD programmes worldwide.",
+    verdict: "accept",
+    tag: "📚 LLM Scale",
+  },
+  {
+    title: "Please Just Let Me Graduate: An Autoethnographic Study of the PhD Experience",
+    abstract:
+      "Through participant observation of myself over 6 years, I document 847 instances of supervisor feedback, 12 rejected paper drafts, and 1 existential crisis per semester.",
+    verdict: "reject",
+    tag: "🎓 Autoethnography",
+  },
 ];
 
 // ── State ──────────────────────────────────────────────────────────────────
-let gameState    = null;
+let gameState = null;
 let timerInterval = null;
-let paperTimeout  = null;
+let paperTimeout = null;
 let alreadyPlayed = false;
 
 // ── Entry point ────────────────────────────────────────────────────────────
@@ -53,7 +203,9 @@ export async function initQuiz() {
   try {
     const status = await apiRequest("/games/today");
     if (status.quiz_played) alreadyPlayed = true;
-  } catch { /* offline — rely on localStorage */ }
+  } catch {
+    /* offline — rely on localStorage */
+  }
 
   renderShell();
   bindButtons();
@@ -95,14 +247,18 @@ function renderShell() {
     </div>
 
     <div class="game-arena" id="quiz-arena">
-      ${alreadyPlayed ? renderAlreadyPlayed("quiz") : `
+      ${
+        alreadyPlayed
+          ? renderAlreadyPlayed("quiz")
+          : `
         <div class="game-start-screen" id="quiz-start-screen">
           <div class="game-start-emoji">🔬</div>
           <h4>Ready to peer-review?</h4>
           <p>Science depends on you. Don't let Mr. Whiskers through.</p>
           <button class="btn btn-primary game-btn-start" id="quiz-start-btn">Start Reviewing →</button>
         </div>
-      `}
+      `
+      }
       <div class="game-paper-card hidden" id="quiz-paper-card">
         <div class="game-paper-tag" id="quiz-paper-tag"></div>
         <div class="game-timer-bar-wrap"><div class="game-timer-bar" id="quiz-timer-bar"></div></div>
@@ -157,11 +313,15 @@ function startGame() {
   hide("quiz-start-screen");
 
   gameState = {
-    score: 0, streak: 0, bestStreak: 0,
-    correct: 0, total: 0,
+    score: 0,
+    streak: 0,
+    bestStreak: 0,
+    correct: 0,
+    total: 0,
     timeLeft: GAME_DURATION,
     queue: shuffle([...PAPERS]),
-    idx: 0, running: true,
+    idx: 0,
+    running: true,
   };
 
   show("quiz-paper-card");
@@ -231,13 +391,16 @@ function showFeedback(type, paper, earned) {
   fb.className = `game-feedback feedback-${type}`;
   const msgs = {
     correct: ["✅ Correct!", "🎯 Nice call!", "🔥 You're on fire!", "💡 Scholarly instincts!"],
-    wrong:   ["❌ Wrong call!", "😬 Oops!", "📉 The lab's reputation...", "🤦 Reviewer 2 called..."],
-    miss:    ["⏰ Too slow!", "😴 Fell asleep reviewing?", "🐢 Papers don't wait!"],
+    wrong: ["❌ Wrong call!", "😬 Oops!", "📉 The lab's reputation...", "🤦 Reviewer 2 called..."],
+    miss: ["⏰ Too slow!", "😴 Fell asleep reviewing?", "🐢 Papers don't wait!"],
   };
   const msg = msgs[type][Math.floor(Math.random() * msgs[type].length)];
-  const extra = type === "correct" && gameState.streak > 2
-    ? `<div class="fb-streak">🔥 ${gameState.streak} streak! +${earned} pts</div>`
-    : type === "correct" ? `<div class="fb-pts">+${earned} pts</div>` : "";
+  const extra =
+    type === "correct" && gameState.streak > 2
+      ? `<div class="fb-streak">🔥 ${gameState.streak} streak! +${earned} pts</div>`
+      : type === "correct"
+        ? `<div class="fb-pts">+${earned} pts</div>`
+        : "";
   fb.innerHTML = `
     <div class="fb-msg">${msg}</div>${extra}
     <div class="fb-paper">"${paper.title}"</div>
@@ -258,7 +421,8 @@ async function endGame() {
   hide("quiz-paper-card");
   hide("quiz-feedback");
 
-  const accuracy = gameState.total > 0 ? Math.round((gameState.correct / gameState.total) * 100) : 0;
+  const accuracy =
+    gameState.total > 0 ? Math.round((gameState.correct / gameState.total) * 100) : 0;
   const rank = getRank(gameState.score);
   const over = document.getElementById("quiz-over-screen");
   if (over) {
@@ -279,7 +443,13 @@ async function endGame() {
 
   // Save to localStorage
   localStorage.setItem(`quiz_played_${todayStr()}`, "1");
-  saveLocalHistory("quiz", { score: gameState.score, correct: gameState.correct, total: gameState.total, bestStreak: gameState.bestStreak, accuracy });
+  saveLocalHistory("quiz", {
+    score: gameState.score,
+    correct: gameState.correct,
+    total: gameState.total,
+    bestStreak: gameState.bestStreak,
+    accuracy,
+  });
   setText("quiz-hiscore", getHiScore());
 
   // Save to backend
@@ -296,18 +466,28 @@ async function endGame() {
       }),
     });
     await loadGlobalLeaderboard("quiz");
-  } catch { /* already played server-side or offline */ }
+  } catch {
+    /* already played server-side or offline */
+  }
 
   renderLocalHistory("quiz");
 }
 
 // ── Ranks ──────────────────────────────────────────────────────────────────
 function getRank(score) {
-  if (score >= 350) return { emoji: "🏆", title: "Chief Editor", desc: "You could run Nature. Or at least its spam filter." };
+  if (score >= 350)
+    return {
+      emoji: "🏆",
+      title: "Chief Editor",
+      desc: "You could run Nature. Or at least its spam filter.",
+    };
   if (score >= 250) return { emoji: "🎓", title: "Senior Reviewer", desc: "Reviewer 2 fears you." };
-  if (score >= 150) return { emoji: "🔬", title: "Associate Reviewer", desc: "Solid science. The lab is proud." };
-  if (score >= 80)  return { emoji: "📖", title: "Junior Reviewer", desc: "Still learning, but showing promise." };
-  if (score >= 30)  return { emoji: "🤔", title: "Confused Grad Student", desc: "Maybe read more papers first?" };
+  if (score >= 150)
+    return { emoji: "🔬", title: "Associate Reviewer", desc: "Solid science. The lab is proud." };
+  if (score >= 80)
+    return { emoji: "📖", title: "Junior Reviewer", desc: "Still learning, but showing promise." };
+  if (score >= 30)
+    return { emoji: "🤔", title: "Confused Grad Student", desc: "Maybe read more papers first?" };
   return { emoji: "🐱", title: "Mr. Whiskers", desc: "Even the cat does better. No offense." };
 }
 
@@ -317,8 +497,13 @@ async function loadGlobalLeaderboard(gameType) {
   if (!el) return;
   try {
     const entries = await apiRequest(`/games/leaderboard?game_type=${gameType}`);
-    if (!entries.length) { el.innerHTML = '<p class="game-lb-empty">No scores yet — be the first!</p>'; return; }
-    el.innerHTML = entries.map((e) => `
+    if (!entries.length) {
+      el.innerHTML = '<p class="game-lb-empty">No scores yet — be the first!</p>';
+      return;
+    }
+    el.innerHTML = entries
+      .map(
+        (e) => `
       <div class="game-lb-row">
         <span class="game-lb-rank">#${e.rank}</span>
         <span class="game-lb-name">${escHtml(e.user_name)}</span>
@@ -326,50 +511,95 @@ async function loadGlobalLeaderboard(gameType) {
         <span class="game-lb-detail">✅${e.correct}/${e.total} · 🔥${e.best_streak}</span>
         <span class="game-lb-date">${new Date(e.played_at).toLocaleDateString()}</span>
       </div>
-    `).join("");
-  } catch { el.innerHTML = '<p class="game-lb-empty">Leaderboard unavailable.</p>'; }
+    `
+      )
+      .join("");
+  } catch {
+    el.innerHTML = '<p class="game-lb-empty">Leaderboard unavailable.</p>';
+  }
 }
 
 function renderLocalHistory(prefix) {
   const el = document.getElementById(`${prefix}-leaderboard-list`);
   if (!el) return;
   const hist = getLocalHistory(prefix);
-  if (!hist.length) { el.innerHTML = '<p class="game-lb-empty">No games played yet.</p>'; return; }
-  el.innerHTML = hist.map((h, i) => `
+  if (!hist.length) {
+    el.innerHTML = '<p class="game-lb-empty">No games played yet.</p>';
+    return;
+  }
+  el.innerHTML = hist
+    .map(
+      (h, i) => `
     <div class="game-lb-row">
       <span class="game-lb-rank">#${i + 1}</span>
       <span class="game-lb-score">${h.score} pts</span>
       <span class="game-lb-detail">${h.correct}/${h.total} · 🔥${h.bestStreak} · ${h.accuracy}%</span>
       <span class="game-lb-date">${h.date}</span>
     </div>
-  `).join("");
+  `
+    )
+    .join("");
 }
 
 // ── Storage helpers ────────────────────────────────────────────────────────
-function todayStr() { return new Date().toISOString().slice(0, 10); }
-function getHiScore() { return parseInt(localStorage.getItem("quiz_hiscore") || "0", 10); }
+function todayStr() {
+  return new Date().toISOString().slice(0, 10);
+}
+function getHiScore() {
+  return parseInt(localStorage.getItem("quiz_hiscore") || "0", 10);
+}
 function getLocalHistory(prefix) {
-  try { return JSON.parse(localStorage.getItem(`${prefix}_history`) || "[]"); } catch { return []; }
+  try {
+    return JSON.parse(localStorage.getItem(`${prefix}_history`) || "[]");
+  } catch {
+    return [];
+  }
 }
 function saveLocalHistory(prefix, entry) {
   const h = getLocalHistory(prefix);
   h.unshift({ ...entry, date: new Date().toLocaleDateString() });
   localStorage.setItem(`${prefix}_history`, JSON.stringify(h.slice(0, 7)));
-  if (prefix === "quiz" && entry.score > getHiScore()) localStorage.setItem("quiz_hiscore", entry.score);
+  if (prefix === "quiz" && entry.score > getHiScore())
+    localStorage.setItem("quiz_hiscore", entry.score);
 }
 
 // ── Utilities ──────────────────────────────────────────────────────────────
-function shuffle(arr) { return arr.sort(() => Math.random() - 0.5); }
+function shuffle(arr) {
+  return arr.sort(() => Math.random() - 0.5);
+}
 function updateScoreboard() {
   if (!gameState) return;
   setText("quiz-score", gameState.score);
   setText("quiz-streak", gameState.streak > 0 ? `${gameState.streak} 🔥` : "0");
   setText("quiz-correct", gameState.correct);
 }
-function clearTimers() { clearInterval(timerInterval); clearTimeout(paperTimeout); timerInterval = null; paperTimeout = null; }
-function show(id) { document.getElementById(id)?.classList.remove("hidden"); }
-function hide(id) { document.getElementById(id)?.classList.add("hidden"); }
-function setText(id, val) { const el = document.getElementById(id); if (el) el.textContent = val; }
-function escHtml(s) { const d = document.createElement("div"); d.textContent = s || ""; return d.innerHTML; }
+function clearTimers() {
+  clearInterval(timerInterval);
+  clearTimeout(paperTimeout);
+  timerInterval = null;
+  paperTimeout = null;
+}
+function show(id) {
+  document.getElementById(id)?.classList.remove("hidden");
+}
+function hide(id) {
+  document.getElementById(id)?.classList.add("hidden");
+}
+function setText(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = val;
+}
+function escHtml(s) {
+  const d = document.createElement("div");
+  d.textContent = s || "";
+  return d.innerHTML;
+}
 
-export { renderAlreadyPlayed, loadGlobalLeaderboard, getLocalHistory, renderLocalHistory, saveLocalHistory, todayStr };
+export {
+  renderAlreadyPlayed,
+  loadGlobalLeaderboard,
+  getLocalHistory,
+  renderLocalHistory,
+  saveLocalHistory,
+  todayStr,
+};

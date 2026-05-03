@@ -11,7 +11,7 @@ import "./styles/welcome.css";
 import "./styles/email.css";
 
 // Components
-import { initTheme }           from "./components/theme.js";
+import { initTheme, initColorblind } from "./components/theme.js";
 import { initPasswordToggles } from "./components/password-toggle.js";
 import { hideMessages, showSuccess } from "./components/banner.js";
 import { initLabSelector }     from "./components/lab-selector.js";
@@ -24,6 +24,7 @@ import { showDashboard }              from "./pages/dashboard.js";
 import { showLabDirectorDashboard }   from "./pages/lab-director-dashboard.js";
 import { showSelectLabPage }          from "./pages/select-lab.js";
 import { initVerifyEmailPage }        from "./pages/verify-email.js";
+import { showAdminPage }              from "./pages/admin.js";
 import { initForgotPasswordPage, initResetPasswordPage } from "./pages/forgot-password.js";
 
 // Services
@@ -49,14 +50,21 @@ if (urlJoinToken) {
 
 // ── Bootstrap ──────────────────────────────────────────────────────────────
 initTheme();
+initColorblind();
 
 const authPage       = document.getElementById("auth-page");
 const welcomePage    = document.getElementById("welcome-page");
 const forgotPwPage   = document.getElementById("forgot-pw-page");
 const resetPwPage    = document.getElementById("reset-pw-page");
 
+// ── Admin page (only reachable by typing /admin in the URL) ──────────────
+if (window.location.pathname === "/admin") {
+  // Hide loading screen immediately — admin page is its own minimal shell.
+  document.getElementById("loading-screen")?.classList.add("done");
+  showAdminPage();
+  // Stop here — don't render the normal app shell
+} else if (window.location.pathname === "/verify-email") {
 // ── Email verification landing page ─────────────────────────────────────
-if (window.location.pathname === "/verify-email") {
   initVerifyEmailPage();
   // Stop here — don't render the normal app shell
 } else {
@@ -117,8 +125,16 @@ initPasswordToggles();
 initTabs();
 initLabSelector();
 initLoginForm(routePostAuth);
-initRegisterForm(() => {
-  showSuccess("Account created! You can now log in.");
+initRegisterForm((info = {}) => {
+  if (info.mode === "coordinator") {
+    showSuccess(
+      info.detail ||
+        "Lab request submitted. An administrator will review it shortly. " +
+          "You'll receive a verification email once your request is approved."
+    );
+  } else {
+    showSuccess("Account created! You can now log in.");
+  }
   switchTab("login");
 });
 
@@ -137,6 +153,7 @@ if (isAuthenticated()) {
   // Shared welcome → auth callback (used both on initial load and on direct #/login navigation)
   const showAuthPage = (mode) => {
     applyAuthMode(mode || "reviewer");
+    history.pushState(null, "", "#/login");
     if (welcomePage) welcomePage.classList.add("hidden");
     if (authPage) authPage.classList.remove("hidden");
     if (window.gsap) {
@@ -169,7 +186,7 @@ if (isAuthenticated()) {
   const showForgotPasswordPage = () => {
     _hideAll();
     forgotPwPage?.classList.remove("hidden");
-    history.replaceState(null, "", "#/forgot-password");
+    history.pushState(null, "", "#/forgot-password");
     if (window.gsap) {
       gsap.from("#forgot-pw-page .auth-card", { y: 30, opacity: 0, duration: 0.5, ease: "power3.out" });
     }

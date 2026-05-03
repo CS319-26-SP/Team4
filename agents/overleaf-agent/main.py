@@ -1,23 +1,119 @@
-# This file serves as the entry point for the Sandbox App API.
-# It initializes the FastAPI application, configures CORS middleware,
-# includes the API routes, and sets up a global exception handler.
+import asyncio
+import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api.routes import router
+from api.routes import process_submission, router
+from core.db import close_db, get_pool, init_db
 from models.schemas import ErrorResponse
+from services.job_manager import job_manager
 
-# Initialize FastAPI application with basic metadata
+logger = logging.getLogger(__name__)
+
+_CHECK_INTERVAL = 12 * 3600  # check every 12 h — never misses the 3-day mark by more than 12 h
+_JOB_POLL_INTERVAL = 2
+_SESSION_RENEW_LOCK = 81001
+
+
+async def _session_renewal_loop() -> None:
+    """Runs 24/7. Every 12 h: validates the Overleaf session; re-logs in if expired."""
+    while True:
+        lock_connection = None
+        try:
+            from services.scraper import _ensure_session_fresh, _http_login_to_overleaf
+            from core.config import settings
+            from services.session_store import (
+                load_overleaf_session,
+                save_overleaf_session,
+            )
+
+            lock_connection = await get_pool().acquire()
+            locked = await lock_connection.fetchval(
+                "SELECT pg_try_advisory_lock($1)",
+                _SESSION_RENEW_LOCK,
+            )
+            if not locked:
+                await get_pool().release(lock_connection)
+                lock_connection = None
+                await asyncio.sleep(_CHECK_INTERVAL)
+                continue
+
+            await _ensure_session_fresh()
+
+            if not await load_overleaf_session():
+                if settings.overleaf_email and settings.overleaf_password:
+                    cookies = await _http_login_to_overleaf()
+                    state = {"cookies": cookies, "origins": []}
+                    await save_overleaf_session(state)
+                    logger.info("[session-renew] re-logged in — %d cookies saved", len(cookies))
+                else:
+                    logger.warning("[session-renew] no credentials configured — cannot renew")
+        except Exception as exc:
+            logger.warning("[session-renew] error (will retry in 12 h): %s", exc)
+        finally:
+            if lock_connection is not None:
+                await lock_connection.execute("SELECT pg_advisory_unlock($1)", _SESSION_RENEW_LOCK)
+                await get_pool().release(lock_connection)
+
+        await asyncio.sleep(_CHECK_INTERVAL)
+
+
+async def _job_worker_loop() -> None:
+    while True:
+        try:
+            job = await job_manager.claim_next_job()
+            if not job:
+                await asyncio.sleep(_JOB_POLL_INTERVAL)
+                continue
+            await process_submission(
+                str(job["job_id"]),
+                job["url"],
+                job["add_comments"],
+                job["advanced_comments"],
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("[job-worker] error (will retry): %s", exc)
+            await asyncio.sleep(_JOB_POLL_INTERVAL)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await init_db()
+    pruned = await job_manager.prune_terminal_jobs()
+    if pruned:
+        logger.info("[job-worker] pruned %d old terminal jobs", pruned)
+    recovered = await job_manager.recover_stale_running_jobs()
+    if recovered:
+        logger.info("[job-worker] recovered %d stale running jobs", recovered)
+    tasks = [
+        asyncio.create_task(_session_renewal_loop()),
+        asyncio.create_task(_job_worker_loop()),
+    ]
+    try:
+        yield
+    finally:
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        await close_db()
+
+
 app = FastAPI(
-    title="Sandbox App API",
-    version="1.0.0",
-    description="AI-powered LaTeX document review service"
+    title="Overleaf Review Agent",
+    version="2.0.0",
+    description="Linear AI review pipeline for Overleaf LaTeX projects",
+    lifespan=lifespan,
 )
 
-# CORS middleware configuration to allow requests from any origin.
-# In a production environment, allow_origins should be restricted to trusted domains.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -26,11 +122,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Register the API routes with a versioned prefix
 app.include_router(router, prefix="/api/v1")
 
-# Global exception handler to catch any unhandled exceptions and return a standardized 500 ErrorResponse.
-# It takes the 'request' (FastAPI Request) and 'exc' (the Exception object) as arguments.
+
+@app.get("/api/v1/health")
+async def health() -> dict:
+    return {"status": "ok"}
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(
@@ -38,7 +137,8 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
         content=ErrorResponse(message=str(exc)).model_dump(),
     )
 
+
 if __name__ == "__main__":
     import uvicorn
-    # Start the server using uvicorn on all interfaces at port 8000
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+
+    uvicorn.run(app, host="0.0.0.0", port=8001)

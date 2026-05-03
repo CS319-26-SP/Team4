@@ -148,9 +148,12 @@ function openModal(btn) {
       <div class="er-question-row">
         <p class="er-question-text">${i + 1}. ${escapeHtml(q.question_text)}</p>
         <div class="er-stars" data-question-index="${i}" data-max="${q.max_score}">
-          ${Array.from({ length: q.max_score }, (_, s) => `
+          ${Array.from(
+            { length: q.max_score },
+            (_, s) => `
             <button type="button" class="er-star" data-value="${s + 1}" aria-label="${s + 1} star">&#9733;</button>
-          `).join("")}
+          `
+          ).join("")}
         </div>
       </div>`
       )

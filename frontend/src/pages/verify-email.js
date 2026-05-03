@@ -9,22 +9,34 @@ import { verifyEmail } from "../services/auth.js";
  */
 export function initVerifyEmailPage() {
   const params = new URLSearchParams(window.location.search);
-  const token  = params.get("token");
+  const token = params.get("token");
 
   const container = document.getElementById("app") || document.body;
   container.innerHTML = buildPageHTML();
 
   if (!token) {
-    showResult(false, "Missing token", "No verification token was found in the URL. Please use the link from your email.");
+    showResult(
+      false,
+      "Missing token",
+      "No verification token was found in the URL. Please use the link from your email."
+    );
     return;
   }
 
   verifyEmail(token)
     .then(() => {
-      showResult(true, "Email verified!", "Your email has been verified successfully. You can now log in to your account.");
+      showResult(
+        true,
+        "Email verified!",
+        "Your email has been verified successfully. You can now log in to your account."
+      );
     })
     .catch((err) => {
-      showResult(false, "Verification failed", err.message || "The verification link is invalid or has expired. Please request a new one.");
+      showResult(
+        false,
+        "Verification failed",
+        err.message || "The verification link is invalid or has expired. Please request a new one."
+      );
     });
 }
 
@@ -65,21 +77,19 @@ function buildPageHTML() {
 }
 
 function showResult(success, title, message) {
-  const icon    = document.getElementById("verify-icon");
+  const icon = document.getElementById("verify-icon");
   const heading = document.getElementById("verify-title");
-  const msg     = document.getElementById("verify-message");
-  const action  = document.getElementById("verify-action");
+  const msg = document.getElementById("verify-message");
+  const action = document.getElementById("verify-action");
 
   // Swap icon class and content
-  icon.className = success
-    ? "email-icon email-icon--success"
-    : "email-icon email-icon--error";
+  icon.className = success ? "email-icon email-icon--success" : "email-icon email-icon--error";
 
   icon.innerHTML = success
     ? `<svg class="email-result-icon" xmlns="http://www.w3.org/2000/svg" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
     : `<svg class="email-result-icon" xmlns="http://www.w3.org/2000/svg" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
 
   heading.textContent = title;
-  msg.textContent     = message;
+  msg.textContent = message;
   action.style.display = "inline-flex";
 }

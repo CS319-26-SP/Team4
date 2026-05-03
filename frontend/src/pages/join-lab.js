@@ -132,10 +132,13 @@ async function handleLinkPreview() {
   }
   try {
     const info = await previewInvitation(token);
+    const typeLabel = info.member_type === "guest" ? "Guest invitation" : "Member invitation";
+    const typeBadge = `<span class="lm-invite-type ${info.member_type === "guest" ? "guest" : "member"}">${typeLabel}</span>`;
     preview.innerHTML = `
       <div class="join-preview-top">
         <strong>${escapeHtml(info.lab_name)}</strong>
         ${info.is_usable ? '<span class="lm-invite-state active">Valid</span>' : '<span class="lm-invite-state inactive">Unavailable</span>'}
+        ${typeBadge}
       </div>
       <div class="join-preview-meta">Director: ${escapeHtml(info.director_name)}</div>
     `;

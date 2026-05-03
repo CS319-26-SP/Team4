@@ -13,10 +13,12 @@ export function saveToken(token) {
 
 export function clearToken() {
   localStorage.removeItem("access_token");
+  localStorage.removeItem("r2r_user_id");
   localStorage.removeItem("selected_lab");
   localStorage.removeItem("active_lab_id");
   localStorage.removeItem("active_lab_name");
   localStorage.removeItem("active_lab_is_director");
+  localStorage.removeItem("active_lab_member_type");
   localStorage.removeItem("mock_user_id");
 }
 
@@ -39,14 +41,15 @@ export async function login({ email, password }) {
     body: JSON.stringify({ email, password }),
   });
   saveToken(data.access_token);
+  if (data.user?.user_id) localStorage.setItem("r2r_user_id", data.user.user_id);
   return data.user;
 }
 
 /** POST /auth/register → returns { detail } message (needs email verification). */
-export async function registerAuthor({ email, password, full_name, bilkent_id }) {
+export async function registerAuthor({ email, password, full_name }) {
   const data = await apiRequest("/auth/register", {
     method: "POST",
-    body: JSON.stringify({ email, password, full_name, bilkent_id }),
+    body: JSON.stringify({ email, password, full_name }),
   });
   return data;
 }

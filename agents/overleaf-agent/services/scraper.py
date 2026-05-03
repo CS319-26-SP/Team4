@@ -1,9 +1,44 @@
-import json
 import os
 import re
 import httpx
 from playwright.async_api import async_playwright, Page, BrowserContext
 from core.config import settings
+from services.session_store import (
+    delete_overleaf_session,
+    load_overleaf_session,
+    load_overleaf_session_record,
+    save_overleaf_session,
+    session_age_seconds,
+    touch_overleaf_session,
+)
+
+_SESSION_MAX_AGE = 3 * 86400  # 3 days
+
+
+async def _ensure_session_fresh(session_file: str | None = None) -> None:
+    """Validate the DB-backed session periodically; delete it if expired so scraping re-logs in."""
+    record = await load_overleaf_session_record()
+    if not record:
+        return
+    age = session_age_seconds(record["updated_at"])
+    if age < _SESSION_MAX_AGE:
+        return
+    print(f"[scraper] session is {age/3600:.1f}h old — validating...", flush=True)
+    try:
+        state = record["value"]
+        cookies = {c["name"]: c["value"] for c in state.get("cookies", [])}
+        async with httpx.AsyncClient(cookies=cookies, follow_redirects=False, timeout=10) as client:
+            resp = await client.get("https://www.overleaf.com/project")
+        location = resp.headers.get("location", "")
+        if resp.status_code == 200 or (resp.status_code in (301, 302) and "login" not in location):
+            await touch_overleaf_session()
+            print("[scraper] session still valid, clock reset", flush=True)
+        else:
+            print("[scraper] session expired — will re-login", flush=True)
+            await delete_overleaf_session()
+    except Exception as e:
+        print(f"[scraper] session check error ({e}) — will re-login", flush=True)
+        await delete_overleaf_session()
 
 # Persistent data directory: /app/data in Docker, <agent-root>/data locally
 _DATA_DIR = os.environ.get(
@@ -159,20 +194,28 @@ async def _login_to_overleaf(page: Page) -> None:
 
 
 def parse_file_order(root_text: str) -> list[str]:
-    pattern = re.compile(r"\\(?:input|include)\{([^}]+)\}")
     ordered: list[str] = []
-    for match in pattern.finditer(root_text or ""):
-        raw = match.group(1).strip()
-        if not raw:
-            continue
-        file_name = raw if raw.endswith(".tex") else f"{raw}.tex"
-        if file_name not in ordered:
-            ordered.append(file_name)
+    for m in re.finditer(r"\\(?:input|include)\{([^}]+)\}", root_text or ""):
+        raw = m.group(1).strip()
+        if raw:
+            f = raw if raw.endswith(".tex") else f"{raw}.tex"
+            if f not in ordered:
+                ordered.append(f)
+    for m in re.finditer(r"\\(?:sub)?import\{([^}]*)\}\{([^}]+)\}", root_text or ""):
+        folder = m.group(1).strip().rstrip("/")
+        file = m.group(2).strip()
+        if not file.endswith(".tex"):
+            file += ".tex"
+        path = f"{folder}/{file}" if folder else file
+        if path not in ordered:
+            ordered.append(path)
     return ordered
 
 
-async def _ensure_file_tree_open(page: Page) -> None:
+async def _ensure_file_tree_open(page: Page) -> bool:
     tree_markers = [
+        '[data-testid="file-tree-list"]',
+        '[data-entity-id]',
         '[role="tree"]',
         '.file-tree',
         '[data-testid*="file-tree"]',
@@ -182,7 +225,15 @@ async def _ensure_file_tree_open(page: Page) -> None:
         locator = page.locator(selector)
         try:
             if await locator.count() > 0 and await locator.first.is_visible():
-                return
+                # Container found — wait for React to populate tree items
+                try:
+                    await page.wait_for_selector(
+                        '[role="treeitem"], [data-entity-id]',
+                        state="visible", timeout=8000,
+                    )
+                except Exception:
+                    pass  # single-file project has no treeitem elements
+                return True
         except Exception:
             continue
 
@@ -199,29 +250,94 @@ async def _ensure_file_tree_open(page: Page) -> None:
         try:
             if await locator.count() > 0 and await locator.first.is_visible():
                 await locator.first.click()
-                await page.wait_for_timeout(300)
-                break
+                await page.wait_for_timeout(500)
+                try:
+                    await page.wait_for_selector(
+                        '[role="treeitem"], [data-entity-id]',
+                        state="visible", timeout=6000,
+                    )
+                except Exception:
+                    pass
+                return True
         except Exception:
             continue
+
+    return False
+
+
+async def _expand_all_folders(page: Page) -> None:
+    """Expand all collapsed folders to surface nested files in multi-file projects."""
+    for _ in range(4):
+        collapsed = page.locator(
+            '[role="tree"] [aria-expanded="false"], '
+            '.file-tree [aria-expanded="false"], '
+            '[data-testid*="file-tree"] [aria-expanded="false"]'
+        )
+        count = await collapsed.count()
+        if count == 0:
+            break
+        for i in range(count):
+            try:
+                await collapsed.nth(i).click(timeout=500)
+                await page.wait_for_timeout(150)
+            except Exception:
+                continue
+        await page.wait_for_timeout(300)
+
+
+async def _read_full_editor_text(page: Page) -> str:
+    """Read the complete document from CM6/CM5 view state — not DOM, so all lines included."""
+    text = await page.evaluate(
+        """
+        () => {
+            function getEditorHandle() {
+                const roots = Array.from(document.querySelectorAll('.cm-editor, .cm-content, .CodeMirror'));
+                for (const root of roots) {
+                    let node = root;
+                    while (node) {
+                        if (node.cmView && node.cmView.rootView && node.cmView.rootView.view) {
+                            return { type: 'cm6', view: node.cmView.rootView.view };
+                        }
+                        if (node.CodeMirror) {
+                            return { type: 'cm5', view: node.CodeMirror };
+                        }
+                        node = node.parentElement;
+                    }
+                }
+                return null;
+            }
+
+            const editor = getEditorHandle();
+            if (editor && editor.type === 'cm6') return editor.view.state.doc.toString();
+            if (editor && editor.type === 'cm5') return editor.view.getValue();
+            return null;
+        }
+        """
+    )
+    if text:
+        return text
+
+    # Fallback: DOM inner_text (only visible lines — kept as last resort)
+    cm_locator = page.locator(".cm-content")
+    if await cm_locator.count() > 0:
+        return await cm_locator.first.inner_text()
+    cm5_locator = page.locator(".CodeMirror-code")
+    if await cm5_locator.count() > 0:
+        return await cm5_locator.first.inner_text()
+    textarea_locator = page.locator("textarea")
+    if await textarea_locator.count() > 0:
+        return await textarea_locator.first.input_value()
+    return ""
 
 
 async def _wait_for_editor_swap(page: Page, previous_text: str | None = None) -> str:
     selector = ".cm-content, .CodeMirror-code, textarea"
-    await page.wait_for_selector(selector, timeout=30000)
+    await page.wait_for_selector(selector, state="attached", timeout=30000)
 
     stable_text = ""
     stable_rounds = 0
-    for _ in range(12):
-        cm_locator = page.locator(".cm-content")
-        if await cm_locator.count() > 0:
-            current_text = await cm_locator.first.inner_text()
-        else:
-            cm5_locator = page.locator(".CodeMirror-code")
-            if await cm5_locator.count() > 0:
-                current_text = await cm5_locator.first.inner_text()
-            else:
-                textarea_locator = page.locator("textarea")
-                current_text = await textarea_locator.first.input_value() if await textarea_locator.count() > 0 else ""
+    for _ in range(20):
+        current_text = await _read_full_editor_text(page)
 
         if current_text and current_text == stable_text and current_text != (previous_text or ""):
             stable_rounds += 1
@@ -231,79 +347,103 @@ async def _wait_for_editor_swap(page: Page, previous_text: str | None = None) ->
             stable_rounds = 0
             stable_text = current_text
 
-        await page.wait_for_timeout(250)
+        await page.wait_for_timeout(300)
 
     return stable_text
 
 
 async def extract_project_files(page: Page) -> dict[str, str]:
-    await _ensure_file_tree_open(page)
+    tree_opened = await _ensure_file_tree_open(page)
+    if tree_opened:
+        await _expand_all_folders(page)
+    else:
+        print("[scraper] file tree not detected; attempting extraction anyway", flush=True)
+
+    # Wait for tree items to be in the DOM before running JS
+    try:
+        await page.wait_for_selector(
+            '[role="treeitem"], [data-entity-id]',
+            state="attached", timeout=8000,
+        )
+    except Exception:
+        pass
 
     file_nodes = await page.evaluate(
         """
         () => {
             const exts = ['.tex', '.bib'];
             const seen = new Set();
-            const nodes = [];
+            const items = [];
 
-            function addLabel(label) {
-                label = label.trim();
-                if (!label) return;
-                const lower = label.toLowerCase();
+            function addItem(name, entityId) {
+                name = (name || '').trim();
+                if (!name) return;
+                const lower = name.toLowerCase();
                 if (!exts.some(e => lower.endsWith(e))) return;
-                if (label.includes('__latexindent_temp')) return;
-                if (label.endsWith('~')) return;
+                if (name.includes('__latexindent_temp') || name.endsWith('~')) return;
                 if (lower.includes('backup')) return;
-                if (!seen.has(label)) { seen.add(label); nodes.push(label); }
+                if (!seen.has(name)) { seen.add(name); items.push({ name, entityId: entityId || null }); }
             }
 
-            // Strategy 1: elements with data-path attribute (classic Overleaf)
-            for (const el of document.querySelectorAll('[data-path]')) {
-                addLabel(el.getAttribute('data-path'));
+            // Strategy 0: Overleaf 2024+ — data-entity-id on treeitem, filename in child <button>
+            for (const el of document.querySelectorAll('[role="treeitem"][data-entity-id]')) {
+                const entityId = el.getAttribute('data-entity-id');
+                const btn = el.querySelector('button');
+                addItem(btn ? btn.textContent.trim() : el.textContent.trim(), entityId);
             }
 
-            // Strategy 2: treeitem role (aria-based)
+            // Strategy 1: data-path attribute (classic Overleaf)
+            for (const el of document.querySelectorAll('[data-path]'))
+                addItem(el.getAttribute('data-path'), null);
+
+            // Strategy 2: treeitem role — prefer aria-label or button text (no space filter)
             for (const el of document.querySelectorAll('[role="treeitem"]')) {
-                const path = el.getAttribute('data-path') || el.getAttribute('aria-label') || '';
-                if (path) addLabel(path);
-                // also grab visible text if it looks like a filename
-                const text = (el.textContent || '').trim();
-                if (text && !text.includes(' ')) addLabel(text);
+                const label = el.getAttribute('aria-label') || '';
+                if (label) { addItem(label, null); continue; }
+                const btn = el.querySelector('button');
+                addItem(btn ? btn.textContent.trim() : el.textContent.trim(), null);
             }
 
-            // Strategy 3: entity-name spans inside file tree (Overleaf 2023+)
-            for (const container of document.querySelectorAll(
-                '.file-tree, [data-testid*="file-tree"], [class*="file-tree"]'
-            )) {
-                for (const el of container.querySelectorAll(
-                    'button, span, a, li, [class*="entity"], [class*="doc-name"], [class*="file-name"]'
-                )) {
-                    const text = (el.textContent || '').trim();
-                    if (text && !text.includes('\\n')) addLabel(text);
-                }
-            }
-
-            // Strategy 4: any visible text that looks like a .tex filename
+            // Strategy 3: entity/doc/file-name class anywhere in page
             for (const el of document.querySelectorAll(
-                'li[class*="file"], li[class*="doc"], [class*="entity-name"]'
-            )) {
-                addLabel((el.textContent || '').trim());
-            }
+                '[class*="entity-name"], [class*="doc-name"], [class*="file-name"]'
+            )) addItem(el.textContent.trim(), null);
 
-            return nodes;
+            return items;
         }
         """
     )
 
+    if not file_nodes:
+        shot = os.path.join(_DATA_DIR, "debug_file_tree_empty.png")
+        try:
+            await page.screenshot(path=shot)
+        except Exception:
+            pass
+        print(f"[scraper] no files detected in tree; screenshot saved to {shot}", flush=True)
+
     file_map: dict[str, str] = {}
     previous_text: str | None = None
 
-    for file_name in file_nodes or []:
+    for node in file_nodes or []:
+        file_name = node["name"] if isinstance(node, dict) else node
+        entity_id = node.get("entityId") if isinstance(node, dict) else None
+
         clicked = False
-        candidate_selectors = [
+        candidate_selectors: list[str] = []
+        if entity_id:
+            candidate_selectors.extend(
+                [
+                    f'[data-entity-id="{entity_id}"] button',
+                    f'[data-entity-id="{entity_id}"]',
+                ]
+            )
+        candidate_selectors += [
             f'[data-path="{file_name}"]',
+            f'[role="treeitem"]:has-text("{file_name}") button',
             f'[role="treeitem"]:has-text("{file_name}")',
-            f'text={file_name}',
+            f'.entity-name:text-is("{file_name}")',
+            f'text="{file_name}"',
         ]
 
         for selector in candidate_selectors:
@@ -312,12 +452,13 @@ async def extract_project_files(page: Page) -> dict[str, str]:
                 if await locator.count() > 0:
                     await locator.first.click()
                     clicked = True
-                    await page.wait_for_timeout(250)
+                    await page.wait_for_timeout(300)
                     break
             except Exception:
                 continue
 
         if not clicked:
+            print(f"[scraper] could not click file: {file_name}", flush=True)
             continue
 
         text = await _wait_for_editor_swap(page, previous_text=previous_text)
@@ -343,6 +484,17 @@ def _pick_root_file(file_map: dict[str, str]) -> str:
 def order_project_files(file_map: dict[str, str]) -> list[tuple[str, str]]:
     if not file_map:
         return []
+
+    # Deduplicate files with identical content (scraper sometimes picks up the same
+    # file under different tree entries — e.g. "main.tex" and "main").
+    seen_content: set[str] = set()
+    deduped_map: dict[str, str] = {}
+    for name, text in file_map.items():
+        content_key = text.strip()
+        if content_key not in seen_content:
+            seen_content.add(content_key)
+            deduped_map[name] = text
+    file_map = deduped_map
 
     tex_files = {name: text for name, text in file_map.items() if name.lower().endswith(".tex")}
     non_tex_files = [name for name in file_map if not name.lower().endswith(".tex")]
@@ -392,14 +544,14 @@ async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None,
         ]
     )
 
+    await _ensure_session_fresh()
+
     # Try to use saved session if available
-    session_file = os.path.join(_DATA_DIR, "overleaf_session.json")
-    try:
-        with open(session_file, 'r') as f:
-            session_state = json.load(f)
+    session_state = await load_overleaf_session()
+    if session_state:
         print("DEBUG: Using saved session state")
         context: BrowserContext = await browser.new_context(storage_state=session_state)
-    except FileNotFoundError:
+    else:
         print("DEBUG: No saved session found, creating new context")
         context: BrowserContext = await browser.new_context(
             user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -427,17 +579,14 @@ async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None,
             raise ValueError("Authentication required but no credentials provided in .env")
 
         print("DEBUG: Auth required — logging in via browser (Xvfb non-headless bypasses CAPTCHA)...")
-        # Remove stale session file so _login_to_overleaf starts fresh
-        if os.path.exists(session_file):
-            os.remove(session_file)
+        await delete_overleaf_session()
 
         await _login_to_overleaf(page)
 
         # Save session for subsequent requests
         try:
             state = await context.storage_state()
-            with open(session_file, 'w') as f:
-                json.dump(state, f, indent=2)
+            await save_overleaf_session(state)
             print("DEBUG: Session saved after browser login")
         except Exception as e:
             print(f"DEBUG: Could not save session: {e}")
@@ -449,9 +598,26 @@ async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None,
         if "login" in page.url.lower() or "restricted" in page.url.lower():
             raise ValueError(f"Authentication failed — still on login/restricted page: {page.url}")
 
+    # Handle "OK, join project" confirmation page (first visit via share link)
+    join_btn = page.locator('button:has-text("OK, join project"), a:has-text("OK, join project")')
+    if await join_btn.count() > 0:
+        print("DEBUG: clicking 'OK, join project'", flush=True)
+        await join_btn.first.click()
+        await page.wait_for_timeout(4000)
+        print(f"DEBUG: URL after join: {page.url}", flush=True)
+
     selector = ".cm-content, .CodeMirror-code, textarea"
-    print(f"DEBUG: Looking for editor selectors: {selector}")
-    await page.wait_for_selector(selector, timeout=30000)
+    print(f"DEBUG: URL before editor wait: {page.url}", flush=True)
+    try:
+        await page.wait_for_selector(selector, state="attached", timeout=30000)
+    except Exception:
+        shot = os.path.join(_DATA_DIR, "debug_editor_timeout.png")
+        await page.screenshot(path=shot)
+        raise ValueError(
+            f"Editor did not load — page is at '{page.url}'. "
+            f"Screenshot saved to {shot}. "
+            "Session may be invalid — re-run setup-session-docker.sh."
+        )
 
     file_map = await extract_project_files(page)
     if file_map:

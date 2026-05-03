@@ -24,7 +24,7 @@ function loadStore() {
   try {
     const raw = localStorage.getItem(LAB_MOCK_KEY);
     if (raw) return JSON.parse(raw);
-  } catch (_) { }
+  } catch (_) {}
   return seedStore();
 }
 
@@ -54,8 +54,18 @@ function seedStore() {
       },
     },
     users: {
-      [directorA]: { user_id: directorA, full_name: "Prof. Aslı Yılmaz", email: "asli@bilkent.edu.tr", role: "lab_director" },
-      [directorB]: { user_id: directorB, full_name: "Prof. Mehmet Kaya", email: "mehmet@bilkent.edu.tr", role: "lab_director" },
+      [directorA]: {
+        user_id: directorA,
+        full_name: "Prof. Aslı Yılmaz",
+        email: "asli@bilkent.edu.tr",
+        role: "lab_director",
+      },
+      [directorB]: {
+        user_id: directorB,
+        full_name: "Prof. Mehmet Kaya",
+        email: "mehmet@bilkent.edu.tr",
+        role: "lab_director",
+      },
     },
     members: [
       { user_id: directorA, lab_id: labA, is_director: true, joined_at: isoNow() },
@@ -136,9 +146,7 @@ function syncMockStoreFromRealUser(user) {
     } else {
       store.labs[lab.lab_id].name = lab.name;
     }
-    const exists = store.members.some(
-      (m) => m.user_id === user.user_id && m.lab_id === lab.lab_id,
-    );
+    const exists = store.members.some((m) => m.user_id === user.user_id && m.lab_id === lab.lab_id);
     if (!exists) {
       store.members.push({
         user_id: user.user_id,
@@ -310,9 +318,74 @@ export async function removeLabMember(userId) {
   return apiRequest(`/labs/current/members/${userId}`, { method: "DELETE" });
 }
 
+/** DELETE /auth/users/me/labs/{labId} — user removes themselves from a lab */
+export async function leaveLab(labId) {
+  return apiRequest(`/auth/users/me/labs/${labId}`, { method: "DELETE" });
+}
+
+/** PATCH /labs/current/members/{user_id}/role */
+export async function updateMemberType(userId, memberType) {
+  return apiRequest(`/labs/current/members/${userId}/role`, {
+    method: "PATCH",
+    body: JSON.stringify({ member_type: memberType }),
+  });
+}
+
+/** PATCH /labs/current/info */
+export async function updateLabInfo(data) {
+  return apiRequest("/labs/current/info", {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+/** GET /labs/current/settings */
+export async function getLabSettings() {
+  return apiRequest("/labs/current/settings");
+}
+
+/** PATCH /labs/current/settings */
+export async function updateLabSettings(data) {
+  return apiRequest("/labs/current/settings", {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+/** GET /labs/current/ai-settings */
+export async function getLabAISettings() {
+  return apiRequest("/labs/current/ai-settings");
+}
+
+/** PATCH /labs/current/ai-settings */
+export async function updateLabAISettings(data) {
+  return apiRequest("/labs/current/ai-settings", {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+/** POST /labs/current/ai-settings/test */
+export async function testLabAISettings(data) {
+  return apiRequest("/labs/current/ai-settings/test", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
 /** GET /labs/current/stats */
 export async function getLabStats() {
   return apiRequest("/labs/current/stats");
+}
+
+/** GET /labs/current/charts */
+export async function getLabCharts() {
+  return apiRequest("/labs/current/charts");
+}
+
+/** GET /labs/current/members/{userId}/charts */
+export async function getMemberCharts(userId) {
+  return apiRequest(`/labs/current/members/${userId}/charts`);
 }
 
 /** GET /labs/current/papers */
@@ -325,24 +398,79 @@ export async function getPaperDetails(paperId) {
   return apiRequest(`/auth/papers/${paperId}`);
 }
 
+/** POST /auth/papers/{paper_id}/empirical-check */
+export async function triggerEmpiricalCheck(paperId) {
+  return apiRequest(`/auth/papers/${paperId}/empirical-check`, { method: "POST" });
+}
+
+/** POST /auth/papers/{paper_id}/check-references */
+export async function triggerReferenceCheck(paperId) {
+  return apiRequest(`/auth/papers/${paperId}/check-references`, { method: "POST" });
+}
+
+/** POST /auth/papers/{paperId}/resubmit */
+export async function resubmitPaper(paperId, payload) {
+  return apiRequest(`/auth/papers/${paperId}/resubmit`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** POST /auth/papers/{paperId}/upload-feedback — multipart upload */
+export async function uploadFeedbackFile(paperId, file) {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const token = localStorage.getItem("access_token");
+  const activeLabId = localStorage.getItem("active_lab_id");
+  const API_BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:8000/api/v1";
+
+  const headers = {
+    ...(token && { Authorization: `Bearer ${token}` }),
+    ...(activeLabId && { "X-Lab-Id": activeLabId }),
+  };
+
+  const response = await fetch(`${API_BASE}/auth/papers/${paperId}/upload-feedback`, {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => null);
+    throw new Error(errorData?.detail || `Error ${response.status} during feedback upload`);
+  }
+  return await response.json();
+}
+
 /** GET /venues */
 export async function getVenues() {
   return apiRequest("/venues");
 }
 
 /** POST /venues */
-export async function createVenue({ name, type = null, deadline = null, is_ai_recommended = false }) {
+export async function createVenue({
+  name,
+  type = null,
+  link = null,
+  is_ai_recommended = false,
+}) {
   return apiRequest("/venues", {
     method: "POST",
-    body: JSON.stringify({ name, type, deadline, is_ai_recommended }),
+    body: JSON.stringify({ name, type, link, is_ai_recommended }),
   });
 }
 
 /** POST /venues/requests — author submits a venue addition request */
-export async function createVenueRequest({ name, type = null, deadline = null, is_ai_recommended = false }) {
+export async function createVenueRequest({
+  name,
+  type = null,
+  link = null,
+  is_ai_recommended = false,
+}) {
   return apiRequest("/venues/requests", {
     method: "POST",
-    body: JSON.stringify({ name, type, deadline, is_ai_recommended }),
+    body: JSON.stringify({ name, type, link, is_ai_recommended }),
   });
 }
 
@@ -361,16 +489,25 @@ export async function rejectVenueRequest(requestId) {
   return apiRequest(`/venues/requests/${requestId}/reject`, { method: "PATCH" });
 }
 
+/** GET /labs/my-labs */
+export async function getMyLabs() {
+  return apiRequest("/labs/my-labs");
+}
+
 /** GET /labs/current/invitations */
 export async function getInvitations() {
   return apiRequest("/labs/current/invitations");
 }
 
 /** POST /labs/current/invitations */
-export async function createInvitation({ max_uses = null, expires_in_days = null } = {}) {
+export async function createInvitation({
+  max_uses = null,
+  expires_in_days = null,
+  member_type = "member",
+} = {}) {
   return apiRequest("/labs/current/invitations", {
     method: "POST",
-    body: JSON.stringify({ max_uses, expires_in_days }),
+    body: JSON.stringify({ max_uses, expires_in_days, member_type }),
   });
 }
 
@@ -397,6 +534,14 @@ export async function joinLabByToken(token) {
   return apiRequest("/labs/join-by-token", {
     method: "POST",
     body: JSON.stringify({ token }),
+  });
+}
+
+/** POST /auth/papers/{paperId}/member-co-authors — add a lab member as co-author */
+export async function addMemberCoAuthor(paperId, userId) {
+  return apiRequest(`/auth/papers/${paperId}/member-co-authors`, {
+    method: "POST",
+    body: JSON.stringify({ user_id: userId }),
   });
 }
 
@@ -462,7 +607,10 @@ export async function rejectExtension(id) {
 }
 
 /** POST /auth/assignments/{id}/review */
-export async function submitReview(assignmentId, { score, comments = null, confidential_remarks = null, recommendation }) {
+export async function submitReview(
+  assignmentId,
+  { score, comments = null, confidential_remarks = null, recommendation }
+) {
   return apiRequest(`/auth/assignments/${assignmentId}/review`, {
     method: "POST",
     body: JSON.stringify({ score, comments, confidential_remarks, recommendation }),
@@ -490,6 +638,29 @@ export async function submitEvaluation(paperId, { reviewer_id, scores, comments 
     method: "POST",
     body: JSON.stringify({ reviewer_id, scores, comments }),
   });
+}
+
+/** GET /auth/labs/evaluation-questions — coordinator */
+export async function getLabEvaluationQuestions() {
+  return apiRequest("/auth/labs/evaluation-questions");
+}
+
+/** POST /auth/labs/evaluation-questions — coordinator */
+export async function addLabEvaluationQuestion(question_text, max_score = 5) {
+  return apiRequest("/auth/labs/evaluation-questions", {
+    method: "POST",
+    body: JSON.stringify({ question_text, max_score }),
+  });
+}
+
+/** DELETE /auth/labs/evaluation-questions/{id} — coordinator */
+export async function deleteLabEvaluationQuestion(questionId) {
+  return apiRequest(`/auth/labs/evaluation-questions/${questionId}`, { method: "DELETE" });
+}
+
+/** POST /auth/labs/evaluation-questions/reset — coordinator */
+export async function resetLabEvaluationQuestions() {
+  return apiRequest("/auth/labs/evaluation-questions/reset", { method: "POST" });
 }
 
 // ─── Serialization ────────────────────────────────────────────────────────

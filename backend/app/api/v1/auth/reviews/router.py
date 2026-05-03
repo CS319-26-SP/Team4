@@ -76,17 +76,17 @@ async def submit_review(
     await db.commit()
     await db.refresh(review)
 
-    # Notify paper authors
+    # Notify every surviving author. paper.author_ids may carry UUIDs of
+    # deleted accounts; the IN query simply skips those.
     paper_result = await db.execute(
         select(Paper).where(Paper.paper_id == assignment.paper_id)
     )
     paper = paper_result.scalar_one_or_none()
     if paper and paper.author_ids:
-        author_result = await db.execute(
-            select(User).where(User.user_id == paper.author_ids[0])
+        authors_result = await db.execute(
+            select(User).where(User.user_id.in_(paper.author_ids))
         )
-        author = author_result.scalar_one_or_none()
-        if author:
+        for author in authors_result.scalars().all():
             send_review_submitted_email(
                 author.email, author.full_name, paper.title, payload.recommendation
             )

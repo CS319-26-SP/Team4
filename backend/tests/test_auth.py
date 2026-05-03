@@ -40,14 +40,12 @@ def _make_user(**kwargs) -> User:
 
 class TestRegister:
     def test_register_success(self):
-        """New user registers and receives an access token."""
+        """New user registers and receives a verification message."""
         mock_user = _make_user()
 
         with (
             patch(f"{_SVC}.get_user_by_email", new_callable=AsyncMock, return_value=None),
             patch(f"{_SVC}.create_user", new_callable=AsyncMock, return_value=mock_user),
-            patch(f"{_SVC}.create_token_for_user", return_value="fake-token"),
-            patch(f"{_SVC}.load_user_labs", new_callable=AsyncMock, return_value=[]),
             patch("app.core.db.get_db_session", return_value=AsyncMock()),
         ):
             client = TestClient(app)
@@ -58,10 +56,7 @@ class TestRegister:
 
         assert response.status_code == 201
         body = response.json()
-        assert body["access_token"] == "fake-token"
-        assert body["token_type"] == "bearer"
-        assert body["user"]["email"] == mock_user.email
-        assert body["user"]["labs"] == []
+        assert "check your email" in body["detail"].lower()
 
     def test_register_duplicate_email_returns_409(self):
         """Registering with an already-taken email returns 409 Conflict."""
@@ -105,8 +100,6 @@ class TestRegister:
         with (
             patch(f"{_SVC}.get_user_by_email", new_callable=AsyncMock, return_value=None),
             patch(f"{_SVC}.create_user", new_callable=AsyncMock, return_value=mock_user),
-            patch(f"{_SVC}.create_token_for_user", return_value="fake-token"),
-            patch(f"{_SVC}.load_user_labs", new_callable=AsyncMock, return_value=[]),
             patch("app.core.db.get_db_session", return_value=AsyncMock()),
         ):
             client = TestClient(app)
@@ -121,6 +114,7 @@ class TestRegister:
             )
 
         assert response.status_code == 201
+        assert "check your email" in response.json()["detail"].lower()
 
 
 # ---------------------------------------------------------------------------

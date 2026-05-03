@@ -43,6 +43,12 @@ class Assignment(Base):
     extension_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     extension_approved: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     extension_decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_force_assigned: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # Snapshot of Paper.version at creation time. Lets us group historical
+    # assignments by submission round even after the paper is resubmitted
+    # (which mutates Paper.version forward).
+    paper_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
