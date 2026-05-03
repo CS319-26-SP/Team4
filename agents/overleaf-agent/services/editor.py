@@ -1,8 +1,13 @@
 import platform
+import re
 
 from playwright.async_api import Page
+from rapidfuzz import fuzz
 
 from models.schemas import ReviewFinding, ReviewResult
+
+
+_FUZZY_LINE_MATCH_THRESHOLD = 78
 
 
 def _modifier_key() -> str:
@@ -20,6 +25,40 @@ def _comment_text_for_finding(finding: ReviewFinding) -> str:
     if suggestion:
         return f"[{tag}] {body}\n\n[SUGGESTION] {suggestion}"
     return f"[{tag}] {body}"
+
+
+def _normalize_for_fuzzy(text: str) -> str:
+    return " ".join((text or "").split()).strip().lower()
+
+
+def _candidate_anchor_terms(finding: ReviewFinding) -> list[str]:
+    candidates: list[str] = []
+
+    def add(value: str | None) -> None:
+        cleaned = " ".join((value or "").split()).strip()
+        if cleaned and cleaned not in candidates:
+            candidates.append(cleaned)
+
+    add(finding.target_text)
+
+    body_tokens = [
+        token
+        for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", finding.comment_body or "")
+        if len(token) > 3
+    ]
+    if body_tokens:
+        add(" ".join(body_tokens[:8]))
+        add(" ".join(body_tokens[:5]))
+
+    suggestion_tokens = [
+        token
+        for token in re.findall(r"[A-Za-z][A-Za-z0-9_-]+", finding.suggestion or "")
+        if len(token) > 3
+    ]
+    if suggestion_tokens:
+        add(" ".join(suggestion_tokens[:6]))
+
+    return candidates
 
 
 async def _get_active_file_name(page: Page) -> str | None:
@@ -265,13 +304,71 @@ async def _select_text_via_find(page: Page, anchor_text: str) -> bool:
         return False
 
 
+async def _select_text_with_fuzzy_match(page: Page, candidates: list[str]) -> bool:
+    normalized_candidates = [_normalize_for_fuzzy(candidate) for candidate in candidates if candidate]
+    normalized_candidates = [candidate for candidate in normalized_candidates if candidate]
+    if not normalized_candidates:
+        return False
+
+    line_texts = []
+    try:
+        line_texts = await page.evaluate(
+            """
+            () => [...document.querySelectorAll('.cm-line')].map(line => line.textContent || '')
+            """
+        )
+    except Exception:
+        return False
+
+    best_index = -1
+    best_score = 0
+
+    for index, line_text in enumerate(line_texts or []):
+        normalized_line = _normalize_for_fuzzy(line_text)
+        if not normalized_line:
+            continue
+        score = max(fuzz.partial_ratio(candidate, normalized_line) for candidate in normalized_candidates)
+        if score > best_score:
+            best_score = score
+            best_index = index
+
+    if best_index < 0 or best_score < _FUZZY_LINE_MATCH_THRESHOLD:
+        return False
+
+    selected = await page.evaluate(
+        """
+        (index) => {
+            const lines = document.querySelectorAll('.cm-line');
+            const line = lines[index];
+            if (!line) return false;
+            line.scrollIntoView({ block: 'center' });
+            const range = document.createRange();
+            range.selectNodeContents(line);
+            const selection = window.getSelection();
+            if (!selection) return false;
+            selection.removeAllRanges();
+            selection.addRange(range);
+            document.querySelector('.cm-content')?.focus();
+            return true;
+        }
+        """,
+        best_index,
+    )
+    if selected:
+        await page.wait_for_timeout(400)
+    return bool(selected)
+
+
 async def post_comment_with_verification(page: Page, finding: ReviewFinding, max_retries: int = 3) -> bool:
     comment_text = _comment_text_for_finding(finding)
+    fuzzy_candidates = _candidate_anchor_terms(finding)
 
     for attempt in range(max_retries):
         selected = await select_text_in_editor(page, finding.target_text, None)
         if not selected:
             selected = await _select_text_via_find(page, finding.target_text)
+        if not selected:
+            selected = await _select_text_with_fuzzy_match(page, fuzzy_candidates)
         print(f"[editor]   attempt {attempt+1}: select_text={selected}")
         if not selected:
             await page.wait_for_timeout(250)
@@ -797,8 +894,9 @@ async def _is_comment_composer_open(page: Page) -> bool:
         "textarea[aria-label*='comment' i]",
         "div[role='dialog'] textarea",
         "[data-testid*='comment' i] textarea",
-        # Only check contenteditable inside known review/dialog containers — never bare.
-        "div[role='dialog'] [contenteditable='true']:not(.cm-content):not(.cm-line)",
+        ".review-panel [contenteditable='true'][role='textbox']:not(.cm-content):not(.cm-line)",
+        "div[role='dialog'] [contenteditable='true'][role='textbox']:not(.cm-content):not(.cm-line)",
+        "[data-testid*='comment' i] [contenteditable='true'][role='textbox']:not(.cm-content):not(.cm-line)",
     ]
 
     for selector in composer_selectors:
@@ -983,15 +1081,17 @@ async def _open_overleaf_comment_composer(page: Page) -> bool:
 
 
 async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
-    # IMPORTANT: Only target <textarea> elements — never contenteditable divs.
-    # A bare [contenteditable='true'] selector matches the CM6 editor (.cm-content)
-    # and fill() would overwrite the entire LaTeX source file.
     text_input_selectors = [
         "textarea.review-panel-add-comment-textarea",
         "textarea[placeholder*='comment' i]",
         "textarea[aria-label*='comment' i]",
         "div[role='dialog'] textarea",
         "[data-testid*='comment' i] textarea",
+    ]
+    contenteditable_selectors = [
+        ".review-panel [contenteditable='true'][role='textbox']:not(.cm-content):not(.cm-line)",
+        "div[role='dialog'] [contenteditable='true'][role='textbox']:not(.cm-content):not(.cm-line)",
+        "[data-testid*='comment' i] [contenteditable='true'][role='textbox']:not(.cm-content):not(.cm-line)",
     ]
 
     filled = False
@@ -1040,6 +1140,57 @@ async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
             selector_stats.append(f"{selector} total={count} visible={visible_count}")
 
     if not filled:
+        for selector in contenteditable_selectors:
+            locator = page.locator(selector)
+            try:
+                count = await locator.count()
+            except Exception:
+                continue
+
+            visible_count = 0
+
+            for index in range(count):
+                target = locator.nth(index)
+                try:
+                    if not await target.is_visible():
+                        continue
+                    visible_count += 1
+                    is_safe = await target.evaluate(
+                        """
+                        el => {
+                            const inEditor = el.closest('.cm-editor') !== null
+                                || el.classList.contains('cm-content')
+                                || el.classList.contains('cm-line');
+                            const inCommentUi = el.closest('[role="dialog"], .review-panel, [data-testid*="comment"]') !== null;
+                            return !inEditor && inCommentUi;
+                        }
+                        """
+                    )
+                    if not is_safe:
+                        continue
+                    await target.click()
+                    await target.evaluate(
+                        """
+                        (el, value) => {
+                            el.focus();
+                            el.textContent = value;
+                            el.dispatchEvent(new InputEvent('input', { bubbles: true, data: value, inputType: 'insertText' }));
+                            el.dispatchEvent(new Event('change', { bubbles: true }));
+                        }
+                        """,
+                        comment_text,
+                    )
+                    filled = True
+                    break
+                except Exception:
+                    continue
+
+            if filled:
+                break
+            if count:
+                selector_stats.append(f"{selector} total={count} visible={visible_count}")
+
+    if not filled:
         if selector_stats:
             print("[editor] comment textarea not found; selectors:")
             for stat in selector_stats:
@@ -1051,8 +1202,11 @@ async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
     submit_selectors = [
         "button[type='submit']",
         ".review-panel-add-comment-buttons button.btn-primary",
+        ".review-panel button.btn-primary",
+        "div[role='dialog'] button.btn-primary",
         "button:has-text('Comment'):visible",
         "button:has-text('Post'):visible",
+        "button:has-text('Add comment'):visible",
         "[data-testid*='comment-submit']",
     ]
 

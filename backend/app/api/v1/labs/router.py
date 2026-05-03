@@ -54,6 +54,11 @@ def _agent_error_detail(exc: httpx.HTTPStatusError) -> str:
     return str(detail or data)
 
 
+def _clean_secret(value: str | None) -> str | None:
+    cleaned = (value or "").strip()
+    return cleaned or None
+
+
 # ---------------------------------------------------------------------------
 # Lab switching — author can navigate between their labs
 # ---------------------------------------------------------------------------
@@ -341,7 +346,7 @@ async def test_ai_settings(
     payload = {
         "ai_settings": {
             "provider": body.provider or saved["provider"],
-            "api_key": body.api_key or saved["api_key"],
+            "api_key": _clean_secret(body.api_key) or saved["api_key"],
             "endpoint_url": body.endpoint_url or saved["endpoint_url"],
             "model_name": body.model_name or saved["model_name"],
             "effort": body.effort or saved["effort"],

@@ -315,8 +315,9 @@ async def update_lab_ai_settings(
         lab.ai_endpoint_url = endpoint_url
         lab.ai_effort = effort.lower()
         lab.ai_system_instructions = additional_system_instructions
-        if api_key:
-            lab.ai_api_key = api_key
+        cleaned_api_key = (api_key or "").strip()
+        if cleaned_api_key:
+            lab.ai_api_key = cleaned_api_key
         await db.commit()
     return _normalize_ai_settings(lab)
 

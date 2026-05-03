@@ -204,7 +204,13 @@ async def ai_test(payload: AITestRequest) -> dict:
                 raise HTTPException(status_code=400, detail="Gemini returned an empty response.")
         except Exception as exc:
             msg = str(exc)
-            if "401" in msg or "403" in msg or "API key" in msg.lower():
+            msg_lower = msg.lower()
+            if (
+                "401" in msg
+                or "403" in msg
+                or "api key not valid" in msg_lower
+                or "invalid api key" in msg_lower
+            ):
                 raise HTTPException(status_code=400, detail="Invalid API Key")
             raise HTTPException(status_code=400, detail=msg)
         return {"ok": True}
