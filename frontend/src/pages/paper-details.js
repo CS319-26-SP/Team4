@@ -443,11 +443,8 @@ function stopAutoPoller() {
 function setMetadataStatus(text, color) {
   const el = document.getElementById("pd-metadata-status");
   if (!el) return;
-  const styles = STATUS_COLORS[color] || { bg: "var(--bg-secondary, #f8fafc)", text: "var(--text-primary)" };
-  el.textContent = text;
-  el.style.display = text ? "block" : "none";
-  el.style.background = styles.bg;
-  el.style.color = styles.text;
+  el.textContent = "";
+  el.style.display = "none";
 }
 
 function startAutoPoller(paper) {
