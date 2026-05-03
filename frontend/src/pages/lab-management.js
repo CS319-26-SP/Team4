@@ -735,17 +735,14 @@ function wireStaticHandlers() {
   evalAddForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const textInput = document.getElementById("lm-eval-new-question");
-    const scoreInput = document.getElementById("lm-eval-max-score");
     const msg = document.getElementById("lm-eval-msg");
     const text = textInput?.value.trim();
-    const score = parseInt(scoreInput?.value, 10) || 5;
     if (!text) return;
     const submitBtn = evalAddForm.querySelector("button[type=submit]");
     if (submitBtn) submitBtn.disabled = true;
     try {
-      await addLabEvaluationQuestion(text, score);
+      await addLabEvaluationQuestion(text, 5);
       if (textInput) textInput.value = "";
-      if (scoreInput) scoreInput.value = "5";
       await refreshEvalQuestions();
       if (msg) { msg.textContent = "Question added."; msg.className = "lm-settings-msg success"; msg.classList.remove("hidden"); setTimeout(() => msg.classList.add("hidden"), 2000); }
     } catch (err) {

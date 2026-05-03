@@ -54,6 +54,11 @@ export async function apiRequest(endpoint, options = {}) {
     throw new Error("Your session has expired. Please log in again.");
   }
 
+  // 204 No Content (DELETE, reset) — nothing to parse
+  if (response.status === 204) {
+    return {};
+  }
+
   if (!contentType.includes("application/json")) {
     if (!response.ok) throw new Error("Something went wrong");
     return {};

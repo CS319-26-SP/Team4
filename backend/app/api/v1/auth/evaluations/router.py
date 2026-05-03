@@ -123,16 +123,46 @@ async def list_evaluation_questions(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Return evaluation questions for the active lab (falls back to global defaults)."""
+    """Return evaluation questions for the active lab.
+
+    Bootstraps lab-specific questions from global defaults on first access so
+    that each lab's question set is fully isolated — changes to one lab never
+    affect another.
+    """
     if x_lab_id:
         lab_qs = (await db.execute(
             select(EvaluationQuestion)
             .where(EvaluationQuestion.lab_id == x_lab_id)
             .order_by(EvaluationQuestion.display_order)
         )).scalars().all()
+
         if lab_qs:
             return lab_qs
-    # Fall back to global defaults (lab_id IS NULL)
+
+        # Bootstrap: copy global defaults into this lab's own set
+        globals_ = (await db.execute(
+            select(EvaluationQuestion)
+            .where(EvaluationQuestion.lab_id.is_(None))
+            .order_by(EvaluationQuestion.display_order)
+        )).scalars().all()
+
+        for g in globals_:
+            db.add(EvaluationQuestion(
+                question_text=g.question_text,
+                max_score=g.max_score,
+                display_order=g.display_order,
+                lab_id=x_lab_id,
+            ))
+        await db.commit()
+
+        lab_qs = (await db.execute(
+            select(EvaluationQuestion)
+            .where(EvaluationQuestion.lab_id == x_lab_id)
+            .order_by(EvaluationQuestion.display_order)
+        )).scalars().all()
+        return lab_qs
+
+    # No lab context — return global defaults (admin or lab-less scenarios)
     result = await db.execute(
         select(EvaluationQuestion)
         .where(EvaluationQuestion.lab_id.is_(None))
@@ -150,21 +180,42 @@ async def get_lab_evaluation_questions(
     lab: Lab = Depends(get_current_director_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Return this lab's custom questions (or globals if none customized yet)."""
+    """Return this lab's custom questions, bootstrapping from global defaults on first call.
+
+    Bootstrapping ensures the coordinator always works with lab-owned rows so that
+    DELETE and POST can always find questions by (question_id, lab_id).
+    """
     lab_qs = (await db.execute(
         select(EvaluationQuestion)
         .where(EvaluationQuestion.lab_id == lab.lab_id)
         .order_by(EvaluationQuestion.display_order)
     )).scalars().all()
+
     if lab_qs:
         return lab_qs
-    # Return globals so coordinator can see what the defaults look like
-    result = await db.execute(
+
+    # First visit: copy global defaults into this lab's own set
+    globals_ = (await db.execute(
         select(EvaluationQuestion)
         .where(EvaluationQuestion.lab_id.is_(None))
         .order_by(EvaluationQuestion.display_order)
-    )
-    return result.scalars().all()
+    )).scalars().all()
+
+    for g in globals_:
+        db.add(EvaluationQuestion(
+            question_text=g.question_text,
+            max_score=g.max_score,
+            display_order=g.display_order,
+            lab_id=lab.lab_id,
+        ))
+    await db.commit()
+
+    lab_qs = (await db.execute(
+        select(EvaluationQuestion)
+        .where(EvaluationQuestion.lab_id == lab.lab_id)
+        .order_by(EvaluationQuestion.display_order)
+    )).scalars().all()
+    return lab_qs
 
 
 @router.post("/labs/evaluation-questions", response_model=QuestionOut, status_code=201)
