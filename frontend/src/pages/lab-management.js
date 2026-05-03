@@ -532,10 +532,8 @@ function renderInvites(invites) {
             <div class="lm-invite-meta">
               Uses: ${uses} · Expires: ${expires} · Created ${formatDate(inv.created_at)}
             </div>
-            <div class="lm-invite-url">${escapeHtml(inv.invite_url)}</div>
           </div>
           <div class="lm-invite-actions">
-            <button class="ld-btn secondary" type="button" data-copy-text="${escapeHtml(inv.invite_url)}">Copy link</button>
             <button class="ld-btn secondary" type="button" data-copy-text="${escapeHtml(inv.code)}">Copy code</button>
             <button class="ld-btn danger lm-revoke-btn" type="button" data-revoke-id="${escapeHtml(inv.id)}">Delete</button>
           </div>
@@ -800,9 +798,7 @@ function wireStaticHandlers() {
 
 function showCreatedModal(inv) {
   const codeEl = document.getElementById("lm-created-code");
-  const urlEl = document.getElementById("lm-created-url");
   if (codeEl) codeEl.textContent = inv.code;
-  if (urlEl) urlEl.value = inv.invite_url;
   openModal("lm-modal-created");
 }
 

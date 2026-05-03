@@ -660,27 +660,6 @@
             <span class="btn-spinner hidden"></span>
           </button>
 
-          <!-- SSO divider -->
-          <div class="auth-divider"><span>or</span></div>
-
-          <!-- SSO button -->
-          <button type="button" id="login-sso-btn" class="auth-btn sso-btn">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-            <span>Sign in with SSO</span>
-          </button>
         </form>
 
         <!-- ======= REGISTER FORM ======= -->
@@ -2349,13 +2328,8 @@
           <button class="lm-modal-close" type="button" data-join-close aria-label="Close">×</button>
           <h3>Join a Lab</h3>
           <p class="lm-modal-desc">
-            Use an invitation code from your coordinator, or paste an invite link.
+            Use an invitation code from your coordinator.
           </p>
-
-          <div class="join-tabs">
-            <button type="button" class="join-tab active" data-join-tab="code">Enter code</button>
-            <button type="button" class="join-tab" data-join-tab="link">Invite link</button>
-          </div>
 
           <div id="join-tab-code" class="join-tab-panel">
             <div class="form-group">
@@ -2372,25 +2346,6 @@
             </div>
             <div id="join-error" class="auth-error hidden"></div>
             <button id="join-by-code-btn" class="ld-btn lm-modal-submit" type="button">
-              Join lab
-            </button>
-          </div>
-
-          <div id="join-tab-link" class="join-tab-panel hidden">
-            <div class="form-group">
-              <label for="join-link-input">Invite link or token</label>
-              <div class="input-wrapper">
-                <input
-                  type="text"
-                  id="join-link-input"
-                  placeholder="https://...?join=..."
-                  autocomplete="off"
-                />
-              </div>
-            </div>
-            <div id="join-preview" class="join-preview hidden"></div>
-            <div id="join-error-link" class="auth-error hidden"></div>
-            <button id="join-by-token-btn" class="ld-btn lm-modal-submit" type="button">
               Join lab
             </button>
           </div>
@@ -3102,21 +3057,13 @@
               </button>
               <h3>Invitation Ready</h3>
               <p class="lm-modal-desc">
-                Share either the code or the link with the researcher you're inviting.
+                Share the code with the researcher you're inviting.
               </p>
 
               <label class="lm-field-label">Invitation code</label>
               <div class="lm-copy-row">
                 <code id="lm-created-code" class="lm-code-big">——</code>
                 <button type="button" class="ld-btn secondary" data-lm-copy="lm-created-code">
-                  Copy
-                </button>
-              </div>
-
-              <label class="lm-field-label" style="margin-top: 18px">Invitation link</label>
-              <div class="lm-copy-row">
-                <input id="lm-created-url" class="lm-url-input" type="text" readonly />
-                <button type="button" class="ld-btn secondary" data-lm-copy="lm-created-url">
                   Copy
                 </button>
               </div>
