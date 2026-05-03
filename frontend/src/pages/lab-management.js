@@ -35,6 +35,59 @@ const _memberCharts = new Map();
 let inited = false;
 let maxReviewCount = 7;
 let _aiSettings = null;
+let _membersSort = "name_asc";
+let _cachedMembers = [];
+
+function _sortMembers(members, mode) {
+  const arr = members.slice();
+  const cmpStr = (a, b) =>
+    String(a || "").localeCompare(String(b || ""), undefined, { sensitivity: "base" });
+  const joinedTs = (m) => (m.joined_at ? new Date(m.joined_at).getTime() || 0 : 0);
+  const roleRank = (m) =>
+    m.is_director ? 0 : m.member_type === "member" ? 1 : m.member_type === "guest" ? 2 : 3;
+  switch (mode) {
+    case "name_desc":
+      arr.sort((a, b) => cmpStr(b.full_name, a.full_name));
+      break;
+    case "joined_desc":
+      arr.sort((a, b) => joinedTs(b) - joinedTs(a));
+      break;
+    case "joined_asc":
+      arr.sort((a, b) => joinedTs(a) - joinedTs(b));
+      break;
+    case "published_desc":
+      arr.sort((a, b) => (b.published_papers_count ?? 0) - (a.published_papers_count ?? 0));
+      break;
+    case "published_asc":
+      arr.sort((a, b) => (a.published_papers_count ?? 0) - (b.published_papers_count ?? 0));
+      break;
+    case "workload_desc":
+      arr.sort((a, b) => (b.current_workload ?? 0) - (a.current_workload ?? 0));
+      break;
+    case "workload_asc":
+      arr.sort((a, b) => (a.current_workload ?? 0) - (b.current_workload ?? 0));
+      break;
+    case "role":
+      arr.sort((a, b) => roleRank(a) - roleRank(b) || cmpStr(a.full_name, b.full_name));
+      break;
+    case "name_asc":
+    default:
+      arr.sort((a, b) => cmpStr(a.full_name, b.full_name));
+      break;
+  }
+  return arr;
+}
+
+function _wireMembersSort() {
+  const sel = document.getElementById("lm-sort-select");
+  if (!sel || sel.dataset.wired === "1") return;
+  sel.dataset.wired = "1";
+  sel.value = _membersSort;
+  sel.addEventListener("change", () => {
+    _membersSort = sel.value;
+    renderMembers(_cachedMembers);
+  });
+}
 
 /**
  * Called by lab-director-dashboard.js every time the Lab Management section
@@ -205,7 +258,11 @@ function renderEvalQuestions(questions) {
         await deleteLabEvaluationQuestion(q.question_id);
         await refreshEvalQuestions();
       } catch (err) {
-        if (msg) { msg.textContent = err.message || "Failed to remove."; msg.className = "lm-settings-msg error"; msg.classList.remove("hidden"); }
+        if (msg) {
+          msg.textContent = err.message || "Failed to remove.";
+          msg.className = "lm-settings-msg error";
+          msg.classList.remove("hidden");
+        }
       }
     });
     list.appendChild(li);
@@ -222,12 +279,15 @@ function renderEvalQuestions(questions) {
  * @returns {void}
  */
 function syncLabInfoForm(lab) {
-  const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ""; };
-  set("lm-info-name",       lab.name);
+  const set = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val ?? "";
+  };
+  set("lm-info-name", lab.name);
   set("lm-info-university", lab.university);
   set("lm-info-department", lab.department);
-  set("lm-info-area",       lab.research_area);
-  set("lm-info-website",    lab.website);
+  set("lm-info-area", lab.research_area);
+  set("lm-info-website", lab.website);
 }
 
 /**
@@ -359,7 +419,7 @@ function _showAISettingsMsg(text, ok) {
 function renderStats(stats) {
   setText("lm-stat-members", stats.member_count ?? 0);
   setText("lm-stat-invites", stats.active_invitations ?? 0);
-  setText("lm-stat-papers",  stats.total_papers ?? 0);
+  setText("lm-stat-papers", stats.total_papers ?? 0);
   setText("lm-stat-reviews", stats.pending_reviews ?? 0);
 }
 
@@ -395,6 +455,9 @@ function _destroyMemberCharts() {
 }
 
 function renderMembers(members) {
+  _cachedMembers = members || [];
+  _wireMembersSort();
+
   const tbody = document.getElementById("lm-members-tbody");
   const empty = document.getElementById("lm-members-empty");
   if (!tbody) return;
@@ -407,6 +470,8 @@ function renderMembers(members) {
     return;
   }
   empty?.classList.add("hidden");
+
+  members = _sortMembers(members, _membersSort);
 
   tbody.innerHTML = members
     .map((m) => {
@@ -427,9 +492,10 @@ function renderMembers(members) {
         <td style="text-align:right;">
           <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;">
             <button class="lm-chart-toggle-btn" type="button" data-chart-uid="${uid}" title="View statistics">Stats ▾</button>
-            ${m.is_director
-              ? '<span class="lm-muted">—</span>'
-              : `<button class="ld-btn danger lm-remove-btn" type="button" data-remove-id="${uid}" data-remove-name="${escapeHtml(m.full_name ?? "")}">Remove</button>`
+            ${
+              m.is_director
+                ? '<span class="lm-muted">—</span>'
+                : `<button class="ld-btn danger lm-remove-btn" type="button" data-remove-id="${uid}" data-remove-name="${escapeHtml(m.full_name ?? "")}">Remove</button>`
             }
           </div>
         </td>
@@ -478,7 +544,8 @@ function renderMembers(members) {
       const id = sel.dataset.memberId;
       const name = sel.dataset.memberName;
       const newType = sel.value;
-      const prev = sel.querySelector("[selected]")?.value ?? (newType === "member" ? "guest" : "member");
+      const prev =
+        sel.querySelector("[selected]")?.value ?? (newType === "member" ? "guest" : "member");
       sel.disabled = true;
       try {
         await updateMemberType(id, newType);
@@ -535,11 +602,16 @@ async function _toggleMemberCharts(btn) {
 }
 
 function _chartTextColor() {
-  return getComputedStyle(document.documentElement).getPropertyValue("--text-secondary").trim() || "#64748b";
+  return (
+    getComputedStyle(document.documentElement).getPropertyValue("--text-secondary").trim() ||
+    "#64748b"
+  );
 }
 
 function _chartGridColor() {
-  return getComputedStyle(document.documentElement).getPropertyValue("--border-card").trim() || "#e2e8f0";
+  return (
+    getComputedStyle(document.documentElement).getPropertyValue("--border-card").trim() || "#e2e8f0"
+  );
 }
 
 function _renderChartError(canvas, msg) {
@@ -553,23 +625,28 @@ function _renderChartError(canvas, msg) {
 
 function _renderEvalTrendChart(canvas, data) {
   if (!canvas) return null;
-  if (!data.length) { _renderChartError(canvas, "No evaluations yet."); return null; }
+  if (!data.length) {
+    _renderChartError(canvas, "No evaluations yet.");
+    return null;
+  }
 
   return new Chart(canvas, {
     type: "line",
     data: {
       labels: data.map((d) => d.month),
-      datasets: [{
-        label: "Avg Score",
-        data: data.map((d) => d.avg_score),
-        borderColor: "#6366f1",
-        backgroundColor: "rgba(99,102,241,0.12)",
-        borderWidth: 2,
-        pointRadius: 4,
-        pointBackgroundColor: "#6366f1",
-        fill: true,
-        tension: 0.35,
-      }],
+      datasets: [
+        {
+          label: "Avg Score",
+          data: data.map((d) => d.avg_score),
+          borderColor: "#6366f1",
+          backgroundColor: "rgba(99,102,241,0.12)",
+          borderWidth: 2,
+          pointRadius: 4,
+          pointBackgroundColor: "#6366f1",
+          fill: true,
+          tension: 0.35,
+        },
+      ],
     },
     options: {
       responsive: true,
@@ -577,9 +654,14 @@ function _renderEvalTrendChart(canvas, data) {
       plugins: { legend: { display: false } },
       scales: {
         y: {
-          min: 0, max: 5,
+          min: 0,
+          max: 5,
           grid: { color: _chartGridColor() },
-          ticks: { color: _chartTextColor(), font: { size: 11, family: "Inter, sans-serif" }, stepSize: 1 },
+          ticks: {
+            color: _chartTextColor(),
+            font: { size: 11, family: "Inter, sans-serif" },
+            stepSize: 1,
+          },
         },
         x: {
           grid: { display: false },
@@ -592,20 +674,25 @@ function _renderEvalTrendChart(canvas, data) {
 
 function _renderActivityChart(canvas, data) {
   if (!canvas) return null;
-  if (!data.length) { _renderChartError(canvas, "No reviews submitted yet."); return null; }
+  if (!data.length) {
+    _renderChartError(canvas, "No reviews submitted yet.");
+    return null;
+  }
 
   return new Chart(canvas, {
     type: "bar",
     data: {
       labels: data.map((d) => d.month),
-      datasets: [{
-        label: "Reviews",
-        data: data.map((d) => d.count),
-        backgroundColor: "rgba(34,197,94,0.7)",
-        borderColor: "rgba(34,197,94,1)",
-        borderWidth: 1,
-        borderRadius: 4,
-      }],
+      datasets: [
+        {
+          label: "Reviews",
+          data: data.map((d) => d.count),
+          backgroundColor: "rgba(34,197,94,0.7)",
+          borderColor: "rgba(34,197,94,1)",
+          borderWidth: 1,
+          borderRadius: 4,
+        },
+      ],
     },
     options: {
       responsive: true,
@@ -615,7 +702,12 @@ function _renderActivityChart(canvas, data) {
         y: {
           beginAtZero: true,
           grid: { color: _chartGridColor() },
-          ticks: { color: _chartTextColor(), font: { size: 11, family: "Inter, sans-serif" }, stepSize: 1, precision: 0 },
+          ticks: {
+            color: _chartTextColor(),
+            font: { size: 11, family: "Inter, sans-serif" },
+            stepSize: 1,
+            precision: 0,
+          },
         },
         x: {
           grid: { display: false },
@@ -674,7 +766,12 @@ function renderInvites(invites) {
   });
   list.querySelectorAll(".lm-revoke-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      if (!confirm("Revoke this invitation? Anyone still holding the code or link won't be able to use it.")) return;
+      if (
+        !confirm(
+          "Revoke this invitation? Anyone still holding the code or link won't be able to use it."
+        )
+      )
+        return;
       btn.disabled = true;
       try {
         await revokeInvitation(btn.dataset.revokeId);
@@ -703,7 +800,9 @@ function wireStaticHandlers() {
   document.getElementById("lm-member-type-toggle")?.addEventListener("click", (e) => {
     const btn = e.target.closest(".lm-type-opt");
     if (!btn) return;
-    document.querySelectorAll("#lm-member-type-toggle .lm-type-opt").forEach((b) => b.classList.remove("active"));
+    document
+      .querySelectorAll("#lm-member-type-toggle .lm-type-opt")
+      .forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     document.getElementById("lm-member-type").value = btn.dataset.value;
   });
@@ -780,20 +879,23 @@ function wireStaticHandlers() {
   let _labInfoSnapshot = {};
   const _snapLabInfo = () => {
     _labInfoSnapshot = {
-      name:       document.getElementById("lm-info-name")?.value ?? "",
+      name: document.getElementById("lm-info-name")?.value ?? "",
       university: document.getElementById("lm-info-university")?.value ?? "",
       department: document.getElementById("lm-info-department")?.value ?? "",
-      area:       document.getElementById("lm-info-area")?.value ?? "",
-      website:    document.getElementById("lm-info-website")?.value ?? "",
+      area: document.getElementById("lm-info-area")?.value ?? "",
+      website: document.getElementById("lm-info-website")?.value ?? "",
     };
   };
   const _restoreLabInfo = () => {
-    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-    set("lm-info-name",       _labInfoSnapshot.name);
+    const set = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = v;
+    };
+    set("lm-info-name", _labInfoSnapshot.name);
     set("lm-info-university", _labInfoSnapshot.university);
     set("lm-info-department", _labInfoSnapshot.department);
-    set("lm-info-area",       _labInfoSnapshot.area);
-    set("lm-info-website",    _labInfoSnapshot.website);
+    set("lm-info-area", _labInfoSnapshot.area);
+    set("lm-info-website", _labInfoSnapshot.website);
   };
 
   document.getElementById("lm-info-edit-btn")?.addEventListener("click", () => {
@@ -816,18 +918,26 @@ function wireStaticHandlers() {
     if (saveBtn) saveBtn.disabled = true;
     try {
       const updated = await updateLabInfo({
-        name:          document.getElementById("lm-info-name")?.value.trim() || null,
-        university:    document.getElementById("lm-info-university")?.value.trim() || null,
-        department:    document.getElementById("lm-info-department")?.value.trim() || null,
+        name: document.getElementById("lm-info-name")?.value.trim() || null,
+        university: document.getElementById("lm-info-university")?.value.trim() || null,
+        department: document.getElementById("lm-info-department")?.value.trim() || null,
         research_area: document.getElementById("lm-info-area")?.value.trim() || null,
-        website:       document.getElementById("lm-info-website")?.value.trim() || null,
+        website: document.getElementById("lm-info-website")?.value.trim() || null,
       });
       syncLabInfoForm(updated);
       if (labInfoForm) labInfoForm.dataset.editing = "false";
-      if (msg) { msg.textContent = "Lab information updated."; msg.className = "lm-settings-msg success"; msg.classList.remove("hidden"); }
+      if (msg) {
+        msg.textContent = "Lab information updated.";
+        msg.className = "lm-settings-msg success";
+        msg.classList.remove("hidden");
+      }
       setTimeout(() => msg?.classList.add("hidden"), 2500);
     } catch (err) {
-      if (msg) { msg.textContent = err.message || "Failed to save."; msg.className = "lm-settings-msg error"; msg.classList.remove("hidden"); }
+      if (msg) {
+        msg.textContent = err.message || "Failed to save.";
+        msg.className = "lm-settings-msg error";
+        msg.classList.remove("hidden");
+      }
     } finally {
       if (saveBtn) saveBtn.disabled = false;
     }
@@ -844,11 +954,19 @@ function wireStaticHandlers() {
     try {
       const res = await updateLabSettings({ max_review_count: val });
       maxReviewCount = res.max_review_count ?? val;
-      if (msg) { msg.textContent = "Saved."; msg.className = "lm-settings-msg success"; msg.classList.remove("hidden"); }
+      if (msg) {
+        msg.textContent = "Saved.";
+        msg.className = "lm-settings-msg success";
+        msg.classList.remove("hidden");
+      }
       setTimeout(() => msg?.classList.add("hidden"), 2000);
       await refreshMembers();
     } catch (err) {
-      if (msg) { msg.textContent = err.message || "Failed to save."; msg.className = "lm-settings-msg error"; msg.classList.remove("hidden"); }
+      if (msg) {
+        msg.textContent = err.message || "Failed to save.";
+        msg.className = "lm-settings-msg error";
+        msg.classList.remove("hidden");
+      }
     } finally {
       if (saveBtn) saveBtn.disabled = false;
     }
@@ -867,23 +985,46 @@ function wireStaticHandlers() {
       await addLabEvaluationQuestion(text, 5);
       if (textInput) textInput.value = "";
       await refreshEvalQuestions();
-      if (msg) { msg.textContent = "Question added."; msg.className = "lm-settings-msg success"; msg.classList.remove("hidden"); setTimeout(() => msg.classList.add("hidden"), 2000); }
+      if (msg) {
+        msg.textContent = "Question added.";
+        msg.className = "lm-settings-msg success";
+        msg.classList.remove("hidden");
+        setTimeout(() => msg.classList.add("hidden"), 2000);
+      }
     } catch (err) {
-      if (msg) { msg.textContent = err.message || "Failed to add."; msg.className = "lm-settings-msg error"; msg.classList.remove("hidden"); }
+      if (msg) {
+        msg.textContent = err.message || "Failed to add.";
+        msg.className = "lm-settings-msg error";
+        msg.classList.remove("hidden");
+      }
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
   });
 
   document.getElementById("lm-eval-reset-btn")?.addEventListener("click", async () => {
-    if (!confirm("Reset evaluation questions to global defaults? This will remove all custom questions.")) return;
+    if (
+      !confirm(
+        "Reset evaluation questions to global defaults? This will remove all custom questions."
+      )
+    )
+      return;
     const msg = document.getElementById("lm-eval-msg");
     try {
       await resetLabEvaluationQuestions();
       await refreshEvalQuestions();
-      if (msg) { msg.textContent = "Questions reset to defaults."; msg.className = "lm-settings-msg success"; msg.classList.remove("hidden"); setTimeout(() => msg.classList.add("hidden"), 2500); }
+      if (msg) {
+        msg.textContent = "Questions reset to defaults.";
+        msg.className = "lm-settings-msg success";
+        msg.classList.remove("hidden");
+        setTimeout(() => msg.classList.add("hidden"), 2500);
+      }
     } catch (err) {
-      if (msg) { msg.textContent = err.message || "Failed to reset."; msg.className = "lm-settings-msg error"; msg.classList.remove("hidden"); }
+      if (msg) {
+        msg.textContent = err.message || "Failed to reset.";
+        msg.className = "lm-settings-msg error";
+        msg.classList.remove("hidden");
+      }
     }
   });
 
@@ -934,7 +1075,9 @@ function copyToClipboard(text, btn) {
     if (!btn) return;
     const original = btn.textContent;
     btn.textContent = "Copied!";
-    setTimeout(() => { btn.textContent = original; }, 1200);
+    setTimeout(() => {
+      btn.textContent = original;
+    }, 1200);
   });
 }
 

@@ -775,7 +775,69 @@ function _paperStatusLabel(status) {
   return _PAPER_STATUS_LABELS[status] || (status || "Draft").replace(/_/g, " ");
 }
 
+let _labPapersSort = "submitted_desc";
+let _cachedLabPapers = [];
+
+function _activeReviewerCount(p) {
+  const reviewers = p.reviewers || [];
+  const v = p.version;
+  return reviewers.filter((r) => r.status !== "declined" && (r.paper_version || "earlier") === v)
+    .length;
+}
+
+function _sortLabPapers(papers, mode) {
+  const arr = papers.slice();
+  const cmpStr = (a, b) =>
+    String(a || "").localeCompare(String(b || ""), undefined, { sensitivity: "base" });
+  const tsOf = (p) => (p.submittedAt ? new Date(p.submittedAt).getTime() || 0 : 0);
+  switch (mode) {
+    case "submitted_asc":
+      arr.sort((a, b) => tsOf(a) - tsOf(b));
+      break;
+    case "title_asc":
+      arr.sort((a, b) => cmpStr(a.title, b.title));
+      break;
+    case "title_desc":
+      arr.sort((a, b) => cmpStr(b.title, a.title));
+      break;
+    case "author_asc":
+      arr.sort((a, b) => cmpStr(a.authorName, b.authorName));
+      break;
+    case "author_desc":
+      arr.sort((a, b) => cmpStr(b.authorName, a.authorName));
+      break;
+    case "status":
+      arr.sort((a, b) => cmpStr(_paperStatusLabel(a.status), _paperStatusLabel(b.status)));
+      break;
+    case "reviewers_desc":
+      arr.sort((a, b) => _activeReviewerCount(b) - _activeReviewerCount(a));
+      break;
+    case "reviewers_asc":
+      arr.sort((a, b) => _activeReviewerCount(a) - _activeReviewerCount(b));
+      break;
+    case "submitted_desc":
+    default:
+      arr.sort((a, b) => tsOf(b) - tsOf(a));
+      break;
+  }
+  return arr;
+}
+
+function _wireLabPapersSort() {
+  const sel = document.getElementById("ld-papers-sort-select");
+  if (!sel || sel.dataset.wired === "1") return;
+  sel.dataset.wired = "1";
+  sel.value = _labPapersSort;
+  sel.addEventListener("change", () => {
+    _labPapersSort = sel.value;
+    renderLabPapers(_cachedLabPapers);
+  });
+}
+
 function renderLabPapers(papers) {
+  _cachedLabPapers = papers || [];
+  _wireLabPapersSort();
+
   const list = document.getElementById("ld-papers-list");
   const empty = document.getElementById("ld-papers-empty");
   if (!list) return;
@@ -787,6 +849,8 @@ function renderLabPapers(papers) {
   }
 
   empty?.classList.add("hidden");
+
+  papers = _sortLabPapers(papers, _labPapersSort);
 
   const _reviewerStatusLabel = (s) => (s || "").replace(/_/g, " ");
   const _reviewerStatusCls = (s) => {
@@ -965,8 +1029,14 @@ function initProfile(user, lab, charts) {
   if (statGrid) {
     const totalMembers = (charts?.workload || []).length;
     const activeReviews = (charts?.workload || []).reduce((s, m) => s + (m.workload || 0), 0);
-    const publishedPapers = (charts?.total_papers || []).reduce((s, m) => s + (m.published || 0), 0);
-    const completedReviews = (charts?.total_papers || []).reduce((s, m) => s + (m.review_done || 0), 0);
+    const publishedPapers = (charts?.total_papers || []).reduce(
+      (s, m) => s + (m.published || 0),
+      0
+    );
+    const completedReviews = (charts?.total_papers || []).reduce(
+      (s, m) => s + (m.review_done || 0),
+      0
+    );
 
     const statItems = [
       { label: "Total Members", value: totalMembers, sub: "Lab researchers" },
@@ -1305,7 +1375,10 @@ function initThemeToggle() {
   const btn = document.getElementById("ld-theme-toggle");
   if (btn) {
     _syncThemeIcons();
-    btn.addEventListener("click", () => { toggleTheme(); _syncThemeIcons(); });
+    btn.addEventListener("click", () => {
+      toggleTheme();
+      _syncThemeIcons();
+    });
   }
 }
 
