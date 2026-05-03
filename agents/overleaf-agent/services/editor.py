@@ -789,68 +789,6 @@ async def _click_first_visible(page: Page, selectors: list[str], timeout_ms: int
     return False
 
 
-def _comment_probe_snippet(comment_text: str) -> str:
-    return " ".join((comment_text or "").split())[:120]
-
-
-async def _count_visible_comment_occurrences(page: Page, comment_text: str) -> int:
-    probe = _comment_probe_snippet(comment_text)
-    if not probe:
-        return 0
-
-    try:
-        return int(
-            await page.evaluate(
-                """
-                (probe) => {
-                    const haystack = (document.body?.innerText || '').replace(/\\s+/g, ' ').toLowerCase();
-                    const needle = (probe || '').replace(/\\s+/g, ' ').toLowerCase().trim();
-                    if (!needle) return 0;
-
-                    let count = 0;
-                    let index = 0;
-                    while (true) {
-                        index = haystack.indexOf(needle, index);
-                        if (index === -1) break;
-                        count += 1;
-                        index += needle.length;
-                    }
-                    return count;
-                }
-                """,
-                probe,
-            )
-        )
-    except Exception:
-        return 0
-
-
-async def _wait_for_comment_confirmation(
-    page: Page,
-    comment_text: str,
-    *,
-    previous_count: int,
-    timeout_ms: int = 5000,
-) -> bool:
-    probe = _comment_probe_snippet(comment_text)
-    if not probe:
-        return False
-
-    deadline = timeout_ms
-    interval = 250
-    elapsed = 0
-
-    while elapsed <= deadline:
-        composer_open = await _is_comment_composer_open(page)
-        visible_count = await _count_visible_comment_occurrences(page, comment_text)
-        if not composer_open and visible_count > previous_count:
-            return True
-        await page.wait_for_timeout(interval)
-        elapsed += interval
-
-    return False
-
-
 async def _is_comment_composer_open(page: Page) -> bool:
     composer_selectors = [
         "textarea.review-panel-add-comment-textarea",
@@ -871,6 +809,17 @@ async def _is_comment_composer_open(page: Page) -> bool:
         except Exception:
             continue
 
+    return False
+
+
+async def _wait_for_composer_to_close(page: Page, timeout_ms: int = 3000) -> bool:
+    elapsed = 0
+    interval = 200
+    while elapsed <= timeout_ms:
+        if not await _is_comment_composer_open(page):
+            return True
+        await page.wait_for_timeout(interval)
+        elapsed += interval
     return False
 
 
@@ -1045,7 +994,6 @@ async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
         "[data-testid*='comment' i] textarea",
     ]
 
-    previous_visible_count = await _count_visible_comment_occurrences(page, comment_text)
     filled = False
     selector_stats: list[str] = []
     for selector in text_input_selectors:
@@ -1110,26 +1058,13 @@ async def _submit_overleaf_comment(page: Page, comment_text: str) -> bool:
 
     if await _click_first_visible(page, submit_selectors):
         await page.wait_for_timeout(700)
-        confirmed = await _wait_for_comment_confirmation(
-            page,
-            comment_text,
-            previous_count=previous_visible_count,
-        )
-        if not confirmed:
-            print("[editor] submit action did not produce a visible comment")
-        return confirmed
+        return await _wait_for_composer_to_close(page)
 
     for shortcut in ["Meta+Enter", "Control+Enter"]:
         try:
             await page.keyboard.press(shortcut)
             await page.wait_for_timeout(500)
-            confirmed = await _wait_for_comment_confirmation(
-                page,
-                comment_text,
-                previous_count=previous_visible_count,
-            )
-            if confirmed:
-                return True
+            return await _wait_for_composer_to_close(page)
         except Exception:
             continue
 

@@ -5,11 +5,13 @@ let _empiricalPollTimer = null;
 let _referencePollTimer = null;
 let _autoPoller = null;
 let _venueAbort = null;
+let _referenceAutoStartedPaperId = null;
 
 export async function showPaperDetails(paperId) {
   stopAutoPoller();
   stopEmpiricalPolling();
   stopReferencePolling();
+  _referenceAutoStartedPaperId = null;
   if (_venueAbort) { _venueAbort.abort(); _venueAbort = null; }
 
   // Save the currently active section to know where to return
@@ -238,6 +240,26 @@ function startReferencePolling({ paperId, previousSignature = null, buttonEl = n
   _referencePollTimer = setInterval(tick, 15000);
 }
 
+async function autoStartReferenceCheck(paperId, findings, buttonEl = null) {
+  if (_referenceAutoStartedPaperId === paperId) return;
+  _referenceAutoStartedPaperId = paperId;
+
+  const previousSignature = signature(findings);
+  const currentRunBtn = document.getElementById("pd-ref-run-btn");
+  if (currentRunBtn) currentRunBtn.disabled = true;
+  setRefStatus("Status: Starting…", "blue", { disableRun: true });
+
+  try {
+    await triggerReferenceCheck(paperId);
+    setRefStatus("Status: Running…", "blue", { disableRun: true });
+    startReferencePolling({ paperId, previousSignature, buttonEl: currentRunBtn || buttonEl || null });
+  } catch (err) {
+    _referenceAutoStartedPaperId = null;
+    if (currentRunBtn) currentRunBtn.disabled = false;
+    setRefStatus(`Status: Failed to start — ${err.message || "unknown error"}`, "red", { disableRun: false });
+  }
+}
+
 function setRefStatus(text, color, { disableRun = false } = {}) {
   const el = document.getElementById("pd-ref-status-inline");
   if (!el) return;
@@ -263,6 +285,7 @@ function renderReferenceFindings(findings, hasOverleaf, paperId) {
 
   if (!hasOverleaf) {
     stopReferencePolling();
+    _referenceAutoStartedPaperId = null;
     if (statusEl) statusEl.style.display = "none";
     cardEl.style.display = "none";
     return;
@@ -291,19 +314,22 @@ function renderReferenceFindings(findings, hasOverleaf, paperId) {
     });
   }
 
+  if (!Array.isArray(findings) || findings.length === 0) {
+    void autoStartReferenceCheck(paperId, findings, runBtn || null);
+  }
+
   if (!Array.isArray(findings)) {
     if (warningEl) warningEl.style.display = "none";
     const emptyEl = document.createElement("p");
     const statusText = statusEl?.textContent || "";
     if (/Status:\s*(Queued|Running)/i.test(statusText)) {
       emptyEl.textContent = "Status: Running…";
-      if (runBtn) runBtn.disabled = true;
     } else {
       emptyEl.textContent = "Not run yet. Click Re-run to start.";
     }
     emptyEl.style.cssText = "color:var(--text-secondary); font-size:.875rem; margin:0;";
     listEl.appendChild(emptyEl);
-    if (!/Status:\s*(Queued|Running)/i.test(statusText)) {
+    if (!/Status:\s*(Queued|Running|Starting)/i.test(statusText)) {
       setRefStatus("Status: Not run", "blue", { disableRun: false });
     }
     return;
@@ -424,7 +450,7 @@ function startAutoPoller(paper) {
   // Initial status banners — sequential phrasing
   if (metaNeedsUpdate) setMetadataStatus("Extracting metadata from Overleaf…", "blue");
   if (!empDone) setEmpiricalStatus(metaDone ? "Status: Running…" : "Status: Queued…", "blue", { disableRun: true });
-  if (!refDone) setRefStatus(empDone ? "Status: Running…" : "Status: Queued…", "blue", { disableRun: true });
+  if (!refDone) setRefStatus(empDone ? "Status: Running…" : "Status: Queued…", "blue", { disableRun: false });
 
   const tick = async () => {
     if (Date.now() - startedAt > 5 * 60 * 1000) { stopAutoPoller(); return; }
@@ -450,7 +476,7 @@ function startAutoPoller(paper) {
         empDone = true;
         setEmpiricalStatus("Status: Completed.", "green", { disableRun: false });
         renderEmpiricalCheck(p.empirical_check_results, !!p.overleaf_link, p.paper_id);
-        if (!refDone) setRefStatus("Status: Running…", "blue", { disableRun: true });
+        if (!refDone) setRefStatus("Status: Running…", "blue", { disableRun: false });
       }
 
       // Phase 3 — reference (shown as running only after SIGSOFT done)
