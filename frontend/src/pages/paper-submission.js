@@ -6,6 +6,8 @@ import { createPaper, updatePaperStatus } from "./papers.js";
 import { getCurrentUser, resubmitPaper, uploadFeedbackFile } from "../services/lab-api.js";
 
 const _AGENT_BASE = import.meta.env.VITE_AGENT_BASE ?? "http://localhost:8001";
+const OVERLEAF_PROJECT_URL_RE =
+  /^https?:\/\/([a-z0-9-]+\.)*overleaf\.com\/(?:(?:project|read|docs|articles)\/[A-Za-z0-9]+|[A-Za-z0-9]+)(?:[/?#].*)?$/i;
 
 let inited = false;
 let venuesCache = null;
@@ -312,8 +314,11 @@ async function fetchFromOverleaf() {
   const urlInput = document.getElementById("sp-overleaf");
   const url = urlInput?.value.trim();
   if (!url) return;
-  if (!url.startsWith("https://www.overleaf.com/")) {
-    setFetchStatus("Must be a valid Overleaf URL (https://www.overleaf.com/...).", "var(--color-error, #e53)");
+  if (!OVERLEAF_PROJECT_URL_RE.test(url)) {
+    setFetchStatus(
+      "Must be a valid Overleaf link.",
+      "var(--color-error, #e53)"
+    );
     return;
   }
 
@@ -364,7 +369,7 @@ async function fetchFromOverleaf() {
       filled ? "var(--color-success, #16a34a)" : "var(--text-secondary)"
     );
   } catch {
-    setFetchStatus("Could not fetch metadata. Check the URL or try again later.", "var(--color-error, #e53)");
+    setFetchStatus("", "");
   } finally {
     if (urlInput) urlInput.disabled = false;
   }
@@ -382,8 +387,8 @@ function readFormPayload() {
 
   const overleaf_link = document.getElementById("sp-overleaf").value.trim();
   if (!overleaf_link) throw new Error("Overleaf link is required");
-  if (!/^https?:\/\/([a-z0-9-]+\.)*overleaf\.com\//i.test(overleaf_link)) {
-    throw new Error("Please enter a valid Overleaf URL (https://www.overleaf.com/...)");
+  if (!OVERLEAF_PROJECT_URL_RE.test(overleaf_link)) {
+    throw new Error("Please enter a valid Overleaf link");
   }
 
   const keywordsRaw = document.getElementById("sp-keywords").value.trim();

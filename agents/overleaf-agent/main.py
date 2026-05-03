@@ -84,6 +84,9 @@ async def _job_worker_loop() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    pruned = await job_manager.prune_terminal_jobs()
+    if pruned:
+        logger.info("[job-worker] pruned %d old terminal jobs", pruned)
     recovered = await job_manager.recover_stale_running_jobs()
     if recovered:
         logger.info("[job-worker] recovered %d stale running jobs", recovered)

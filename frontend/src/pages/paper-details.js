@@ -319,10 +319,20 @@ function renderReferenceFindings(findings, hasOverleaf, paperId) {
     return;
   }
 
-  const failCount = findings.filter((f) => f.status === "hallucinated").length;
+  const failCount = findings.filter((f) => {
+    const status = (f.status || "").toLowerCase();
+    return status === "hallucinated" || status === "invalid";
+  }).length;
+  const unverifiedCount = findings.filter((f) => (f.status || "").toLowerCase() === "unverified").length;
   if (warningEl) {
     if (failCount > 0) {
-      warningEl.textContent = `${failCount} reference(s) could not be verified on Crossref.`;
+      warningEl.textContent =
+        unverifiedCount > 0
+          ? `${failCount} reference(s) failed Crossref verification. ${unverifiedCount} reference(s) could not be verified yet due to Crossref rate limits or temporary issues.`
+          : `${failCount} reference(s) could not be verified on Crossref.`;
+      warningEl.style.display = "block";
+    } else if (unverifiedCount > 0) {
+      warningEl.textContent = `${unverifiedCount} reference(s) could not be verified yet due to Crossref rate limits or temporary issues.`;
       warningEl.style.display = "block";
     } else {
       warningEl.style.display = "none";
@@ -343,6 +353,7 @@ function renderReferenceFindings(findings, hasOverleaf, paperId) {
     const statusNorm = (finding.status || "hallucinated").toUpperCase();
     const statusMapped =
       statusNorm === "VERIFIED" || statusNorm === "VALID" ? "PASS" :
+      statusNorm === "UNVERIFIED" ? "UNCERTAIN" :
       statusNorm === "HALLUCINATED" || statusNorm === "INVALID" ? "FAIL" : "FAIL";
     const badge = makeStatusBadge(statusMapped);
 

@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import shutil
 from pathlib import Path
 from uuid import UUID
@@ -24,6 +25,10 @@ from app.utils.email import (
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+OVERLEAF_PROJECT_URL_RE = re.compile(
+    r"^https?://([a-z0-9-]+\.)*overleaf\.com/(?:(?:project|read|docs|articles)/[A-Za-z0-9]+|[A-Za-z0-9]+)(?:[/?#].*)?$",
+    re.IGNORECASE,
+)
 
 
 async def _fill_paper_from_overleaf(paper_id: UUID, overleaf_url: str) -> None:
@@ -77,12 +82,15 @@ async def _run_empirical_check(paper_id: UUID, overleaf_url: str) -> None:
     """Background task: call agent /empirical-check and store results in DB."""
     agent_url = f"{settings.overleaf_agent_url}/api/v1/empirical-check"
     try:
-        async with httpx.AsyncClient(timeout=600.0) as client:
+        # SIGSOFT checks can run for longer than a typical request because they
+        # evaluate multiple standards across several LLM batches.
+        timeout = httpx.Timeout(connect=10.0, read=1800.0, write=30.0, pool=30.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(agent_url, json={"overleaf_url": overleaf_url})
             resp.raise_for_status()
             data = resp.json()
     except Exception as exc:
-        logger.warning("empirical-check failed for paper %s: %s", paper_id, exc)
+        logger.warning("empirical-check failed for paper %s: %r", paper_id, exc)
         return
     results = data.get("results")
     if results is None:
@@ -247,6 +255,26 @@ def _paper_out(paper: Paper, coauthors: list, *, requirements_link: str | None =
     )
 
 
+def _validate_overleaf_project_url(overleaf_url: str | None) -> str | None:
+    if overleaf_url is None:
+        return None
+
+    cleaned = overleaf_url.strip()
+    if not cleaned:
+        return None
+
+    if not OVERLEAF_PROJECT_URL_RE.match(cleaned):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "A valid Overleaf project link is required "
+                "(for example https://www.overleaf.com/project/...)."
+            ),
+        )
+
+    return cleaned
+
+
 # ---------------------------------------------------------------------------
 # Upload safety helpers
 # ---------------------------------------------------------------------------
@@ -312,10 +340,11 @@ async def prefetch_metadata(
     """Call the agent's quick-metadata endpoint synchronously and return the result.
     Used by the submission form to pre-fill fields before the paper is created.
     """
+    overleaf_url = _validate_overleaf_project_url(payload.overleaf_url)
     agent_url = f"{settings.overleaf_agent_url}/api/v1/quick-metadata"
     try:
         async with httpx.AsyncClient(timeout=120.0) as client:
-            resp = await client.post(agent_url, json={"overleaf_url": payload.overleaf_url})
+            resp = await client.post(agent_url, json={"overleaf_url": overleaf_url})
             resp.raise_for_status()
             data = resp.json()
     except Exception as exc:
@@ -420,6 +449,8 @@ async def create_paper(
             detail="You must join a lab before submitting a paper",
         )
 
+    payload.overleaf_link = _validate_overleaf_project_url(payload.overleaf_link)
+
     if payload.overleaf_link:
         existing = await db.execute(
             select(Paper.paper_id).where(
@@ -502,6 +533,9 @@ async def update_paper(
 
     if current_user.user_id not in paper.author_ids:
         raise HTTPException(status_code=403, detail="Not authorized to edit this paper")
+
+    if "overleaf_link" in payload.model_fields_set:
+        payload.overleaf_link = _validate_overleaf_project_url(payload.overleaf_link)
 
     previous_overleaf_link = paper.overleaf_link
     update_data = payload.dict(exclude_unset=True)
@@ -795,6 +829,9 @@ async def resubmit_paper(
 
     if paper.status != "rejected":
         raise HTTPException(status_code=400, detail="Only rejected papers can be resubmitted")
+
+    if "overleaf_link" in payload.model_fields_set:
+        payload.overleaf_link = _validate_overleaf_project_url(payload.overleaf_link)
 
     new_venue_id = payload.venue_id
     if new_venue_id is not None and paper.venue_id is not None and new_venue_id == paper.venue_id:

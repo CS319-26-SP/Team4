@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
 import re
 from dataclasses import dataclass
 
-import httpx
 from rapidfuzz import fuzz
 
-from core.config import settings
 from models.schemas import ReferenceCheck
+from services.crossref_client import CrossrefLookupResult, crossref_client, search_bibliographic
 
 
 @dataclass
@@ -71,21 +69,22 @@ def _author_surname(author: str) -> str:
     return author.strip().split()[-1].lower() if author.strip() else ""
 
 
-async def _crossref_lookup(client: httpx.AsyncClient, ref: ParsedRef) -> dict | None:
+async def _crossref_lookup(client, ref: ParsedRef) -> CrossrefLookupResult:
     if not ref.title:
-        return None
-    params = {"query.bibliographic": ref.title, "rows": 3}
-    try:
-        resp = await client.get("https://api.crossref.org/works", params=params, timeout=15.0)
-        resp.raise_for_status()
-        items = resp.json().get("message", {}).get("items", [])
-        return items[0] if items else None
-    except (httpx.HTTPError, ValueError):
-        return None
+        return CrossrefLookupResult(status="not_found")
+    return await search_bibliographic(client, ref.title, rows=3)
 
 
-def _evaluate_match(ref: ParsedRef, hit: dict | None) -> ReferenceCheck:
-    if hit is None:
+def _evaluate_match(ref: ParsedRef, lookup: CrossrefLookupResult) -> ReferenceCheck:
+    if lookup.status == "unverified":
+        return ReferenceCheck(
+            citation_key=ref.citation_key,
+            raw_entry=ref.raw[:300],
+            status="unverified",
+            reason=lookup.reason,
+        )
+
+    if lookup.status != "ok" or lookup.item is None:
         return ReferenceCheck(
             citation_key=ref.citation_key,
             raw_entry=ref.raw[:300],
@@ -93,6 +92,7 @@ def _evaluate_match(ref: ParsedRef, hit: dict | None) -> ReferenceCheck:
             reason="No Crossref result for this title",
         )
 
+    hit = lookup.item
     hit_title = " ".join(hit.get("title") or []).strip()
     title_score = fuzz.ratio((ref.title or "").lower(), hit_title.lower()) if hit_title else 0
     if title_score < 85:
@@ -143,33 +143,18 @@ def _evaluate_match(ref: ParsedRef, hit: dict | None) -> ReferenceCheck:
 
 
 async def validate_references(refs: list[ParsedRef]) -> list[ReferenceCheck]:
-    """Validate a list of refs against Crossref. On any network failure, mark all unverified."""
+    """Validate a list of refs against Crossref."""
     if not refs:
         return []
 
-    contact = settings.crossref_user_agent_email or settings.overleaf_email or "noreply@example.com"
-    user_agent = f"OverleafReviewAgent/1.0 (mailto:{contact})"
-    headers = {"User-Agent": user_agent}
-
-    async with httpx.AsyncClient(headers=headers) as client:
-        try:
-            ping = await client.get("https://api.crossref.org/works?rows=0", timeout=10.0)
-            ping.raise_for_status()
-        except (httpx.HTTPError, ValueError):
-            return [
-                ReferenceCheck(
-                    citation_key=r.citation_key,
-                    raw_entry=r.raw[:300],
-                    status="unverified",
-                    reason="Crossref unreachable; skipping validation",
-                )
-                for r in refs
-            ]
-
+    cache: dict[str, CrossrefLookupResult] = {}
+    async with crossref_client() as client:
         results: list[ReferenceCheck] = []
-        for chunk_start in range(0, len(refs), 5):
-            chunk = refs[chunk_start : chunk_start + 5]
-            hits = await asyncio.gather(*(_crossref_lookup(client, r) for r in chunk))
-            for ref, hit in zip(chunk, hits):
-                results.append(_evaluate_match(ref, hit))
+        for ref in refs:
+            cache_key = ref.title or ref.raw
+            lookup = cache.get(cache_key)
+            if lookup is None:
+                lookup = await _crossref_lookup(client, ref)
+                cache[cache_key] = lookup
+            results.append(_evaluate_match(ref, lookup))
         return results

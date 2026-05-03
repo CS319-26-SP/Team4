@@ -232,6 +232,14 @@ async def get_submission(submission_id: str) -> dict:
     return await get_job(submission_id)
 
 
+@router.delete("/jobs/{job_id}")
+async def delete_job(job_id: str) -> dict:
+    deleted = await job_manager.delete_job(job_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Completed/failed job not found")
+    return {"job_id": job_id, "deleted": True}
+
+
 @router.delete("/jobs/{job_id}/comments")
 async def delete_job_comments(job_id: str) -> dict:
     data = await job_manager.get_job(job_id)

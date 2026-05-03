@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from core.db import coerce_record, get_pool
@@ -216,6 +217,36 @@ class JobManager:
                 uuid.UUID(job_id),
             )
         return position
+
+    async def delete_job(self, job_id: str) -> bool:
+        try:
+            job_uuid = uuid.UUID(job_id)
+        except ValueError:
+            return False
+        pool = get_pool()
+        async with pool.acquire() as connection:
+            result = await connection.execute(
+                """
+                DELETE FROM overleaf_agent_jobs
+                WHERE job_id = $1
+                  AND status IN ('completed', 'failed')
+                """,
+                job_uuid,
+            )
+        return int(result.split()[-1]) > 0
+
+    async def prune_terminal_jobs(self, *, older_than_hours: int = 24) -> int:
+        pool = get_pool()
+        async with pool.acquire() as connection:
+            result = await connection.execute(
+                """
+                DELETE FROM overleaf_agent_jobs
+                WHERE status IN ('completed', 'failed')
+                  AND COALESCE(completed_at, created_at) < now() - $1::interval
+                """,
+                timedelta(hours=older_than_hours),
+            )
+        return int(result.split()[-1])
 
 
 job_manager = JobManager()

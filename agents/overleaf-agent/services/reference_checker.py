@@ -1,30 +1,9 @@
 import asyncio
 import re
-import time
 from difflib import SequenceMatcher
 
-import httpx
-
 from models.schemas import ReferenceFinding
-
-
-CRX_BASE_URL = "https://api.crossref.org/works"
-
-# ---------------------------------------------------------------------------
-# Crossref rate limiter — max 10 requests/second (shared across all jobs)
-# ---------------------------------------------------------------------------
-_crx_lock = asyncio.Lock()
-_crx_last_call: float = 0.0
-_CRX_MIN_INTERVAL = 0.1  # 1 / 10 req/s
-
-
-async def _crx_throttle() -> None:
-    global _crx_last_call
-    async with _crx_lock:
-        gap = _crx_last_call + _CRX_MIN_INTERVAL - time.monotonic()
-        if gap > 0:
-            await asyncio.sleep(gap)
-        _crx_last_call = time.monotonic()
+from services.crossref_client import CrossrefLookupResult, crossref_client, lookup_work_by_doi, search_bibliographic
 
 
 def _strip_latex(text: str) -> str:
@@ -126,33 +105,6 @@ def _extract_bib_doi(body: str) -> str | None:
 # Crossref lookups
 # ---------------------------------------------------------------------------
 
-async def _lookup_by_doi(client: httpx.AsyncClient, doi: str) -> dict | None:
-    """Direct DOI lookup — most reliable, no similarity scoring needed."""
-    await _crx_throttle()
-    try:
-        response = await client.get(f"{CRX_BASE_URL}/{doi.strip()}")
-        if response.status_code == 200:
-            return response.json().get("message")
-        return None
-    except Exception:
-        return None
-
-
-async def _search_crossref(client: httpx.AsyncClient, query: str) -> dict | None:
-    await _crx_throttle()
-    response = await client.get(
-        CRX_BASE_URL,
-        params={
-            "query.bibliographic": query,
-            "rows": 5,
-        },
-    )
-    response.raise_for_status()
-    data = response.json()
-    items = data.get("message", {}).get("items", [])
-    return items[0] if items else None
-
-
 def _normalize(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
 
@@ -175,7 +127,7 @@ async def check_references(latex_text: str, bib_text: str = "") -> list[Referenc
     if not entries:
         return []
 
-    cache: dict[str, dict | None] = {}
+    cache: dict[str, CrossrefLookupResult] = {}
     findings: list[ReferenceFinding] = [None] * len(entries)  # type: ignore[list-item]
 
     async def _check_one(idx: int, citation_key: str | None, raw_entry: str) -> None:
@@ -190,8 +142,9 @@ async def check_references(latex_text: str, bib_text: str = "") -> list[Referenc
 
         # DOI direct lookup — bypass similarity scoring entirely
         if doi:
-            matched = await _lookup_by_doi(client, doi)
-            if matched:
+            result = await lookup_work_by_doi(client, doi)
+            if result.status == "ok":
+                matched = result.item or {}
                 matched_title_list = matched.get("title", [])
                 findings[idx] = ReferenceFinding(
                     raw_entry=cleaned_entry,
@@ -203,6 +156,15 @@ async def check_references(latex_text: str, bib_text: str = "") -> list[Referenc
                     status="verified",
                     confidence=1.0,
                     reason="DOI verified directly via Crossref.",
+                )
+            elif result.status == "unverified":
+                findings[idx] = ReferenceFinding(
+                    raw_entry=cleaned_entry,
+                    citation_key=citation_key,
+                    extracted_title=extracted_title,
+                    status="unverified",
+                    confidence=0.0,
+                    reason=result.reason,
                 )
             else:
                 findings[idx] = ReferenceFinding(
@@ -229,23 +191,24 @@ async def check_references(latex_text: str, bib_text: str = "") -> list[Referenc
             return
 
         if query in cache:
-            matched = cache[query]
+            result = cache[query]
         else:
-            try:
-                matched = await _search_crossref(client, query)
-            except Exception as exc:
-                findings[idx] = ReferenceFinding(
-                    raw_entry=cleaned_entry,
-                    citation_key=citation_key,
-                    extracted_title=extracted_title,
-                    status="hallucinated",
-                    confidence=0.0,
-                    reason=f"Crossref lookup failed: {exc}",
-                )
-                return
-            cache[query] = matched
+            result = await search_bibliographic(client, query)
+            cache[query] = result
 
-        if not matched:
+        if result.status == "unverified":
+            findings[idx] = ReferenceFinding(
+                raw_entry=cleaned_entry,
+                citation_key=citation_key,
+                extracted_title=extracted_title,
+                status="unverified",
+                confidence=0.0,
+                reason=result.reason,
+            )
+            return
+
+        matched = result.item
+        if result.status != "ok" or not matched:
             findings[idx] = ReferenceFinding(
                 raw_entry=cleaned_entry,
                 citation_key=citation_key,
@@ -299,7 +262,7 @@ async def check_references(latex_text: str, bib_text: str = "") -> list[Referenc
                 reason="Crossref returned no match or a weak match.",
             )
 
-    async with httpx.AsyncClient(timeout=15.0, headers={"User-Agent": "r2r-agent/1.0"}) as client:
+    async with crossref_client() as client:
         await asyncio.gather(
             *(_check_one(i, citation_key, raw_entry) for i, (citation_key, raw_entry) in enumerate(entries))
         )
