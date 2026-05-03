@@ -1607,7 +1607,7 @@ async function openEvalModal(paperId, paperTitle) {
              ${pending.map((r) => `<option value="${r.reviewer_id}">${escapeHtml(r.reviewer_name)}</option>`).join("")}
            </select>
          </div>`
-        : `<div style="margin-bottom:16px;padding:10px 14px;background:var(--bg-page);border:1px solid var(--border-subtle);border-radius:8px;font-size:.9rem;color:var(--text-secondary);">
+        : `<div style="margin-bottom:16px;padding:10px 14px;background:var(--surface-secondary,#f8fafc);border-radius:8px;font-size:.9rem;color:var(--text-secondary);">
            Evaluating: <strong style="color:var(--text-primary);">${escapeHtml(pending[0].reviewer_name)}</strong>
          </div>`;
 
