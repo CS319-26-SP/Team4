@@ -9,6 +9,10 @@ from app.core.dependencies import get_current_user
 from app.models.lab import Lab, LabDirector, LabMember
 from app.models.user import User
 
+# The app is lab-scoped: the frontend sends one active lab ID per request,
+# and these dependencies turn that header into an already-authorized Lab
+# object for downstream route handlers.
+
 
 async def get_active_lab(
     x_lab_id: str | None = Header(default=None, alias="X-Lab-Id"),
@@ -34,6 +38,8 @@ async def get_active_lab(
             detail="X-Lab-Id must be a valid UUID",
         )
 
+    # Resolve and authorize in one query so all callers can trust that the
+    # returned lab is one the current user already belongs to.
     stmt = (
         select(Lab)
         .join(LabMember, LabMember.lab_id == Lab.lab_id)
@@ -63,6 +69,7 @@ async def get_active_non_guest_member(
         LabMember.user_id == user.user_id,
     )
     member = (await db.execute(stmt)).scalar_one_or_none()
+    # Guest is a membership-level restriction, not a global user role.
     if member is not None and member.member_type == "guest":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -79,6 +86,8 @@ async def get_current_director_lab(
     """Same as get_active_lab, but also asserts the caller is this lab's
     director. Use this on endpoints that mutate lab state (invitations,
     member removal, etc.)."""
+    # Director authority is represented by LabDirector rows so a user can be
+    # director in one lab and a normal member in another.
     stmt = select(LabDirector).where(
         LabDirector.lab_id == lab.lab_id,
         LabDirector.user_id == user.user_id,

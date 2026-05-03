@@ -16,8 +16,15 @@ DEFAULT_PROGRESS = {
     "comments_failed": 0,
 }
 
+# Queue rules:
+# - only one job runs at a time
+# - duplicate submissions for the same URL reuse the active job
+# - terminal jobs remain queryable until explicit cleanup/pruning
+
 
 class JobManager:
+    """Persistence layer for the durable Overleaf review job queue."""
+
     async def create_or_reuse_job(
         self,
         *,
@@ -26,12 +33,16 @@ class JobManager:
         advanced_comments: bool,
         ai_settings: Any | None,
     ) -> tuple[dict[str, Any], bool]:
+        """Insert a queued job unless the same URL already has an active one."""
+
         pool = get_pool()
         ai_settings_json = ai_settings
         if hasattr(ai_settings, "model_dump"):
             ai_settings_json = ai_settings.model_dump(mode="json")
         async with pool.acquire() as connection:
             async with connection.transaction():
+                # Lock any existing active row first so concurrent submissions
+                # cannot both conclude that they should create a new job.
                 existing = await connection.fetchrow(
                     """
                     SELECT *
@@ -72,6 +83,8 @@ class JobManager:
                     advanced_comments,
                 )
                 if not created:
+                    # Another process may have inserted the active row after
+                    # the initial SELECT but before this INSERT completed.
                     existing = await connection.fetchrow(
                         """
                         SELECT *
@@ -89,9 +102,13 @@ class JobManager:
         return dict(created), False
 
     async def claim_next_job(self) -> dict[str, Any] | None:
+        """Mark the oldest queued job as running when the worker is idle."""
+
         pool = get_pool()
         async with pool.acquire() as connection:
             async with connection.transaction():
+                # Serial execution keeps browser automation and progress
+                # reporting predictable, and simplifies crash recovery.
                 await connection.execute(
                     "LOCK TABLE overleaf_agent_jobs IN SHARE ROW EXCLUSIVE MODE"
                 )
@@ -124,6 +141,8 @@ class JobManager:
         return coerce_record(claimed)
 
     async def recover_stale_running_jobs(self) -> int:
+        """Requeue jobs that were left running by a crashed worker."""
+
         pool = get_pool()
         async with pool.acquire() as connection:
             result = await connection.execute(
@@ -136,6 +155,8 @@ class JobManager:
         return int(result.split()[-1])
 
     async def get_job(self, job_id: str) -> dict[str, Any] | None:
+        """Fetch one job by ID, returning None for malformed UUIDs."""
+
         try:
             job_uuid = uuid.UUID(job_id)
         except ValueError:
@@ -149,6 +170,8 @@ class JobManager:
         return coerce_record(row)
 
     async def update_job(self, job_id: str, updates: dict[str, Any]) -> None:
+        """Update a job's whitelisted fields and stamp terminal completion."""
+
         if not updates:
             return
         allowed = {
@@ -182,6 +205,8 @@ class JobManager:
             )
 
     async def update_progress(self, job_id: str, progress_updates: dict[str, Any]) -> None:
+        """Merge partial progress fields into the stored JSON progress blob."""
+
         job = await self.get_job(job_id)
         if not job:
             return
@@ -196,6 +221,8 @@ class JobManager:
             )
 
     async def get_queue_position(self, job_id: str) -> int | None:
+        """Return 0 for running jobs, a 1-based position for queued jobs."""
+
         job = await self.get_job(job_id)
         if not job:
             return None
@@ -219,6 +246,8 @@ class JobManager:
         return position
 
     async def delete_job(self, job_id: str) -> bool:
+        """Delete a terminal job only; queued/running jobs are protected."""
+
         try:
             job_uuid = uuid.UUID(job_id)
         except ValueError:
@@ -236,6 +265,8 @@ class JobManager:
         return int(result.split()[-1]) > 0
 
     async def prune_terminal_jobs(self, *, older_than_hours: int = 24) -> int:
+        """Remove old completed/failed jobs to keep the queue table bounded."""
+
         pool = get_pool()
         async with pool.acquire() as connection:
             result = await connection.execute(
