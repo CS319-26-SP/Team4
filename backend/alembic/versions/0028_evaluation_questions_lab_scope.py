@@ -16,11 +16,18 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "evaluation_questions",
-        sa.Column("lab_id", UUID(as_uuid=True), sa.ForeignKey("labs.lab_id", ondelete="CASCADE"), nullable=True),
-    )
-    op.create_index("idx_eval_questions_lab", "evaluation_questions", ["lab_id"])
+    from sqlalchemy.engine.reflection import Inspector
+    bind = op.get_bind()
+    inspector = Inspector.from_engine(bind)
+    existing_cols = [c["name"] for c in inspector.get_columns("evaluation_questions")]
+    if "lab_id" not in existing_cols:
+        op.add_column(
+            "evaluation_questions",
+            sa.Column("lab_id", UUID(as_uuid=True), sa.ForeignKey("labs.lab_id", ondelete="CASCADE"), nullable=True),
+        )
+    existing_indexes = [i["name"] for i in inspector.get_indexes("evaluation_questions")]
+    if "idx_eval_questions_lab" not in existing_indexes:
+        op.create_index("idx_eval_questions_lab", "evaluation_questions", ["lab_id"])
 
     # Re-seed 10 global defaults (lab_id = NULL) in case table is empty
     op.execute("""
