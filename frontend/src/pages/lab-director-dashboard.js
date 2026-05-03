@@ -1075,6 +1075,8 @@ function _syncThemeIcons() {
   const isDark = currentTheme() === "dark";
   document.getElementById("st-icon-sun")?.classList.toggle("hidden", isDark);
   document.getElementById("st-icon-moon")?.classList.toggle("hidden", !isDark);
+  document.getElementById("ld-icon-sun")?.classList.toggle("hidden", isDark);
+  document.getElementById("ld-icon-moon")?.classList.toggle("hidden", !isDark);
   const label = document.getElementById("st-theme-label");
   if (label) label.textContent = isDark ? "Switch to Light" : "Switch to Dark";
 }
@@ -1302,13 +1304,8 @@ function initThemeToggle() {
   // Wire up the topbar theme toggle for the LD dashboard
   const btn = document.getElementById("ld-theme-toggle");
   if (btn) {
-    const syncIcons = () => {
-      const isDark = currentTheme() === "dark";
-      document.getElementById("ld-icon-sun")?.classList.toggle("hidden", isDark);
-      document.getElementById("ld-icon-moon")?.classList.toggle("hidden", !isDark);
-    };
-    syncIcons();
-    btn.addEventListener("click", () => { toggleTheme(); syncIcons(); });
+    _syncThemeIcons();
+    btn.addEventListener("click", () => { toggleTheme(); _syncThemeIcons(); });
   }
 }
 
