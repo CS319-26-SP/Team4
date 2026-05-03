@@ -3,16 +3,23 @@
 // ---------------------------------------------------------------------------
 import { forgotPassword, resetPassword } from "../services/auth.js";
 
+let _forgotCtrl = null;
+let _resetCtrl = null;
+
 // ── Forgot Password ─────────────────────────────────────────────────────────
 
 export function initForgotPasswordPage({ onBack }) {
+  _forgotCtrl?.abort();
+  _forgotCtrl = new AbortController();
+  const { signal } = _forgotCtrl;
+
   const form = document.getElementById("forgot-pw-form");
   const alert = document.getElementById("forgot-pw-alert");
   const backBtn = document.getElementById("forgot-pw-back");
 
   if (!form) return;
 
-  backBtn?.addEventListener("click", () => onBack?.());
+  backBtn?.addEventListener("click", () => onBack?.(), { signal });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -41,12 +48,16 @@ export function initForgotPasswordPage({ onBack }) {
     } finally {
       _setLoading(btn, false);
     }
-  });
+  }, { signal });
 }
 
 // ── Reset Password ──────────────────────────────────────────────────────────
 
 export function initResetPasswordPage({ token, onSuccess }) {
+  _resetCtrl?.abort();
+  _resetCtrl = new AbortController();
+  const { signal } = _resetCtrl;
+
   const form = document.getElementById("reset-pw-form");
   const alert = document.getElementById("reset-pw-alert");
 
@@ -85,7 +96,7 @@ export function initResetPasswordPage({ token, onSuccess }) {
     } finally {
       _setLoading(btn, false);
     }
-  });
+  }, { signal });
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

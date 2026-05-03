@@ -26,6 +26,7 @@ import { showSelectLabPage }          from "./pages/select-lab.js";
 import { initVerifyEmailPage }        from "./pages/verify-email.js";
 import { showAdminPage }              from "./pages/admin.js";
 import { initForgotPasswordPage, initResetPasswordPage } from "./pages/forgot-password.js";
+import { showCheckEmailScreen } from "./pages/check-email.js";
 
 // Services
 import { isAuthenticated, clearToken } from "./services/auth.js";
@@ -132,10 +133,10 @@ initRegisterForm((info = {}) => {
         "Lab request submitted. An administrator will review it shortly. " +
           "You'll receive a verification email once your request is approved."
     );
+    switchTab("login");
   } else {
-    showSuccess("Account created! You can now log in.");
+    showCheckEmailScreen(info.email || "");
   }
-  switchTab("login");
 });
 
 // If an invite token is parked but the user isn't authenticated yet, jump

@@ -74,7 +74,7 @@ export function initRegisterForm(onRegisterSuccess) {
           website,
           notes,
         });
-        onRegisterSuccess({ mode: "coordinator", detail: result?.detail });
+        onRegisterSuccess({ mode: "coordinator", email, detail: result?.detail });
       } catch (err) {
         showError(err.message);
       } finally {
@@ -87,7 +87,7 @@ export function initRegisterForm(onRegisterSuccess) {
     setLoading(btn, true);
     try {
       await registerAuthor({ full_name, email, password });
-      onRegisterSuccess({ mode: "author" });
+      onRegisterSuccess({ mode: "author", email });
     } catch (err) {
       showError(err.message);
     } finally {
