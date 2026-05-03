@@ -619,6 +619,29 @@ export async function submitEvaluation(paperId, { reviewer_id, scores, comments 
   });
 }
 
+/** GET /auth/labs/evaluation-questions — coordinator */
+export async function getLabEvaluationQuestions() {
+  return apiRequest("/auth/labs/evaluation-questions");
+}
+
+/** POST /auth/labs/evaluation-questions — coordinator */
+export async function addLabEvaluationQuestion(question_text, max_score = 5) {
+  return apiRequest("/auth/labs/evaluation-questions", {
+    method: "POST",
+    body: JSON.stringify({ question_text, max_score }),
+  });
+}
+
+/** DELETE /auth/labs/evaluation-questions/{id} — coordinator */
+export async function deleteLabEvaluationQuestion(questionId) {
+  return apiRequest(`/auth/labs/evaluation-questions/${questionId}`, { method: "DELETE" });
+}
+
+/** POST /auth/labs/evaluation-questions/reset — coordinator */
+export async function resetLabEvaluationQuestions() {
+  return apiRequest("/auth/labs/evaluation-questions/reset", { method: "POST" });
+}
+
 // ─── Serialization ────────────────────────────────────────────────────────
 
 function serializeInvitation(inv) {

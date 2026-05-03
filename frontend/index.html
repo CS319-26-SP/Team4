@@ -220,12 +220,21 @@
                 <div class="form-row-2col">
                   <div class="form-group">
                     <label>Department / Faculty</label>
-                    <input
-                      type="text"
-                      id="req-department"
-                      placeholder="e.g. Computer Engineering"
-                      required
-                    />
+                    <div class="uni-combo" id="req-dept-combo-wrap">
+                      <input
+                        type="text"
+                        id="req-department"
+                        placeholder="e.g. Computer Engineering"
+                        autocomplete="off"
+                        required
+                      />
+                      <ul
+                        class="uni-dropdown hidden"
+                        id="req-dept-dropdown"
+                        role="listbox"
+                        aria-label="Department suggestions"
+                      ></ul>
+                    </div>
                   </div>
                   <div class="form-group">
                     <label>Lab Name</label>
@@ -901,12 +910,21 @@
             <div class="form-row-2col">
               <div class="form-group">
                 <label for="reg-coord-department">Department / Faculty</label>
-                <div class="input-wrapper">
-                  <input
-                    type="text"
-                    id="reg-coord-department"
-                    placeholder="e.g. Computer Engineering"
-                  />
+                <div class="uni-combo" id="reg-dept-combo-wrap">
+                  <div class="input-wrapper">
+                    <input
+                      type="text"
+                      id="reg-coord-department"
+                      placeholder="e.g. Computer Engineering"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <ul
+                    class="uni-dropdown hidden"
+                    id="reg-dept-dropdown"
+                    role="listbox"
+                    aria-label="Department suggestions"
+                  ></ul>
                 </div>
               </div>
               <div class="form-group">
@@ -2631,19 +2649,37 @@
                   </div>
                   <div class="form-group">
                     <label for="lm-info-university">University / Institution</label>
-                    <input
-                      type="text"
-                      id="lm-info-university"
-                      placeholder="e.g. Bilkent University"
-                    />
+                    <div class="uni-combo" id="lm-uni-combo-wrap">
+                      <input
+                        type="text"
+                        id="lm-info-university"
+                        placeholder="e.g. Bilkent University"
+                        autocomplete="off"
+                      />
+                      <ul
+                        class="uni-dropdown hidden"
+                        id="lm-uni-dropdown"
+                        role="listbox"
+                        aria-label="University suggestions"
+                      ></ul>
+                    </div>
                   </div>
                   <div class="form-group">
                     <label for="lm-info-department">Department / Faculty</label>
-                    <input
-                      type="text"
-                      id="lm-info-department"
-                      placeholder="e.g. Computer Engineering"
-                    />
+                    <div class="uni-combo" id="lm-dept-combo-wrap">
+                      <input
+                        type="text"
+                        id="lm-info-department"
+                        placeholder="e.g. Computer Engineering"
+                        autocomplete="off"
+                      />
+                      <ul
+                        class="uni-dropdown hidden"
+                        id="lm-dept-dropdown"
+                        role="listbox"
+                        aria-label="Department suggestions"
+                      ></ul>
+                    </div>
                   </div>
                   <div class="form-group">
                     <label for="lm-info-area">Primary Research Area</label>
@@ -2697,6 +2733,38 @@
                 </div>
                 <div id="lm-settings-msg" class="lm-settings-msg hidden"></div>
               </form>
+            </div>
+
+            <!-- Evaluation Questions card -->
+            <div class="ld-subsection ld-card" id="lm-eval-questions-section">
+              <div class="lm-subsection-header">
+                <h3 class="ld-subsection-title">Reviewer Evaluation Questions</h3>
+                <button id="lm-eval-reset-btn" class="ld-btn secondary" type="button">
+                  Reset to Defaults
+                </button>
+              </div>
+              <p class="lm-settings-hint" style="margin-bottom: 1rem;">
+                Authors use these questions to evaluate reviewers after a review is completed. Customize them for your lab, or reset to the global defaults.
+              </p>
+              <ol id="lm-eval-questions-list" class="lm-eval-questions-list"></ol>
+              <div id="lm-eval-questions-empty" class="ld-empty hidden">No questions yet.</div>
+              <form id="lm-eval-add-form" class="lm-eval-add-form" style="margin-top: 1rem;">
+                <div class="form-group" style="flex: 1;">
+                  <label for="lm-eval-new-question">New Question</label>
+                  <input
+                    type="text"
+                    id="lm-eval-new-question"
+                    placeholder="e.g. Was the feedback constructive?"
+                    maxlength="300"
+                  />
+                </div>
+                <div class="form-group" style="width: 100px;">
+                  <label for="lm-eval-max-score">Max Score</label>
+                  <input type="number" id="lm-eval-max-score" min="1" max="10" value="5" class="lm-settings-input" />
+                </div>
+                <button type="submit" class="ld-btn" style="align-self: flex-end;">Add Question</button>
+              </form>
+              <div id="lm-eval-msg" class="lm-settings-msg hidden" style="margin-top: 0.5rem;"></div>
             </div>
 
             <!-- Invitations card -->
