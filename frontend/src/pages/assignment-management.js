@@ -497,7 +497,7 @@ function renderAssigned(papers) {
         <div class="am-decline-info">
           ${r.decline_reason ? `<span class="am-decline-label">Reason:</span> ${esc(r.decline_reason)}` : ""}
           ${r.decline_comments ? `<span class="am-decline-label" style="margin-left:10px;">Comments:</span> ${esc(r.decline_comments)}` : ""}
-          <button class="btn btn-chip btn-chip-orange am-force-assign-btn" data-id="${r.assignment_id}" style="margin-left:12px;font-size:.72rem;padding:2px 10px;">Force Assign</button>
+          <button class="btn btn-chip btn-chip-orange am-force-assign-btn" data-id="${r.assignment_id}" style="margin-left:12px;">Force Assign</button>
         </div>`
             : "";
           return `

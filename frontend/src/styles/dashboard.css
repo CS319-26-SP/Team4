@@ -1169,10 +1169,10 @@ button.pdd-lab-item.active .pdd-lab-item-role {
 .btn-chip:active { transform: scale(0.96); }
 .btn-chip:hover { opacity: .85; }
 
-/* Smaller chips inside assignment-management rows */
+/* Slightly compact chips inside assignment-management rows */
 .am-row-btns .btn-chip {
-  padding: 2px 9px;
-  font-size: .7rem;
+  padding: 5px 13px;
+  font-size: .78rem;
 }
 
 /* slate-blue — View */
