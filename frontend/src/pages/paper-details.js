@@ -6,6 +6,7 @@ let _referencePollTimer = null;
 let _autoPoller = null;
 let _venueAbort = null;
 let _referenceAutoStartedPaperId = null;
+let _paperDetailsPreviousParent = null;
 
 export async function showPaperDetails(paperId) {
   stopAutoPoller();
@@ -24,11 +25,19 @@ export async function showPaperDetails(paperId) {
   }
 
   // section-paper-details lives inside #dashboard-page. If the director page
-  // is currently visible, swap containers so the section is actually shown.
+  // is currently visible, move the section into it instead of swapping
+  // containers — swapping would expose the author/reviewer sidebar & header.
   const ldPage = document.getElementById("lab-director-page");
   const dashPage = document.getElementById("dashboard-page");
+  const paperSection = document.getElementById("section-paper-details");
+
   if (ldPage && !ldPage.classList.contains("hidden")) {
-    ldPage.classList.add("hidden");
+    const ldMain = ldPage.querySelector(".dash-content");
+    if (ldMain && paperSection && paperSection.parentNode !== ldMain) {
+      _paperDetailsPreviousParent = paperSection.parentNode;
+      ldMain.appendChild(paperSection);
+    }
+  } else {
     dashPage?.classList.remove("hidden");
   }
 
@@ -862,6 +871,12 @@ function goBack() {
   if (goingToDirector && ldPage) {
     dashPage?.classList.add("hidden");
     ldPage.classList.remove("hidden");
+    // Restore section-paper-details to its original home inside #dashboard-page
+    const paperSection = document.getElementById("section-paper-details");
+    if (paperSection && _paperDetailsPreviousParent) {
+      _paperDetailsPreviousParent.appendChild(paperSection);
+      _paperDetailsPreviousParent = null;
+    }
   }
 
   if (target) {
