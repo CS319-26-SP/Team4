@@ -237,6 +237,7 @@ function ensureResubmitChrome() {
       <div class="form-field">
         <span class="form-label">AI Venue Recommendation</span>
         <button type="button" id="sp-ai-rec-btn" class="btn btn-secondary" style="width:auto;">✨ Suggest venues</button>
+        <div id="sp-ai-rec-results" class="hidden" style="margin-top:10px;"></div>
       </div>
       <div class="form-field">
         <span class="form-label">Venue revision/rejection feedback</span>
@@ -248,17 +249,7 @@ function ensureResubmitChrome() {
   // Insert at top of form
   form.insertBefore(wrap, form.firstChild);
 
-  document.getElementById("sp-ai-rec-btn")?.addEventListener("click", () => {
-    const btn = document.getElementById("sp-ai-rec-btn");
-    if (!btn) return;
-    btn.disabled = true;
-    const orig = btn.textContent;
-    btn.textContent = "Coming soon…";
-    setTimeout(() => {
-      btn.textContent = orig;
-      btn.disabled = false;
-    }, 1500);
-  });
+  document.getElementById("sp-ai-rec-btn")?.addEventListener("click", handleAiRecommend);
 
   document.getElementById("sp-feedback-pdf")?.addEventListener("change", (e) => {
     const file = e.target.files?.[0] || null;
@@ -278,6 +269,144 @@ function updateResubmitChrome() {
   if (v) v.textContent = resubmitNextVersion;
   const submitBtn = document.getElementById("sp-submit");
   if (submitBtn) submitBtn.textContent = resubmitMode ? "Resubmit Paper" : "Submit for Review";
+}
+
+// ── AI Venue Recommendation ──────────────────────────────────────────────────
+
+function _renderRecs(recs, container) {
+  if (!recs.length) {
+    container.innerHTML = `<p style="color:var(--text-secondary);font-size:.82rem;">No venues available to recommend.</p>`;
+    container.classList.remove("hidden");
+    return;
+  }
+  const medals = ["🥇", "🥈", "🥉"];
+  container.innerHTML = recs
+    .map(
+      (r, i) => `
+    <div style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;background:var(--bg-page);border:1px solid var(--border-subtle);border-radius:8px;margin-bottom:8px;">
+      <span style="font-size:1.1rem;min-width:22px;">${medals[i] || "▸"}</span>
+      <div style="flex:1;min-width:0;">
+        <div style="font-weight:600;font-size:.87rem;">${escHtml(r.name)}</div>
+        <div style="font-size:.8rem;color:var(--text-secondary);margin-top:2px;">${escHtml(r.reason)}</div>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm ai-rec-select" data-venue-id="${escAttr(r.venue_id)}" style="white-space:nowrap;font-size:.8rem;">Select</button>
+    </div>`
+    )
+    .join("");
+  container.classList.remove("hidden");
+  container.querySelectorAll(".ai-rec-select").forEach((selectBtn) => {
+    selectBtn.addEventListener("click", () => {
+      const venueSelect = document.getElementById("sp-venue");
+      if (venueSelect) venueSelect.value = selectBtn.dataset.venueId;
+      container.classList.add("hidden");
+    });
+  });
+}
+
+function _localRankVenues(venues, { title, abstract, subject_area, keywords }) {
+  const haystack = [title, abstract, subject_area, ...(keywords || [])]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  const scored = venues.map((v) => {
+    const needle = `${v.name} ${v.type || ""}`.toLowerCase();
+    const words = needle.split(/\W+/).filter((w) => w.length > 2);
+    const score = words.reduce((s, w) => s + (haystack.includes(w) ? 1 : 0), 0);
+    return { venue_id: String(v.venue_id), name: v.name, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  return scored.slice(0, 3).map((v) => ({
+    venue_id: v.venue_id,
+    name: v.name,
+    reason: v.score > 0
+      ? "Matches keywords or subject area in the paper details."
+      : "Listed in your lab — consider checking its scope.",
+  }));
+}
+
+async function handleAiRecommend() {
+  const btn = document.getElementById("sp-ai-rec-btn");
+  const resultsEl = document.getElementById("sp-ai-rec-results");
+  if (!btn) return;
+
+  btn.disabled = true;
+  btn.textContent = "Analyzing…";
+
+  try {
+    const venues = (venuesCache || []).filter((v) => {
+      if (!resubmitExcludeVenueId) return true;
+      return String(v.venue_id) !== String(resubmitExcludeVenueId);
+    });
+
+    if (!venues.length) {
+      if (resultsEl) {
+        resultsEl.innerHTML = `<p style="color:var(--text-secondary);font-size:.82rem;">No venues available to recommend.</p>`;
+        resultsEl.classList.remove("hidden");
+      }
+      return;
+    }
+
+    const title = document.getElementById("sp-title")?.value.trim() || null;
+    const abstract = document.getElementById("sp-desc")?.value.trim() || null;
+    const subject_area = document.getElementById("sp-subject")?.value.trim() || null;
+    const keywordsRaw = document.getElementById("sp-keywords")?.value.trim() || "";
+    const keywords = keywordsRaw ? keywordsRaw.split(",").map((k) => k.trim()).filter(Boolean) : [];
+
+    const resp = await fetch(`${_AGENT_BASE}/api/v1/venue-recommend`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title,
+        abstract,
+        subject_area,
+        keywords,
+        venues: venues.map((v) => ({
+          venue_id: String(v.venue_id),
+          name: v.name,
+          type: v.type || null,
+          link: v.link || null,
+        })),
+      }),
+    });
+
+    if (!resp.ok) throw new Error(`Agent responded with ${resp.status}`);
+    const data = await resp.json();
+    let recs = data.recommendations || [];
+
+    if (!resultsEl) return;
+
+    if (!recs.length) {
+      // AI service unavailable or returned nothing — rank locally
+      recs = _localRankVenues(venues, { title, abstract, subject_area, keywords });
+    }
+
+    if (resultsEl) _renderRecs(recs, resultsEl);
+  } catch {
+    // Agent unreachable — fall back to local ranking
+    const resultsDiv = document.getElementById("sp-ai-rec-results");
+    if (!resultsDiv) return;
+    try {
+      const venues = (venuesCache || []).filter((v) => {
+        if (!resubmitExcludeVenueId) return true;
+        return String(v.venue_id) !== String(resubmitExcludeVenueId);
+      });
+      const title = document.getElementById("sp-title")?.value.trim() || null;
+      const abstract = document.getElementById("sp-desc")?.value.trim() || null;
+      const subject_area = document.getElementById("sp-subject")?.value.trim() || null;
+      const keywordsRaw = document.getElementById("sp-keywords")?.value.trim() || "";
+      const keywords = keywordsRaw ? keywordsRaw.split(",").map((k) => k.trim()).filter(Boolean) : [];
+      const recs = _localRankVenues(venues, { title, abstract, subject_area, keywords });
+      _renderRecs(recs, resultsDiv);
+    } catch {
+      resultsDiv.innerHTML = `<p style="color:var(--color-error,#e53);font-size:.82rem;">Could not generate recommendations.</p>`;
+      resultsDiv.classList.remove("hidden");
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "✨ Suggest venues";
+  }
 }
 
 // ── Form wiring ─────────────────────────────────────────────────────────────

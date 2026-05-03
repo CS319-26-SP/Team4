@@ -182,3 +182,28 @@ class VenueComplianceResult(BaseModel):
 class VenueComplianceRequest(BaseModel):
     url: str
     paper: dict = Field(default_factory=dict)
+
+
+class VenueOption(BaseModel):
+    venue_id: str
+    name: str
+    type: str | None = None
+    link: str | None = None
+
+
+class VenueRecommendRequest(BaseModel):
+    title: str | None = None
+    abstract: str | None = None
+    subject_area: str | None = None
+    keywords: list[str] = Field(default_factory=list)
+    venues: list[VenueOption] = Field(default_factory=list)
+
+
+class VenueRecommendation(BaseModel):
+    venue_id: str
+    name: str
+    reason: str
+
+
+class VenueRecommendResponse(BaseModel):
+    recommendations: list[VenueRecommendation]
