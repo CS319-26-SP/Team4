@@ -452,7 +452,6 @@ async function fetchFromOverleaf() {
   }
 
   if (urlInput) urlInput.disabled = true;
-  setFetchStatus("Fetching metadata from Overleaf…", "var(--color-info, #2563eb)");
 
   try {
     const resp = await fetch(`${_AGENT_BASE}/api/v1/quick-metadata`, {
@@ -507,8 +506,8 @@ async function fetchFromOverleaf() {
 function setFetchStatus(msg, color) {
   const el = document.getElementById("sp-fetch-status");
   if (!el) return;
-  el.textContent = msg;
-  el.style.color = color || "var(--text-secondary)";
+  el.textContent = "";
+  el.style.display = "none";
 }
 
 function readFormPayload() {

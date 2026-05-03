@@ -1731,10 +1731,20 @@ function wireSubmitModal() {
 let gamesInitialisedFor = { quiz: null, wordle: null };
 
 function initGamesHub() {
-  // Wire tab switcher (only once)
+  // Always reset on entry: clears stale DOM from a previous user's session
+  // that would otherwise stay visible after a same-page login switch.
+  gamesInitialisedFor = { quiz: null, wordle: null };
+
+  // Reset panels — show only quiz (default), hide everything else
+  document.querySelectorAll(".game-panel").forEach((p) => p.classList.add("hidden"));
+  document.getElementById("game-panel-quiz")?.classList.remove("hidden");
+
+  // Wire tab switcher (clone removes any stale listeners from prior sessions)
   document.querySelectorAll(".game-tab").forEach((tab) => {
     const clone = tab.cloneNode(true);
     tab.parentNode.replaceChild(clone, tab);
+    // Sync active class with the panel reset above
+    clone.classList.toggle("active", clone.dataset.gameTab === "quiz");
     clone.addEventListener("click", () => {
       document.querySelectorAll(".game-tab").forEach((t) => t.classList.remove("active"));
       clone.classList.add("active");
@@ -1744,6 +1754,7 @@ function initGamesHub() {
       lazyInitGame(name);
     });
   });
+
   // Init the default tab (quiz)
   lazyInitGame("quiz");
 }
