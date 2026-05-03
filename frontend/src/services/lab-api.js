@@ -373,6 +373,14 @@ export async function testLabAISettings(data) {
   });
 }
 
+/** POST /labs/current/ai-review-submissions */
+export async function createLabAIReviewSubmission(data) {
+  return apiRequest("/labs/current/ai-review-submissions", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
 /** GET /labs/current/stats */
 export async function getLabStats() {
   return apiRequest("/labs/current/stats");

@@ -7,7 +7,12 @@ import { toggleTheme, currentTheme } from "../components/theme.js";
 import { getCurrentUser } from "../services/lab-api.js";
 import { mountLabSwitcher } from "../components/lab-switcher.js";
 import { initJoinLab } from "./join-lab.js";
-import { createInvitation, joinLabByCode, getMyLabs } from "../services/lab-api.js";
+import {
+  createInvitation,
+  createLabAIReviewSubmission,
+  joinLabByCode,
+  getMyLabs,
+} from "../services/lab-api.js";
 import { showPaperSubmission, prefillForResubmit } from "./paper-submission.js";
 import { updatePaperStatus } from "./papers.js";
 import { showAuthorVenues } from "./author-venue.js";
@@ -69,16 +74,10 @@ async function _triggerAiReview(paperId, overleafUrl) {
   if (btn) btn.disabled = true;
   _setCardStatus(paperId, "⏳ Starting…", "blue");
   try {
-    const res = await fetch(`${_AGENT_BASE}/api/v1/submissions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ overleaf_url: overleafUrl, add_comments: true }),
+    const data = await createLabAIReviewSubmission({
+      overleaf_url: overleafUrl,
+      add_comments: true,
     });
-    const data = await res.json();
-    if (!res.ok) {
-      const detail = data.detail || {};
-      throw new Error(detail.message || data.error || `Agent error ${res.status}`);
-    }
     const jobId = data.job_id;
     if (!jobId) throw new Error("No job_id from agent");
     localStorage.setItem(_aiJobKey(paperId), jobId);

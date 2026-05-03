@@ -2861,29 +2861,30 @@
             </div>
 
             <!-- AI Settings card -->
-            <div class="ld-subsection ld-card">
+            <div class="ld-subsection ld-card lm-ai-card">
               <div class="lm-subsection-header">
                 <h3 class="ld-subsection-title">AI Settings</h3>
               </div>
-              <form id="lm-ai-settings-form" class="lm-settings-form">
-                <div class="lm-settings-row">
+              <form id="lm-ai-settings-form" class="lm-settings-form lm-ai-settings-form">
+                <div class="lm-ai-grid">
+                <div class="lm-settings-row lm-ai-field">
                   <label for="lm-ai-provider" class="lm-settings-label">
                     AI Provider
                     <span class="lm-settings-hint">Choose the LLM provider used by the review agent.</span>
                   </label>
                   <div class="lm-settings-input-wrap">
-                    <select id="lm-ai-provider" class="lm-settings-input" style="min-width: 220px">
+                    <select id="lm-ai-provider" class="lm-settings-input">
                       <option value="gemini">Gemini</option>
                       <option value="ollama">Ollama</option>
                     </select>
                   </div>
                 </div>
 
-                <div class="lm-settings-row" id="lm-ai-api-key-row">
+                <div class="lm-settings-row lm-ai-field" id="lm-ai-api-key-row">
                   <label for="lm-ai-api-key" class="lm-settings-label">
                     API Key
                     <span class="lm-settings-hint"
-                      >Stored securely on the server. Leave blank to keep the existing key.</span
+                      >Leave blank to use the saved lab key or Docker environment key.</span
                     >
                   </label>
                   <div class="lm-settings-input-wrap">
@@ -2892,43 +2893,32 @@
                       id="lm-ai-api-key"
                       class="lm-settings-input"
                       autocomplete="off"
-                      placeholder="Enter a new Gemini API key"
+                      placeholder="Use saved or Docker key"
                     />
                     <span
                       id="lm-ai-api-key-saved"
-                      class="lm-settings-hint"
-                      style="margin-left: 10px; display: none"
+                      class="lm-ai-key-pill"
                       >Key saved ✓</span
                     >
                   </div>
                 </div>
 
-                <div class="lm-settings-row hidden" id="lm-ai-endpoint-row">
+                <div class="lm-settings-row lm-ai-field hidden" id="lm-ai-endpoint-row">
                   <label for="lm-ai-endpoint-url" class="lm-settings-label">
                     Endpoint URL
-                    <span class="lm-settings-hint">Default: http://localhost:11434</span>
+                    <span class="lm-settings-hint">Blank uses the Ollama URL configured in Docker.</span>
                   </label>
                   <div class="lm-settings-input-wrap">
                     <input
                       type="url"
                       id="lm-ai-endpoint-url"
                       class="lm-settings-input"
-                      value="http://localhost:11434"
-                      placeholder="http://localhost:11434"
+                      placeholder="http://host.docker.internal:11434"
                     />
                   </div>
                 </div>
-                <div class="lm-settings-row hidden" id="lm-ai-ollama-help-row">
-                  <div class="lm-settings-label" style="line-height: 1.5">
-                    <span class="lm-settings-hint">
-                      To run Ollama locally: install Ollama, start it, then pull a model (e.g.
-                      <code>ollama pull mistral</code>). Ensure the endpoint is reachable from the
-                      server running the agent.
-                    </span>
-                  </div>
-                </div>
 
-                <div class="lm-settings-row">
+                <div class="lm-settings-row lm-ai-field">
                   <label for="lm-ai-model-name" class="lm-settings-label">
                     Model Name
                     <span class="lm-settings-hint">Example: gemini-2.5-pro or mistral:latest</span>
@@ -2943,45 +2933,47 @@
                   </div>
                 </div>
 
-                <div class="lm-settings-row">
+                <div class="lm-settings-row lm-ai-field">
                   <label for="lm-ai-effort" class="lm-settings-label">
                     Effort Level
                     <span class="lm-settings-hint">Controls how much work the model does per request.</span>
                   </label>
                   <div class="lm-settings-input-wrap">
-                    <select id="lm-ai-effort" class="lm-settings-input" style="min-width: 220px">
+                    <select id="lm-ai-effort" class="lm-settings-input">
                       <option value="low">Low</option>
                       <option value="medium" selected>Medium</option>
                       <option value="high">High</option>
                     </select>
                   </div>
                 </div>
+                </div>
 
-                <div class="lm-settings-row" style="align-items: flex-start">
+                <div class="lm-settings-row lm-ai-field lm-ai-instructions">
                   <label for="lm-ai-system-instructions" class="lm-settings-label">
                     Additional System Instructions
                     <span class="lm-settings-hint"
                       >Optional. Appended as “User Preferences” — core guardrails remain unchanged.</span
                     >
                   </label>
-                  <div class="lm-settings-input-wrap" style="flex-direction: column; align-items: stretch; gap: 10px">
+                  <div class="lm-settings-input-wrap">
                     <textarea
                       id="lm-ai-system-instructions"
                       class="lm-settings-input"
                       rows="4"
                       placeholder="E.g., prefer concise comments, focus on citation accuracy, avoid overly harsh language."
-                      style="resize: vertical"
                     ></textarea>
-                    <div style="display: flex; gap: 8px; flex-wrap: wrap">
-                      <button type="button" class="ld-btn secondary" id="lm-ai-test-btn">
-                        Test Connection
-                      </button>
-                      <button type="submit" class="ld-btn" id="lm-ai-save-btn">Save AI Settings</button>
-                    </div>
                   </div>
                 </div>
 
-                <div id="lm-ai-settings-msg" class="lm-settings-msg hidden"></div>
+                <div class="lm-ai-actions">
+                  <div id="lm-ai-settings-msg" class="lm-settings-msg hidden"></div>
+                  <div class="lm-ai-action-buttons">
+                    <button type="button" class="ld-btn secondary" id="lm-ai-test-btn">
+                      Test Connection
+                    </button>
+                    <button type="submit" class="ld-btn" id="lm-ai-save-btn">Save AI Settings</button>
+                  </div>
+                </div>
               </form>
             </div>
 

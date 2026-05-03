@@ -144,6 +144,12 @@ class LabAISettingsTest(BaseModel):
     additional_system_instructions: str | None = None
 
 
+class LabAIReviewSubmissionRequest(BaseModel):
+    overleaf_url: str = Field(min_length=1, max_length=2048)
+    add_comments: bool = True
+    advanced_comments: bool = False
+
+
 class LabStatsResponse(BaseModel):
     """GET /labs/current/stats — dashboard counters."""
 

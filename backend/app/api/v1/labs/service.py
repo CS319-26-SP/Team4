@@ -335,6 +335,27 @@ async def build_agent_ai_settings(db: AsyncSession, lab_id: uuid.UUID) -> dict |
     }
 
 
+async def get_lab_ai_settings_for_agent_test(db: AsyncSession, lab_id: uuid.UUID) -> dict:
+    lab = (await db.execute(select(Lab).where(Lab.lab_id == lab_id))).scalar_one_or_none()
+    if not lab:
+        return {
+            "provider": "gemini",
+            "api_key": None,
+            "endpoint_url": None,
+            "model_name": "gemini-2.5-pro",
+            "effort": "medium",
+            "additional_system_instructions": None,
+        }
+    return {
+        "provider": (lab.ai_provider or "gemini").lower(),
+        "api_key": lab.ai_api_key,
+        "endpoint_url": lab.ai_endpoint_url,
+        "model_name": lab.ai_model_name or "gemini-2.5-pro",
+        "effort": (lab.ai_effort or "medium").lower(),
+        "additional_system_instructions": lab.ai_system_instructions,
+    }
+
+
 async def get_lab_stats(db: AsyncSession, lab_id: uuid.UUID) -> dict:
     """Aggregate counts shown on the director dashboard cards (members, in-review, total, invites)."""
     member_count = await _count_members(db, lab_id)

@@ -17,6 +17,7 @@ from app.api.v1.labs.schemas import (
     LabChartsResponse,
     LabMembersList,
     LabPaperOut,
+    LabAIReviewSubmissionRequest,
     LabResponse,
     LabInfoUpdate,
     LabSettingsResponse,
@@ -38,6 +39,19 @@ from app.models.lab import Lab
 from app.models.user import User
 
 router = APIRouter()
+
+
+def _agent_error_detail(exc: httpx.HTTPStatusError) -> str:
+    try:
+        data = exc.response.json()
+    except ValueError:
+        return exc.response.text or str(exc)
+    detail = data.get("detail")
+    if isinstance(detail, str):
+        return detail
+    if isinstance(detail, dict):
+        return detail.get("message") or detail.get("detail") or str(detail)
+    return str(detail or data)
 
 
 # ---------------------------------------------------------------------------
@@ -322,15 +336,20 @@ async def test_ai_settings(
     lab: Lab = Depends(get_current_director_lab),
     db: AsyncSession = Depends(get_db_session),
 ):
+    saved = await service.get_lab_ai_settings_for_agent_test(db, lab.lab_id)
     agent_url = f"{settings.overleaf_agent_url}/api/v1/ai/test"
     payload = {
         "ai_settings": {
-            "provider": body.provider,
-            "api_key": body.api_key,
-            "endpoint_url": body.endpoint_url,
-            "model_name": body.model_name,
-            "effort": body.effort,
-            "additional_system_instructions": body.additional_system_instructions,
+            "provider": body.provider or saved["provider"],
+            "api_key": body.api_key or saved["api_key"],
+            "endpoint_url": body.endpoint_url or saved["endpoint_url"],
+            "model_name": body.model_name or saved["model_name"],
+            "effort": body.effort or saved["effort"],
+            "additional_system_instructions": (
+                body.additional_system_instructions
+                if body.additional_system_instructions is not None
+                else saved["additional_system_instructions"]
+            ),
         }
     }
     try:
@@ -338,8 +357,34 @@ async def test_ai_settings(
             resp = await client.post(agent_url, json=payload)
             resp.raise_for_status()
             return resp.json()
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=400, detail=_agent_error_detail(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/current/ai-review-submissions")
+async def create_ai_review_submission(
+    body: LabAIReviewSubmissionRequest,
+    lab: Lab = Depends(get_active_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    agent_url = f"{settings.overleaf_agent_url}/api/v1/submissions"
+    payload = {
+        "overleaf_url": body.overleaf_url,
+        "add_comments": body.add_comments,
+        "advanced_comments": body.advanced_comments,
+        "ai_settings": await service.build_agent_ai_settings(db, lab.lab_id),
+    }
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(agent_url, json=payload)
+            resp.raise_for_status()
+            return resp.json()
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=400, detail=_agent_error_detail(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------
