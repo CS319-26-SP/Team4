@@ -9,6 +9,7 @@ import {
   renderLocalHistory,
   saveLocalHistory,
   todayStr,
+  userKey,
 } from "./game.js";
 
 // ── Word list — 5-letter CS terms ─────────────────────────────────────────
@@ -119,7 +120,7 @@ function getDailyWord() {
 // ── State ──────────────────────────────────────────────────────────────────
 let wState = null;
 let alreadyPlayed = false;
-const SAVE_KEY = () => `wordle_state_${todayStr()}`;
+const SAVE_KEY = () => userKey(`wordle_state_${todayStr()}`);
 
 // ── Entry point ────────────────────────────────────────────────────────────
 export async function initWordle() {
@@ -445,7 +446,7 @@ function shakRow(rowIdx) {
 // ── Save & submit ──────────────────────────────────────────────────────────
 async function saveAndSubmit(won) {
   // Mark played locally
-  localStorage.setItem(`wordle_played_${todayStr()}`, "1");
+  localStorage.setItem(userKey(`wordle_played_${todayStr()}`), "1");
   const score = won ? (MAX_GUESSES - wState.guesses.length + 1) * 20 : 0;
   saveLocalHistory("wordle", {
     score,
