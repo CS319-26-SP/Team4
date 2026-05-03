@@ -195,7 +195,7 @@ let alreadyPlayed = false;
 
 // ── Entry point ────────────────────────────────────────────────────────────
 export async function initQuiz() {
-  const todayKey = `quiz_played_${todayStr()}`;
+  const todayKey = userKey(`quiz_played_${todayStr()}`);
   const localPlayed = localStorage.getItem(todayKey);
   alreadyPlayed = !!localPlayed;
 
@@ -442,7 +442,7 @@ async function endGame() {
   }
 
   // Save to localStorage
-  localStorage.setItem(`quiz_played_${todayStr()}`, "1");
+  localStorage.setItem(userKey(`quiz_played_${todayStr()}`), "1");
   saveLocalHistory("quiz", {
     score: gameState.score,
     correct: gameState.correct,
@@ -545,12 +545,20 @@ function renderLocalHistory(prefix) {
 function todayStr() {
   return new Date().toISOString().slice(0, 10);
 }
+// Scope every game-related localStorage key to the current user so that
+// logging out and signing in as someone else gives a fresh slate.
+function userScope() {
+  return localStorage.getItem("r2r_user_id") || "anon";
+}
+function userKey(suffix) {
+  return `${suffix}__${userScope()}`;
+}
 function getHiScore() {
-  return parseInt(localStorage.getItem("quiz_hiscore") || "0", 10);
+  return parseInt(localStorage.getItem(userKey("quiz_hiscore")) || "0", 10);
 }
 function getLocalHistory(prefix) {
   try {
-    return JSON.parse(localStorage.getItem(`${prefix}_history`) || "[]");
+    return JSON.parse(localStorage.getItem(userKey(`${prefix}_history`)) || "[]");
   } catch {
     return [];
   }
@@ -558,9 +566,9 @@ function getLocalHistory(prefix) {
 function saveLocalHistory(prefix, entry) {
   const h = getLocalHistory(prefix);
   h.unshift({ ...entry, date: new Date().toLocaleDateString() });
-  localStorage.setItem(`${prefix}_history`, JSON.stringify(h.slice(0, 7)));
+  localStorage.setItem(userKey(`${prefix}_history`), JSON.stringify(h.slice(0, 7)));
   if (prefix === "quiz" && entry.score > getHiScore())
-    localStorage.setItem("quiz_hiscore", entry.score);
+    localStorage.setItem(userKey("quiz_hiscore"), entry.score);
 }
 
 // ── Utilities ──────────────────────────────────────────────────────────────
@@ -602,4 +610,5 @@ export {
   renderLocalHistory,
   saveLocalHistory,
   todayStr,
+  userKey,
 };
