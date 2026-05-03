@@ -18,6 +18,9 @@ class EvaluationQuestion(Base):
     question_text: Mapped[str] = mapped_column(Text, nullable=False)
     max_score: Mapped[int] = mapped_column(Integer, default=5)
     display_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    lab_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("labs.lab_id", ondelete="CASCADE"), nullable=True, index=True
+    )
 
 
 class ReviewerEvaluation(Base):

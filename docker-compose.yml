@@ -29,10 +29,11 @@ services:
     env_file:
       - .env
     environment:
-      - PYTHONUNBUFFERED=1
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - RESEND_API_KEY
+      PYTHONUNBUFFERED: "1"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      ADMIN_PASSWORD_HASH: "$$2b$$12$$/PvgEh9iIULgeq.LEAhhKemDQPo3yYggJUsAJOK0sUKfKTtM6Thrm"
     # Run migrations then start the server
     command: >
       sh -c "uv run alembic upgrade head &&
