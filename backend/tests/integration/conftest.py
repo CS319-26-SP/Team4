@@ -274,6 +274,7 @@ class Backend:
         )
         assert join.status_code == 200, join.text
         member["user_id"] = member["user"]["user_id"]
+        member["lab_id"] = coordinator["lab_id"]
         return member
 
     @staticmethod

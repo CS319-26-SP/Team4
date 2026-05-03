@@ -30,6 +30,8 @@ class QuestionOut(BaseModel):
     display_order: int
     lab_id: Optional[UUID] = None
 
+    model_config = {"from_attributes": True}
+
 class QuestionCreate(BaseModel):
     question_text: str
     max_score: int = 5

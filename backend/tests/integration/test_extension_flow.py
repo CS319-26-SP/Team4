@@ -26,20 +26,20 @@ async def _assignment_in_progress(
     paper = await backend.c.post(
         "/api/v1/auth/papers",
         json={"title": unique_paper("ext")},
-        headers=backend.headers(author["token"]),
+        headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
     )
     paper_id = paper.json()["paper_id"]
 
     create = await backend.c.post(
         "/api/v1/auth/assignments",
         json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-        headers=backend.headers(coordinator["token"]),
+        headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
     )
     assignment_id = create.json()["assignment_id"]
 
     accept = await backend.c.patch(
         f"/api/v1/auth/assignments/{assignment_id}/accept",
-        headers=backend.headers(reviewer["token"]),
+        headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
     )
     assert accept.status_code == 200
 
@@ -60,7 +60,7 @@ class TestRequestExtension:
         r = await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/extension",
             json={"reason": "need more time", "days": 7},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200, r.text
         assert r.json()["days"] == 7
@@ -68,7 +68,7 @@ class TestRequestExtension:
         # Director listing now shows status=extension_requested
         lab = await backend.c.get(
             "/api/v1/auth/assignments/lab",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         a = next(x for x in lab.json() if x["assignment_id"] == assignment_id)
         assert a["extension_requested"] is True
@@ -89,7 +89,7 @@ class TestRequestExtension:
         r = await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/extension",
             json={"reason": "lol", "days": 3},
-            headers=backend.headers(impostor["token"]),
+            headers=backend.headers(impostor["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 404
 
@@ -117,14 +117,14 @@ class TestAcceptExtension:
         await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/extension",
             json={"reason": "more time", "days": 5},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
 
         new_deadline = (datetime.now(timezone.utc) + timedelta(days=21)).date()
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/extension/accept",
             json={"new_deadline": new_deadline.isoformat(), "note": "ok"},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200, r.text
         assert new_deadline.isoformat() in r.json()["new_deadline"]
@@ -132,7 +132,7 @@ class TestAcceptExtension:
         # Listing reflects updated deadline + back to in_progress
         listing = await backend.c.get(
             "/api/v1/auth/assignments",
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         a = next(x for x in listing.json() if x["assignment_id"] == assignment_id)
         assert a["extension_approved"] is True
@@ -149,14 +149,14 @@ class TestAcceptExtension:
         await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/extension",
             json={"reason": "more time", "days": 5},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
 
         new_deadline = date.today() + timedelta(days=14)
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/extension/accept",
             json={"new_deadline": new_deadline.isoformat()},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 403
 
@@ -167,7 +167,7 @@ class TestAcceptExtension:
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{uuid.uuid4()}/extension/accept",
             json={"new_deadline": new_deadline.isoformat()},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 404
 
@@ -185,7 +185,7 @@ class TestRejectExtension:
         # Capture original deadline from listing before requesting
         listing = await backend.c.get(
             "/api/v1/auth/assignments",
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         original_deadline = next(
             x["deadline"] for x in listing.json() if x["assignment_id"] == assignment_id
@@ -194,18 +194,18 @@ class TestRejectExtension:
         await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/extension",
             json={"reason": "want time", "days": 5},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
 
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/extension/reject",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200
 
         listing = await backend.c.get(
             "/api/v1/auth/assignments",
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         a = next(x for x in listing.json() if x["assignment_id"] == assignment_id)
         assert a["extension_approved"] is False
@@ -224,12 +224,12 @@ class TestRejectExtension:
         await backend.c.post(
             f"/api/v1/auth/assignments/{assignment_id}/extension",
             json={"reason": "x", "days": 1},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
 
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/extension/reject",
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 403
 
@@ -238,6 +238,6 @@ class TestRejectExtension:
     ):
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{uuid.uuid4()}/extension/reject",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 404

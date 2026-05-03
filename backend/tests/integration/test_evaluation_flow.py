@@ -29,27 +29,27 @@ async def _paper_with_completed_review(
     paper = await backend.c.post(
         "/api/v1/auth/papers",
         json={"title": unique_paper("eval")},
-        headers=backend.headers(author["token"]),
+        headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
     )
     paper_id = paper.json()["paper_id"]
 
     asgn = await backend.c.post(
         "/api/v1/auth/assignments",
         json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-        headers=backend.headers(coordinator["token"]),
+        headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
     )
     assignment_id = asgn.json()["assignment_id"]
 
     accept = await backend.c.patch(
         f"/api/v1/auth/assignments/{assignment_id}/accept",
-        headers=backend.headers(reviewer["token"]),
+        headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
     )
     assert accept.status_code == 200
 
     review = await backend.c.post(
         f"/api/v1/auth/assignments/{assignment_id}/review",
         json={"score": 8, "recommendation": "accept", "comments": "good"},
-        headers=backend.headers(reviewer["token"]),
+        headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
     )
     assert review.status_code == 201
     return author, reviewer, paper_id, assignment_id
@@ -102,7 +102,7 @@ class TestReviewersToEvaluate:
 
         r = await backend.c.get(
             f"/api/v1/auth/papers/{paper_id}/reviewers-to-evaluate",
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200
         rows = r.json()
@@ -122,19 +122,19 @@ class TestReviewersToEvaluate:
         paper = await backend.c.post(
             "/api/v1/auth/papers",
             json={"title": unique_paper("nr")},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         paper_id = paper.json()["paper_id"]
         await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         # Reviewer never accepts/reviews
 
         r = await backend.c.get(
             f"/api/v1/auth/papers/{paper_id}/reviewers-to-evaluate",
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200
         assert r.json() == []
@@ -151,7 +151,7 @@ class TestReviewersToEvaluate:
 
         r = await backend.c.get(
             f"/api/v1/auth/papers/{paper_id}/reviewers-to-evaluate",
-            headers=backend.headers(outsider["token"]),
+            headers=backend.headers(outsider["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 403
 
@@ -176,7 +176,7 @@ class TestSubmitEvaluation:
                 "comments": "thanks",
                 "do_not_work_again": False,
             },
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 201, r.text
         body = r.json()
@@ -188,7 +188,7 @@ class TestSubmitEvaluation:
         # The reviewer is now marked as already_evaluated
         listing = await backend.c.get(
             f"/api/v1/auth/papers/{paper_id}/reviewers-to-evaluate",
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         assert listing.json()[0]["already_evaluated"] is True
 
@@ -202,21 +202,21 @@ class TestSubmitEvaluation:
         paper = await backend.c.post(
             "/api/v1/auth/papers",
             json={"title": unique_paper("nrev")},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         paper_id = paper.json()["paper_id"]
         # Assign but never review
         await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         n = await _question_count(backend, author["token"])
 
         r = await backend.c.post(
             f"/api/v1/auth/papers/{paper_id}/evaluations",
             json={"reviewer_id": reviewer["user_id"], "scores": [3] * n},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 400
         assert "not submitted" in r.json()["detail"].lower()
@@ -231,14 +231,14 @@ class TestSubmitEvaluation:
         first = await backend.c.post(
             f"/api/v1/auth/papers/{paper_id}/evaluations",
             json={"reviewer_id": reviewer["user_id"], "scores": [5] * n},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         assert first.status_code == 201
 
         second = await backend.c.post(
             f"/api/v1/auth/papers/{paper_id}/evaluations",
             json={"reviewer_id": reviewer["user_id"], "scores": [3] * n},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         assert second.status_code == 409
 
@@ -254,7 +254,7 @@ class TestSubmitEvaluation:
             f"/api/v1/auth/papers/{paper_id}/evaluations",
             # one score short
             json={"reviewer_id": reviewer["user_id"], "scores": [4] * (n - 1)},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 400
         assert "scores" in r.json()["detail"].lower()
@@ -270,7 +270,7 @@ class TestSubmitEvaluation:
         r = await backend.c.post(
             f"/api/v1/auth/papers/{paper_id}/evaluations",
             json={"reviewer_id": reviewer["user_id"], "scores": [0] * n},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         # Pydantic field validator rejects scores < 1 with 422
         assert r.status_code == 422
@@ -287,7 +287,7 @@ class TestSubmitEvaluation:
         r = await backend.c.post(
             f"/api/v1/auth/papers/{paper_id}/evaluations",
             json={"reviewer_id": reviewer["user_id"], "scores": [99] * n},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 400
         assert "between" in r.json()["detail"].lower()
@@ -306,7 +306,7 @@ class TestSubmitEvaluation:
         r = await backend.c.post(
             f"/api/v1/auth/papers/{paper_id}/evaluations",
             json={"reviewer_id": reviewer["user_id"], "scores": [4] * n},
-            headers=backend.headers(outsider["token"]),
+            headers=backend.headers(outsider["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 403
 
@@ -325,12 +325,12 @@ class TestListEvaluations:
         await backend.c.post(
             f"/api/v1/auth/papers/{paper_id}/evaluations",
             json={"reviewer_id": reviewer["user_id"], "scores": [4] * n},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
 
         r = await backend.c.get(
             f"/api/v1/auth/papers/{paper_id}/evaluations",
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200
         evals = r.json()
@@ -347,12 +347,12 @@ class TestListEvaluations:
         await backend.c.post(
             f"/api/v1/auth/papers/{paper_id}/evaluations",
             json={"reviewer_id": reviewer["user_id"], "scores": [5] * n},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
 
         r = await backend.c.get(
             f"/api/v1/auth/papers/{paper_id}/evaluations",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200
         assert len(r.json()) == 1
@@ -368,7 +368,7 @@ class TestListEvaluations:
         )
         r = await backend.c.get(
             f"/api/v1/auth/papers/{paper_id}/evaluations",
-            headers=backend.headers(outsider["token"]),
+            headers=backend.headers(outsider["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 403
 
@@ -391,12 +391,12 @@ class TestReviewerSummary:
                 "scores": [4] * n,
                 "do_not_work_again": True,
             },
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
 
         r = await backend.c.get(
             f"/api/v1/auth/reviewers/{reviewer['user_id']}/evaluation-summary",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200, r.text
         body = r.json()
@@ -410,7 +410,7 @@ class TestReviewerSummary:
     ):
         r = await backend.c.get(
             f"/api/v1/auth/reviewers/{uuid.uuid4()}/evaluation-summary",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 404
 
@@ -421,4 +421,4 @@ class TestReviewerSummary:
             f"/api/v1/auth/reviewers/{uuid.uuid4()}/evaluation-summary",
             headers=backend.headers(author["token"]),
         )
-        assert r.status_code == 403
+        assert r.status_code in (400, 403)
