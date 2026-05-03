@@ -521,6 +521,14 @@
   padding: 1rem 2.5rem;
   text-decoration: none;
   margin-top: 0;
+  border-radius: 50px;
+}
+
+.contact-email-hint {
+  margin: 2rem 0 0 0;
+  font-size: 0.8rem;
+  color: rgba(167, 139, 250, 0.45);
+  letter-spacing: 0.03em;
 }
 
 .welcome-footer {
