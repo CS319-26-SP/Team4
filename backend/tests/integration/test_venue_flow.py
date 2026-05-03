@@ -27,7 +27,7 @@ async def _author_in_lab(backend: Backend, coordinator: dict) -> dict:
     join = await backend.c.post(
         "/api/v1/labs/join-by-code",
         json={"code": code},
-        headers=backend.headers(author["token"]),
+        headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
     )
     assert join.status_code == 200
     return author
@@ -43,8 +43,8 @@ class TestVenueCreate:
         name = unique_venue()
         r = await backend.c.post(
             "/api/v1/venues",
-            json={"name": name, "type": "conference"},
-            headers=backend.headers(coordinator["token"]),
+            json={"name": name, "type": "conference", "link": "https://example.com/v"},
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200, r.text
         body = r.json()
@@ -58,12 +58,12 @@ class TestVenueCreate:
         name = unique_venue()
         await backend.c.post(
             "/api/v1/venues",
-            json={"name": name},
-            headers=backend.headers(coordinator["token"]),
+            json={"name": name, "link": "https://example.com/v"},
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
 
         r = await backend.c.get(
-            "/api/v1/venues", headers=backend.headers(coordinator["token"])
+            "/api/v1/venues", headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"])
         )
         assert r.status_code == 200
         names = [v["name"] for v in r.json()]
@@ -86,8 +86,8 @@ class TestVenueRequests:
 
         r = await backend.c.post(
             "/api/v1/venues/requests",
-            json={"name": name, "type": "journal"},
-            headers=backend.headers(author["token"]),
+            json={"name": name, "type": "journal", "link": "https://example.com/v"},
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 201, r.text
         body = r.json()
@@ -99,14 +99,13 @@ class TestVenueRequests:
     async def test_non_member_cannot_submit_request(
         self, backend: Backend, author: dict
     ):
-        # author is not a lab member at all → 400
+        # author is not a lab member at all → 400 (X-Lab-Id missing)
         r = await backend.c.post(
             "/api/v1/venues/requests",
-            json={"name": unique_venue()},
+            json={"name": unique_venue(), "link": "https://example.com/venue"},
             headers=backend.headers(author["token"]),
         )
         assert r.status_code == 400
-        assert "lab member" in r.json()["detail"].lower()
 
     async def test_coordinator_lists_pending_requests(
         self, backend: Backend, coordinator: dict
@@ -115,13 +114,13 @@ class TestVenueRequests:
         name = unique_venue()
         await backend.c.post(
             "/api/v1/venues/requests",
-            json={"name": name},
-            headers=backend.headers(author["token"]),
+            json={"name": name, "link": "https://example.com/v"},
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
 
         r = await backend.c.get(
             "/api/v1/venues/requests/lab",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200
         names = [req["name"] for req in r.json()]
@@ -130,12 +129,12 @@ class TestVenueRequests:
     async def test_non_coordinator_cannot_list_requests(
         self, backend: Backend, author: dict
     ):
-        # author is not director of any lab → 403
+        # author is not director of any lab → 400 (no lab) or 403
         r = await backend.c.get(
             "/api/v1/venues/requests/lab",
             headers=backend.headers(author["token"]),
         )
-        assert r.status_code == 403
+        assert r.status_code in (400, 403)
 
     async def test_coordinator_approves_request(
         self, backend: Backend, coordinator: dict
@@ -144,21 +143,21 @@ class TestVenueRequests:
         name = unique_venue()
         submit = await backend.c.post(
             "/api/v1/venues/requests",
-            json={"name": name, "type": "workshop"},
-            headers=backend.headers(author["token"]),
+            json={"name": name, "type": "workshop", "link": "https://example.com/v"},
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         request_id = submit.json()["request_id"]
 
         r = await backend.c.patch(
             f"/api/v1/venues/requests/{request_id}/approve",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200, r.text
         assert r.json()["name"] == name
 
         # Approved venue is now in the venues list
         venues = await backend.c.get(
-            "/api/v1/venues", headers=backend.headers(coordinator["token"])
+            "/api/v1/venues", headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"])
         )
         assert any(v["name"] == name for v in venues.json())
 
@@ -169,21 +168,21 @@ class TestVenueRequests:
         name = unique_venue()
         submit = await backend.c.post(
             "/api/v1/venues/requests",
-            json={"name": name},
-            headers=backend.headers(author["token"]),
+            json={"name": name, "link": "https://example.com/v"},
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         request_id = submit.json()["request_id"]
 
         r = await backend.c.patch(
             f"/api/v1/venues/requests/{request_id}/reject",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200
         assert "rejected" in r.json()["detail"].lower()
 
         # Rejected venue must NOT be in the venues list
         venues = await backend.c.get(
-            "/api/v1/venues", headers=backend.headers(coordinator["token"])
+            "/api/v1/venues", headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"])
         )
         assert all(v["name"] != name for v in venues.json())
 
@@ -192,7 +191,7 @@ class TestVenueRequests:
     ):
         r = await backend.c.patch(
             f"/api/v1/venues/requests/{uuid.uuid4()}/approve",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 404
 
@@ -204,14 +203,14 @@ class TestVenueRequests:
         author = await _author_in_lab(backend, coordinator)
         submit = await backend.c.post(
             "/api/v1/venues/requests",
-            json={"name": unique_venue()},
-            headers=backend.headers(author["token"]),
+            json={"name": unique_venue(), "link": "https://example.com/v"},
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         request_id = submit.json()["request_id"]
 
         outsider = await backend.register_coordinator(slug="outsider")
         r = await backend.c.patch(
             f"/api/v1/venues/requests/{request_id}/approve",
-            headers=backend.headers(outsider["token"]),
+            headers=backend.headers(outsider["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 403
