@@ -1,3 +1,5 @@
+"""Offline regression tests for empirical-standards loading and parsing."""
+
 import asyncio
 import unittest
 
@@ -5,6 +7,8 @@ from services.empirical_checker import fetch_standard_markdown, parse_criteria_f
 
 
 class EmpiricalCheckerOfflineTests(unittest.TestCase):
+    """Verify the checker can operate from vendored standards without network access."""
+
     def test_fetch_standard_markdown_prefers_local_copy(self) -> None:
         md = asyncio.run(fetch_standard_markdown("General.md"))
         self.assertIn("<checklist", md)
@@ -18,4 +22,3 @@ class EmpiricalCheckerOfflineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

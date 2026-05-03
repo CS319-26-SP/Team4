@@ -1,3 +1,5 @@
+"""Persist extracted paper metadata for later review steps."""
+
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,8 @@ PAPER_INFO_FILE = _DATA_DIR / "paper_info.json"
 
 
 def save_paper_info(metadata: DocumentMetadata) -> None:
+    """Write the paper title and abstract to the agent data directory."""
+
     payload = {
         "title": metadata.title,
         "abstract": metadata.abstract,

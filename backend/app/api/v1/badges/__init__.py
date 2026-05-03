@@ -1,0 +1,1 @@
+"""Badge API package."""

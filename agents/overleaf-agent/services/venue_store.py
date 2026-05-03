@@ -1,3 +1,5 @@
+"""Small JSON-backed store for recently seen venue names and links."""
+
 import json
 import os
 from datetime import datetime, timezone
@@ -9,6 +11,8 @@ VENUE_OPTIONS_FILE = _DATA_DIR / "venue_options.json"
 
 
 def _load_venue_options() -> list[dict]:
+    """Load persisted venue options, returning an empty list on read failure."""
+
     if not VENUE_OPTIONS_FILE.exists():
         return []
     try:
@@ -22,6 +26,8 @@ def _load_venue_options() -> list[dict]:
 
 
 def _write_venue_options(options: list[dict]) -> None:
+    """Persist the current venue-option list to disk."""
+
     try:
         _DATA_DIR.mkdir(parents=True, exist_ok=True)
         with VENUE_OPTIONS_FILE.open("w", encoding="utf-8") as handle:
@@ -31,6 +37,8 @@ def _write_venue_options(options: list[dict]) -> None:
 
 
 def save_venue_option(name: str, url: str) -> None:
+    """Upsert a venue option by name or URL and refresh its timestamp."""
+
     if not name or not url:
         return
     options = _load_venue_options()

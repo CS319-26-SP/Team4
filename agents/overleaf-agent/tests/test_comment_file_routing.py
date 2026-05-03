@@ -1,9 +1,13 @@
+"""Unit tests for mapping findings back to the correct Overleaf source file."""
+
 import unittest
 
 from services.finding_routing import best_file_for_finding, with_chunk_file_name
 
 
 class CommentFileRoutingTests(unittest.TestCase):
+    """Exercise the routing heuristics used before posting inline comments."""
+
     def test_with_chunk_file_name_sets_file_name(self) -> None:
         item = {"target_text": "Some LaTeX", "comment_body": "x"}
         out = with_chunk_file_name(item, "sections/intro.tex")

@@ -1,3 +1,5 @@
+"""Detect broken LaTeX labels, refs, and citation keys across project files."""
+
 import re
 from collections import defaultdict
 
@@ -10,6 +12,8 @@ LABEL_RE = re.compile(r"\\label\{([^}]+)\}")
 
 
 def _extract_bib_keys(content: str) -> set[str]:
+    """Collect bibliography entry keys from a .bib file's raw contents."""
+
     keys: set[str] = set()
     entry_re = re.compile(r"@\w+\s*\{\s*([^,\s]+)")
     for match in entry_re.finditer(content or ""):
@@ -20,6 +24,8 @@ def _extract_bib_keys(content: str) -> set[str]:
 
 
 def validate_crossrefs(file_map: dict[str, str]) -> list[ReviewFinding]:
+    """Return review findings for duplicate labels and unresolved refs/cites."""
+
     findings: list[ReviewFinding] = []
 
     label_locations: dict[str, list[tuple[str, int]]] = defaultdict(list)
@@ -88,6 +94,8 @@ def validate_crossrefs(file_map: dict[str, str]) -> list[ReviewFinding]:
                                 )
                             )
 
+    # Multiple passes can surface the same user-facing issue more than once;
+    # collapse exact duplicates before returning findings to the pipeline.
     deduped: list[ReviewFinding] = []
     seen: set[tuple[str, str]] = set()
     for finding in findings:
