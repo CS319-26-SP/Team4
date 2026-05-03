@@ -31,7 +31,7 @@ async def _make_paper_with_reviewer(
     create = await backend.c.post(
         "/api/v1/auth/papers",
         json={"title": unique_paper("asgn")},
-        headers=backend.headers(author["token"]),
+        headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
     )
     assert create.status_code == 201, create.text
     return author, reviewer, create.json()["paper_id"]
@@ -51,7 +51,7 @@ class TestCreateAssignment:
         r = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 201, r.text
         body = r.json()
@@ -73,7 +73,7 @@ class TestCreateAssignment:
         r = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(author["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 403
 
@@ -87,7 +87,7 @@ class TestCreateAssignment:
         r = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": author["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 400
         assert "author" in r.json()["detail"].lower()
@@ -102,7 +102,7 @@ class TestCreateAssignment:
         r = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": outsider["user"]["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 400
         assert "member" in r.json()["detail"].lower()
@@ -118,7 +118,7 @@ class TestCreateAssignment:
                 "paper_id": str(uuid.uuid4()),
                 "reviewer_id": reviewer["user_id"],
             },
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 404
 
@@ -135,7 +135,7 @@ class TestCreateAssignment:
                 "paper_id": paper_id,
                 "reviewer_id": str(uuid.uuid4()),
             },
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 404
 
@@ -148,14 +148,14 @@ class TestCreateAssignment:
         first = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert first.status_code == 201
 
         second = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert second.status_code == 409
 
@@ -173,13 +173,13 @@ class TestListAssignments:
         create = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assignment_id = create.json()["assignment_id"]
 
         r = await backend.c.get(
             "/api/v1/auth/assignments",
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200
         ids = [a["assignment_id"] for a in r.json()]
@@ -194,12 +194,12 @@ class TestListAssignments:
         await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
 
         r = await backend.c.get(
             "/api/v1/auth/assignments/lab",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200
         paper_ids = [a["paper_id"] for a in r.json()]
@@ -208,12 +208,12 @@ class TestListAssignments:
     async def test_non_director_cannot_list_lab_assignments(
         self, backend: Backend, author: dict
     ):
-        # `author` fixture has no lab → 403
+        # `author` fixture has no lab → 400 (X-Lab-Id missing) or 403
         r = await backend.c.get(
             "/api/v1/auth/assignments/lab",
             headers=backend.headers(author["token"]),
         )
-        assert r.status_code == 403
+        assert r.status_code in (400, 403)
 
 
 # ---------------------------------------------------------------------------
@@ -229,20 +229,20 @@ class TestAcceptDecline:
         create = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assignment_id = create.json()["assignment_id"]
 
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/accept",
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200
 
         # Status now derives to "in_progress"
         listing = await backend.c.get(
             "/api/v1/auth/assignments",
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         a = next(x for x in listing.json() if x["assignment_id"] == assignment_id)
         assert a["accepted"] is True
@@ -257,21 +257,21 @@ class TestAcceptDecline:
         create = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assignment_id = create.json()["assignment_id"]
 
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/decline",
             json={"reason": "conflict_of_interest", "comments": "Co-authored prior work"},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200
 
         # Director sees declined status
         lab = await backend.c.get(
             "/api/v1/auth/assignments/lab",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         a = next(x for x in lab.json() if x["assignment_id"] == assignment_id)
         assert a["accepted"] is False
@@ -286,7 +286,7 @@ class TestAcceptDecline:
         create = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assignment_id = create.json()["assignment_id"]
 
@@ -294,7 +294,7 @@ class TestAcceptDecline:
         impostor = await backend.add_member_to_lab(coordinator=coordinator, slug="imp")
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/accept",
-            headers=backend.headers(impostor["token"]),
+            headers=backend.headers(impostor["token"], lab_id=coordinator["lab_id"]),
         )
         # The query filters by reviewer_id so wrong reviewer → 404
         assert r.status_code == 404
@@ -322,7 +322,7 @@ class TestForceReassign:
         create = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assignment_id = create.json()["assignment_id"]
 
@@ -330,21 +330,21 @@ class TestForceReassign:
         decline = await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/decline",
             json={"reason": "too busy"},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         assert decline.status_code == 200
 
         # Director force-reassigns
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/force",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 200, r.text
 
         # Status is back to pending
         listing = await backend.c.get(
             "/api/v1/auth/assignments",
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         a = next(x for x in listing.json() if x["assignment_id"] == assignment_id)
         assert a["accepted"] is None
@@ -359,14 +359,14 @@ class TestForceReassign:
         create = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assignment_id = create.json()["assignment_id"]
 
         # Pending — never declined
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/force",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 400
         assert "declined" in r.json()["detail"].lower()
@@ -380,19 +380,19 @@ class TestForceReassign:
         create = await backend.c.post(
             "/api/v1/auth/assignments",
             json={"paper_id": paper_id, "reviewer_id": reviewer["user_id"]},
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assignment_id = create.json()["assignment_id"]
         await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/decline",
             json={"reason": "no"},
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
 
         # Reviewer is not a director — must not be able to force-reassign
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{assignment_id}/force",
-            headers=backend.headers(reviewer["token"]),
+            headers=backend.headers(reviewer["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 403
 
@@ -401,6 +401,6 @@ class TestForceReassign:
     ):
         r = await backend.c.patch(
             f"/api/v1/auth/assignments/{uuid.uuid4()}/force",
-            headers=backend.headers(coordinator["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 404

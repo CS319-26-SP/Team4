@@ -144,11 +144,11 @@ class TestListAndGetPaper:
         assert r.json()["title"] == title
 
     async def test_get_unknown_paper_returns_404(
-        self, backend: Backend, author: dict
+        self, backend: Backend, coordinator: dict
     ):
         r = await backend.c.get(
             f"/api/v1/auth/papers/{uuid.uuid4()}",
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 404
 
@@ -200,12 +200,12 @@ class TestUpdatePaper:
         assert r.status_code == 403
 
     async def test_update_unknown_paper_returns_404(
-        self, backend: Backend, author: dict
+        self, backend: Backend, coordinator: dict
     ):
         r = await backend.c.put(
             f"/api/v1/auth/papers/{uuid.uuid4()}",
             json={"title": unique_paper("ghost")},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 404
 
@@ -262,12 +262,12 @@ class TestPaperStatus:
         assert "Invalid status" in r.json()["detail"]
 
     async def test_status_unknown_paper_returns_404(
-        self, backend: Backend, author: dict
+        self, backend: Backend, coordinator: dict
     ):
         r = await backend.c.patch(
             f"/api/v1/auth/papers/{uuid.uuid4()}/status",
             json={"status": "draft"},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 404
 
@@ -323,11 +323,11 @@ class TestPaperUpload:
         assert r.status_code == 403
 
     async def test_upload_to_unknown_paper_returns_404(
-        self, backend: Backend, author: dict
+        self, backend: Backend, coordinator: dict
     ):
         r = await backend.c.post(
             f"/api/v1/auth/papers/{uuid.uuid4()}/upload",
             files={"file": ("x.pdf", io.BytesIO(b"%PDF-1.4\n"), "application/pdf")},
-            headers=backend.headers(author["token"]),
+            headers=backend.headers(coordinator["token"], lab_id=coordinator["lab_id"]),
         )
         assert r.status_code == 404

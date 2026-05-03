@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Header
 from sqlalchemy import select, func, cast, Integer
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, field_validator
@@ -8,12 +8,13 @@ from datetime import datetime, timezone
 
 from app.core.db import get_db_session
 from app.core.dependencies import get_current_user
+from app.api.v1.labs.dependencies import get_active_lab, get_current_director_lab
 from app.models.user import User
 from app.models.paper import Paper
 from app.models.assignment import Assignment
 from app.models.review import Review
 from app.models.evaluation import EvaluationQuestion, ReviewerEvaluation
-from app.models.lab import LabDirector, LabMember
+from app.models.lab import Lab, LabDirector, LabMember
 
 router = APIRouter()
 
@@ -27,6 +28,13 @@ class QuestionOut(BaseModel):
     question_text: str
     max_score: int
     display_order: int
+    lab_id: Optional[UUID] = None
+
+    model_config = {"from_attributes": True}
+
+class QuestionCreate(BaseModel):
+    question_text: str
+    max_score: int = 5
 
     class Config:
         from_attributes = True
@@ -111,14 +119,135 @@ async def _require_lab_director(user_id: UUID, db: AsyncSession) -> list:
 
 @router.get("/evaluation-questions", response_model=list[QuestionOut])
 async def list_evaluation_questions(
+    x_lab_id: Optional[UUID] = Header(default=None, alias="x-lab-id"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Return the 10 standard evaluation questions in display order."""
+    """Return evaluation questions for the active lab (falls back to global defaults)."""
+    if x_lab_id:
+        lab_qs = (await db.execute(
+            select(EvaluationQuestion)
+            .where(EvaluationQuestion.lab_id == x_lab_id)
+            .order_by(EvaluationQuestion.display_order)
+        )).scalars().all()
+        if lab_qs:
+            return lab_qs
+    # Fall back to global defaults (lab_id IS NULL)
     result = await db.execute(
-        select(EvaluationQuestion).order_by(EvaluationQuestion.display_order)
+        select(EvaluationQuestion)
+        .where(EvaluationQuestion.lab_id.is_(None))
+        .order_by(EvaluationQuestion.display_order)
     )
     return result.scalars().all()
+
+
+# ---------------------------------------------------------------------------
+# Coordinator: manage lab-specific evaluation questions
+# ---------------------------------------------------------------------------
+
+@router.get("/labs/evaluation-questions", response_model=list[QuestionOut])
+async def get_lab_evaluation_questions(
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Return this lab's custom questions (or globals if none customized yet)."""
+    lab_qs = (await db.execute(
+        select(EvaluationQuestion)
+        .where(EvaluationQuestion.lab_id == lab.lab_id)
+        .order_by(EvaluationQuestion.display_order)
+    )).scalars().all()
+    if lab_qs:
+        return lab_qs
+    # Return globals so coordinator can see what the defaults look like
+    result = await db.execute(
+        select(EvaluationQuestion)
+        .where(EvaluationQuestion.lab_id.is_(None))
+        .order_by(EvaluationQuestion.display_order)
+    )
+    return result.scalars().all()
+
+
+@router.post("/labs/evaluation-questions", response_model=QuestionOut, status_code=201)
+async def add_lab_evaluation_question(
+    payload: QuestionCreate,
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Add a question to this lab's custom question set.
+
+    If the lab has no custom questions yet, first copies the global defaults,
+    then appends the new question.
+    """
+    existing = (await db.execute(
+        select(EvaluationQuestion)
+        .where(EvaluationQuestion.lab_id == lab.lab_id)
+        .order_by(EvaluationQuestion.display_order)
+    )).scalars().all()
+
+    if not existing:
+        # Bootstrap: copy global defaults into lab-specific set
+        globals_ = (await db.execute(
+            select(EvaluationQuestion).where(EvaluationQuestion.lab_id.is_(None))
+            .order_by(EvaluationQuestion.display_order)
+        )).scalars().all()
+        for g in globals_:
+            db.add(EvaluationQuestion(
+                question_text=g.question_text,
+                max_score=g.max_score,
+                display_order=g.display_order,
+                lab_id=lab.lab_id,
+            ))
+        await db.flush()
+        existing = (await db.execute(
+            select(EvaluationQuestion)
+            .where(EvaluationQuestion.lab_id == lab.lab_id)
+            .order_by(EvaluationQuestion.display_order)
+        )).scalars().all()
+
+    next_order = (max(q.display_order for q in existing) + 1) if existing else 1
+    q = EvaluationQuestion(
+        question_text=payload.question_text,
+        max_score=payload.max_score,
+        display_order=next_order,
+        lab_id=lab.lab_id,
+    )
+    db.add(q)
+    await db.commit()
+    await db.refresh(q)
+    return q
+
+
+@router.delete("/labs/evaluation-questions/{question_id}", status_code=204)
+async def delete_lab_evaluation_question(
+    question_id: UUID,
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Remove a question from this lab's custom set."""
+    q = (await db.execute(
+        select(EvaluationQuestion).where(
+            EvaluationQuestion.question_id == question_id,
+            EvaluationQuestion.lab_id == lab.lab_id,
+        )
+    )).scalar_one_or_none()
+    if not q:
+        raise HTTPException(404, "Question not found in this lab's question set")
+    await db.delete(q)
+    await db.commit()
+
+
+@router.post("/labs/evaluation-questions/reset", status_code=204)
+async def reset_lab_evaluation_questions(
+    lab: Lab = Depends(get_current_director_lab),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Delete all lab-specific questions, reverting to global defaults."""
+    qs = (await db.execute(
+        select(EvaluationQuestion).where(EvaluationQuestion.lab_id == lab.lab_id)
+    )).scalars().all()
+    for q in qs:
+        await db.delete(q)
+    await db.commit()
 
 
 @router.get("/papers/{paper_id}/reviewers-to-evaluate", response_model=list[ReviewerToEvaluate])
@@ -230,21 +359,24 @@ async def submit_evaluation(
             detail="You have already evaluated this reviewer for this paper",
         )
 
-    # Validate score count matches number of questions
-    question_count_result = await db.execute(
-        select(func.count()).select_from(EvaluationQuestion)
-    )
-    question_count = question_count_result.scalar_one()
+    # Resolve the questions for this paper's lab (lab-specific if customized, else globals)
+    lab_qs = (await db.execute(
+        select(EvaluationQuestion)
+        .where(EvaluationQuestion.lab_id == paper.lab_id)
+        .order_by(EvaluationQuestion.display_order)
+    )).scalars().all()
+    questions = lab_qs if lab_qs else (await db.execute(
+        select(EvaluationQuestion)
+        .where(EvaluationQuestion.lab_id.is_(None))
+        .order_by(EvaluationQuestion.display_order)
+    )).scalars().all()
+
+    question_count = len(questions)
     if len(payload.scores) != question_count:
         raise HTTPException(
             status_code=400,
             detail=f"Expected {question_count} scores, got {len(payload.scores)}",
         )
-
-    # Validate each score is within [1, max_score]
-    questions = (
-        await db.execute(select(EvaluationQuestion).order_by(EvaluationQuestion.display_order))
-    ).scalars().all()
     for i, (score, q) in enumerate(zip(payload.scores, questions)):
         if score < 1 or score > q.max_score:
             raise HTTPException(

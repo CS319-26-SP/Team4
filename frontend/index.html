@@ -52,6 +52,11 @@
           </div>
           <div class="welcome-nav-links">
             <a href="#features" class="nav-link">Features</a>
+            <a href="#contact" class="nav-link">Contact</a>
+            <button id="welcome-theme-toggle" class="welcome-theme-toggle" aria-label="Toggle theme">
+              <svg id="wt-icon-sun" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+              <svg id="wt-icon-moon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="hidden"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </button>
             <button id="btn-auth-reviewer" class="ghost-btn">Author / Reviewer</button>
             <button id="btn-auth-coordinator" class="ghost-btn primary-ghost">
               Lab Coordinator
@@ -133,133 +138,150 @@
               <div id="welcome-form-alert" class="hidden"></div>
 
               <form id="lab-request-form" novalidate>
-                <div class="form-section-label">Coordinator Account</div>
+                <div class="form-two-col-layout">
+                  <!-- Left: Coordinator Account -->
+                  <div class="form-col">
+                    <div class="form-section-label">Coordinator Account</div>
 
-                <div class="form-row-2col">
-                  <div class="form-group">
-                    <label>Full Name</label>
-                    <input
-                      type="text"
-                      id="req-name"
-                      placeholder="Dr. Jane Doe"
-                      required
-                      autocomplete="name"
-                    />
+                    <div class="form-row-2col">
+                      <div class="form-group">
+                        <label>Full Name</label>
+                        <input
+                          type="text"
+                          id="req-name"
+                          placeholder="Dr. Jane Doe"
+                          required
+                          autocomplete="name"
+                        />
+                      </div>
+                      <div class="form-group">
+                        <label>Title</label>
+                        <select id="req-title" required>
+                          <option value="">Select</option>
+                          <option value="prof">Prof.</option>
+                          <option value="assoc_prof">Assoc. Prof.</option>
+                          <option value="asst_prof">Asst. Prof.</option>
+                          <option value="dr">Dr.</option>
+                          <option value="other">Other</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div class="form-group">
+                      <label>Institutional Email</label>
+                      <input
+                        type="email"
+                        id="req-email"
+                        placeholder="coordinator@university.edu"
+                        required
+                        autocomplete="email"
+                      />
+                    </div>
+
+                    <div class="form-row-2col">
+                      <div class="form-group">
+                        <label>Password</label>
+                        <input
+                          type="password"
+                          id="req-password"
+                          placeholder="Min. 8 chars"
+                          required
+                          minlength="8"
+                          autocomplete="new-password"
+                        />
+                      </div>
+                      <div class="form-group">
+                        <label>Confirm Password</label>
+                        <input
+                          type="password"
+                          id="req-confirm"
+                          placeholder="••••••••"
+                          required
+                          minlength="8"
+                          autocomplete="new-password"
+                        />
+                      </div>
+                    </div>
                   </div>
-                  <div class="form-group">
-                    <label>Title</label>
-                    <select id="req-title" required>
-                      <option value="">Select</option>
-                      <option value="prof">Prof.</option>
-                      <option value="assoc_prof">Assoc. Prof.</option>
-                      <option value="asst_prof">Asst. Prof.</option>
-                      <option value="dr">Dr.</option>
-                      <option value="other">Other</option>
-                    </select>
+
+                  <!-- Right: Lab Details -->
+                  <div class="form-col">
+                    <div class="form-section-label">Lab Details</div>
+
+                    <div class="form-group">
+                      <label for="req-uni">University / Institution</label>
+                      <div class="uni-combo" id="req-uni-combo-wrap">
+                        <input
+                          type="text"
+                          id="req-uni"
+                          placeholder="Search or type your institution…"
+                          autocomplete="off"
+                          required
+                          minlength="4"
+                        />
+                        <ul
+                          class="uni-dropdown hidden"
+                          id="req-uni-dropdown"
+                          role="listbox"
+                          aria-label="University suggestions"
+                        ></ul>
+                      </div>
+                    </div>
+
+                    <div class="form-row-2col">
+                      <div class="form-group">
+                        <label>Department / Faculty</label>
+                        <div class="uni-combo" id="req-dept-combo-wrap">
+                          <input
+                            type="text"
+                            id="req-department"
+                            placeholder="e.g. Computer Engineering"
+                            autocomplete="off"
+                            required
+                          />
+                          <ul
+                            class="uni-dropdown hidden"
+                            id="req-dept-dropdown"
+                            role="listbox"
+                            aria-label="Department suggestions"
+                          ></ul>
+                        </div>
+                      </div>
+                      <div class="form-group">
+                        <label>Lab Name</label>
+                        <input
+                          type="text"
+                          id="req-lab"
+                          placeholder="e.g. Quantum Computing Lab"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div class="form-group">
+                      <label>Primary Research Area</label>
+                      <input
+                        type="text"
+                        id="req-area"
+                        placeholder="e.g. Distributed Systems, NLP, Photonics"
+                        required
+                      />
+                    </div>
+
+                    <div class="form-group">
+                      <label>Lab Website <span class="optional">(optional)</span></label>
+                      <input type="url" id="req-website" placeholder="https://lab.university.edu" />
+                    </div>
+
+                    <div class="form-group">
+                      <label>Notes for Administrator <span class="optional">(optional)</span></label>
+                      <textarea
+                        id="req-notes"
+                        rows="3"
+                        placeholder="Anything the admin should know — timeline, funding source, affiliations…"
+                      ></textarea>
+                    </div>
                   </div>
-                </div>
-
-                <div class="form-group">
-                  <label>Institutional Email</label>
-                  <input
-                    type="email"
-                    id="req-email"
-                    placeholder="coordinator@university.edu"
-                    required
-                    autocomplete="email"
-                  />
-                </div>
-
-                <div class="form-row-2col">
-                  <div class="form-group">
-                    <label>Password</label>
-                    <input
-                      type="password"
-                      id="req-password"
-                      placeholder="Min. 8 chars"
-                      required
-                      minlength="8"
-                      autocomplete="new-password"
-                    />
-                  </div>
-                  <div class="form-group">
-                    <label>Confirm Password</label>
-                    <input
-                      type="password"
-                      id="req-confirm"
-                      placeholder="••••••••"
-                      required
-                      minlength="8"
-                      autocomplete="new-password"
-                    />
-                  </div>
-                </div>
-
-                <div class="form-section-label">Lab Details</div>
-
-                <div class="form-group">
-                  <label for="req-uni">University / Institution</label>
-                  <div class="uni-combo" id="req-uni-combo-wrap">
-                    <input
-                      type="text"
-                      id="req-uni"
-                      placeholder="Search or type your institution…"
-                      autocomplete="off"
-                      required
-                      minlength="4"
-                    />
-                    <ul
-                      class="uni-dropdown hidden"
-                      id="req-uni-dropdown"
-                      role="listbox"
-                      aria-label="University suggestions"
-                    ></ul>
-                  </div>
-                </div>
-
-                <div class="form-row-2col">
-                  <div class="form-group">
-                    <label>Department / Faculty</label>
-                    <input
-                      type="text"
-                      id="req-department"
-                      placeholder="e.g. Computer Engineering"
-                      required
-                    />
-                  </div>
-                  <div class="form-group">
-                    <label>Lab Name</label>
-                    <input
-                      type="text"
-                      id="req-lab"
-                      placeholder="e.g. Quantum Computing Lab"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div class="form-group">
-                  <label>Primary Research Area</label>
-                  <input
-                    type="text"
-                    id="req-area"
-                    placeholder="e.g. Distributed Systems, NLP, Photonics"
-                    required
-                  />
-                </div>
-
-                <div class="form-group">
-                  <label>Lab Website <span class="optional">(optional)</span></label>
-                  <input type="url" id="req-website" placeholder="https://lab.university.edu" />
-                </div>
-
-                <div class="form-group">
-                  <label>Notes for Administrator <span class="optional">(optional)</span></label>
-                  <textarea
-                    id="req-notes"
-                    rows="3"
-                    placeholder="Anything the admin should know — timeline, funding source, affiliations…"
-                  ></textarea>
                 </div>
 
                 <button type="submit" class="solid-btn">
@@ -442,6 +464,20 @@
           </div>
         </section>
 
+        <section id="contact" class="contact-section">
+          <div class="contact-card scroll-fade">
+            <h2>Contact Us</h2>
+            <p>
+              Have questions, feedback, or need help getting started?<br />
+              Our support team is happy to help.
+            </p>
+            <a href="mailto:ready2reviewsupport@gmail.com" class="btn-primary inline-btn">
+              Send us an email
+            </a>
+            <p class="contact-email-hint">ready2reviewsupport@gmail.com</p>
+          </div>
+        </section>
+
         <footer class="welcome-footer">
           <p>&copy; 2026 R2R Academic Review. Developed for Bilkent University.</p>
         </footer>
@@ -451,6 +487,10 @@
     <!-- ===== AUTH PAGE ===== -->
     <div id="auth-page" class="auth-page hidden" data-auth-mode="reviewer">
       <div class="auth-card">
+        <button type="button" class="auth-theme-toggle" id="auth-theme-toggle" aria-label="Toggle theme">
+          <svg id="at-icon-sun" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg id="at-icon-moon" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="hidden"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
         <!-- Logo -->
         <div class="auth-logo">
           <img class="r2r-logo r2r-logo-light" src="/logo/darkLogo.png" alt="R2R" height="180" />
@@ -901,12 +941,21 @@
             <div class="form-row-2col">
               <div class="form-group">
                 <label for="reg-coord-department">Department / Faculty</label>
-                <div class="input-wrapper">
-                  <input
-                    type="text"
-                    id="reg-coord-department"
-                    placeholder="e.g. Computer Engineering"
-                  />
+                <div class="uni-combo" id="reg-dept-combo-wrap">
+                  <div class="input-wrapper">
+                    <input
+                      type="text"
+                      id="reg-coord-department"
+                      placeholder="e.g. Computer Engineering"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <ul
+                    class="uni-dropdown hidden"
+                    id="reg-dept-dropdown"
+                    role="listbox"
+                    aria-label="Department suggestions"
+                  ></ul>
                 </div>
               </div>
               <div class="form-group">
@@ -1448,46 +1497,6 @@
           </button>
         </nav>
         <div class="sidebar-footer">
-          <button id="sidebar-theme-toggle" class="sidebar-link" title="Toggle theme">
-            <svg
-              id="dash-icon-sun"
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="12" cy="12" r="5" />
-              <line x1="12" y1="1" x2="12" y2="3" />
-              <line x1="12" y1="21" x2="12" y2="23" />
-              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-              <line x1="1" y1="12" x2="3" y2="12" />
-              <line x1="21" y1="12" x2="23" y2="12" />
-              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-            </svg>
-            <svg
-              id="dash-icon-moon"
-              class="hidden"
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
-            <span>Toggle Theme</span>
-          </button>
           <button id="logout-btn" class="sidebar-link sidebar-logout">
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -1532,6 +1541,10 @@
           </button>
           <h2 id="topbar-title" class="topbar-title">Overview</h2>
           <div class="topbar-right">
+            <button id="sidebar-theme-toggle" class="topbar-theme-toggle" aria-label="Toggle theme" title="Toggle theme">
+              <svg id="dash-icon-sun" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+              <svg id="dash-icon-moon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="hidden"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </button>
             <div class="profile-card-wrap">
               <button
                 id="dash-profile-btn"
@@ -2575,6 +2588,10 @@
           </button>
           <h2 id="ld-topbar-title" class="topbar-title">Overview</h2>
           <div class="topbar-right">
+            <button id="ld-theme-toggle" class="topbar-theme-toggle" aria-label="Toggle theme" title="Toggle theme">
+              <svg id="ld-icon-sun" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+              <svg id="ld-icon-moon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="hidden"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </button>
             <div class="profile-card-wrap">
               <button
                 id="ld-profile-btn"
@@ -2802,19 +2819,37 @@
                   </div>
                   <div class="form-group">
                     <label for="lm-info-university">University / Institution</label>
-                    <input
-                      type="text"
-                      id="lm-info-university"
-                      placeholder="e.g. Bilkent University"
-                    />
+                    <div class="uni-combo" id="lm-uni-combo-wrap">
+                      <input
+                        type="text"
+                        id="lm-info-university"
+                        placeholder="e.g. Bilkent University"
+                        autocomplete="off"
+                      />
+                      <ul
+                        class="uni-dropdown hidden"
+                        id="lm-uni-dropdown"
+                        role="listbox"
+                        aria-label="University suggestions"
+                      ></ul>
+                    </div>
                   </div>
                   <div class="form-group">
                     <label for="lm-info-department">Department / Faculty</label>
-                    <input
-                      type="text"
-                      id="lm-info-department"
-                      placeholder="e.g. Computer Engineering"
-                    />
+                    <div class="uni-combo" id="lm-dept-combo-wrap">
+                      <input
+                        type="text"
+                        id="lm-info-department"
+                        placeholder="e.g. Computer Engineering"
+                        autocomplete="off"
+                      />
+                      <ul
+                        class="uni-dropdown hidden"
+                        id="lm-dept-dropdown"
+                        role="listbox"
+                        aria-label="Department suggestions"
+                      ></ul>
+                    </div>
                   </div>
                   <div class="form-group">
                     <label for="lm-info-area">Primary Research Area</label>

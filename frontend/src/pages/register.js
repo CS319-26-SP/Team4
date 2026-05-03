@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 import { registerAuthor, registerCoordinator } from "../services/auth.js";
 import { showError, showSuccess, hideMessages } from "../components/banner.js";
+import { validateUni, validateDept, initUniCombo, initDeptCombo } from "../components/uni-combo.js";
 
 /**
  * @param {Function} onRegisterSuccess  callback after successful registration
@@ -10,6 +11,9 @@ import { showError, showSuccess, hideMessages } from "../components/banner.js";
 export function initRegisterForm(onRegisterSuccess) {
   const form = document.getElementById("register-form");
   if (!form) return;
+
+  initUniCombo("reg-uni", "uni-dropdown", "uni-combo-wrap");
+  initDeptCombo("reg-coord-department", "reg-dept-dropdown", "reg-dept-combo-wrap");
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -48,6 +52,11 @@ export function initRegisterForm(onRegisterSuccess) {
         showError("Please fill in all lab details");
         return;
       }
+
+      const uniError = validateUni(uni);
+      if (uniError) { showError(uniError); document.getElementById("reg-uni")?.focus(); return; }
+      const deptError = validateDept(department);
+      if (deptError) { showError(deptError); document.getElementById("reg-coord-department")?.focus(); return; }
 
       setLoading(btn, true);
       try {

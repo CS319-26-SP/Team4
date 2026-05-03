@@ -5,6 +5,7 @@
 import SplitType from "split-type";
 import Lenis from "lenis";
 import { registerCoordinator } from "../services/auth.js";
+import { validateUni, validateDept, initUniCombo, initDeptCombo } from "./uni-combo.js";
 
 let lenisInstance = null;
 let rafId = null;
@@ -195,6 +196,9 @@ function attachFormListener() {
   const alertBox = document.getElementById("welcome-form-alert");
   if (!form || !alertBox) return;
 
+  initUniCombo("req-uni", "req-uni-dropdown", "req-uni-combo-wrap");
+  initDeptCombo("req-department", "req-dept-dropdown", "req-dept-combo-wrap");
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
 
@@ -235,6 +239,19 @@ function attachFormListener() {
     }
     if (fields.password !== fields.confirm) {
       showAlert(alertBox, "Passwords do not match.", "error");
+      return;
+    }
+
+    const uniError = validateUni(fields.uni);
+    if (uniError) {
+      showAlert(alertBox, uniError, "error");
+      document.getElementById("req-uni")?.focus();
+      return;
+    }
+    const deptError = validateDept(fields.department);
+    if (deptError) {
+      showAlert(alertBox, deptError, "error");
+      document.getElementById("req-department")?.focus();
       return;
     }
 

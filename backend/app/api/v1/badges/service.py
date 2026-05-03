@@ -54,6 +54,7 @@ def _period_start() -> datetime:
 # ---------------------------------------------------------------------------
 
 async def _get_member_ids(db: AsyncSession, lab_id: uuid.UUID) -> set[uuid.UUID]:
+    """Return the set of user_ids belonging to this lab — the eligible pool for any badge."""
     q = await db.execute(select(LabMember.user_id).where(LabMember.lab_id == lab_id))
     return {row[0] for row in q.all()}
 
@@ -61,6 +62,7 @@ async def _get_member_ids(db: AsyncSession, lab_id: uuid.UUID) -> set[uuid.UUID]
 async def _get_display_names(
     db: AsyncSession, user_ids: set[uuid.UUID]
 ) -> dict[uuid.UUID, str]:
+    """Map user_id → display name (full_name, falling back to email) for badge holder labels."""
     if not user_ids:
         return {}
     q = await db.execute(
@@ -235,6 +237,7 @@ async def _highest_workload(
 # ---------------------------------------------------------------------------
 
 async def get_badge_definitions(db: AsyncSession) -> list[BadgeDefinition]:
+    """Return the seeded competitive badge catalog (name, icon, criteria text)."""
     q = await db.execute(
         select(Badge).where(Badge.badge_id.in_(_ALL_COMPETITIVE_IDS))
     )

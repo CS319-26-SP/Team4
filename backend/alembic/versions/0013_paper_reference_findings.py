@@ -15,7 +15,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("papers", sa.Column("reference_findings", JSONB, nullable=True))
+    op.execute("ALTER TABLE papers ADD COLUMN IF NOT EXISTS reference_findings JSONB")
 
 
 def downgrade() -> None:

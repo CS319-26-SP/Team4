@@ -1298,7 +1298,18 @@ function initThemeToggle() {
   // Restore color-blind mode from localStorage on page load
   const saved = localStorage.getItem(colorblindKey());
   if (saved && saved !== "none") document.body.setAttribute("data-colorblind", saved);
-  // Sidebar toggle (sidebar-theme-toggle) still handled by global theme.js
+
+  // Wire up the topbar theme toggle for the LD dashboard
+  const btn = document.getElementById("ld-theme-toggle");
+  if (btn) {
+    const syncIcons = () => {
+      const isDark = currentTheme() === "dark";
+      document.getElementById("ld-icon-sun")?.classList.toggle("hidden", isDark);
+      document.getElementById("ld-icon-moon")?.classList.toggle("hidden", !isDark);
+    };
+    syncIcons();
+    btn.addEventListener("click", () => { toggleTheme(); syncIcons(); });
+  }
 }
 
 // ── Logout ─────────────────────────────────────────────────────────────────

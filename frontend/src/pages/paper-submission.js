@@ -241,7 +241,7 @@ function ensureResubmitChrome() {
         <button type="button" id="sp-ai-rec-btn" class="btn btn-secondary" style="width:auto;">✨ Suggest venues</button>
       </div>
       <div class="form-field">
-        <span class="form-label">Reviewer Feedback PDF</span>
+        <span class="form-label">Venue revision/rejection feedback</span>
         <input type="file" id="sp-feedback-pdf" accept="application/pdf" />
         <span id="sp-feedback-pdf-info" style="font-size:.78rem;color:var(--text-secondary);margin-top:4px;display:block;"></span>
       </div>

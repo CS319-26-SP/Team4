@@ -23,6 +23,10 @@ from .schemas import (
 # Personal stats
 # ---------------------------------------------------------------------------
 async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> DashboardStats:
+    """Aggregate the per-user counters for the personal dashboard, scoped to one lab.
+
+    Lab scoping ensures the numbers in the header match the active lab context.
+    """
     uid = user_id
 
     # Papers authored in this lab
@@ -87,6 +91,10 @@ async def get_personal_stats(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.
 async def get_recent_activities(
     db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID, limit: int = 10
 ) -> list[ActivityItem]:
+    """Build a unified timeline of the user's recent submissions, assignments, and reviews.
+
+    Each source is fetched independently then merged + sorted by timestamp desc.
+    """
     activities: list[ActivityItem] = []
 
     # Fetch current user's name once
@@ -221,6 +229,11 @@ async def get_recent_activities(
 # Papers list
 # ---------------------------------------------------------------------------
 async def get_user_papers(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> list[PaperRow]:
+    """Return every paper the user is involved in within this lab (author or reviewer).
+
+    Guests only see their authored papers; reviewer rows are deduplicated by paper_id,
+    keeping the most relevant assignment by status priority.
+    """
     rows: list[PaperRow] = []
 
     # Determine if this user is a guest in the lab — guests only see author papers
@@ -437,6 +450,7 @@ async def get_user_papers(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUI
 # Admin stats
 # ---------------------------------------------------------------------------
 async def get_admin_stats(db: AsyncSession) -> AdminStats:
+    """System-wide counters for the admin dashboard (users, papers, labs, reviews, avg score)."""
     users_count = (await db.execute(select(func.count()).select_from(User))).scalar() or 0
     papers_count = (await db.execute(select(func.count()).select_from(Paper))).scalar() or 0
     labs_count = (await db.execute(select(func.count()).select_from(Lab))).scalar() or 0
@@ -465,6 +479,7 @@ async def get_admin_stats(db: AsyncSession) -> AdminStats:
 # Lab director stats
 # ---------------------------------------------------------------------------
 async def get_lab_stats(db: AsyncSession, user_id: uuid.UUID, lab_id: uuid.UUID) -> LabStats | None:
+    """Return aggregated stats for the given lab (members, papers, reviews, avg score)."""
     lab_q = await db.execute(select(Lab.name).where(Lab.lab_id == lab_id))
     lab_name = lab_q.scalar() or "Unknown Lab"
 

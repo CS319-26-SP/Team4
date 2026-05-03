@@ -1129,8 +1129,8 @@ function renderPapersTable(papers, memberType) {
   document.body.appendChild(evalModal);
 
   renderPaperCards("papers-author-list", authorPapers, false);
-  renderPaperCards("papers-pending-list", pendingReqs, false);
-  renderPaperCards("papers-inprogress-list", activeReviews, false);
+  renderPaperCards("papers-pending-list", pendingReqs, false, { showAiReview: false });
+  renderPaperCards("papers-inprogress-list", activeReviews, false, { showAiReview: false });
   renderPaperCards("papers-waiting-list", waiting, true, { showMarkDecision: true });
   renderPaperCards("papers-published-list", publishedList, false);
   renderPaperCards("papers-rejected-list", rejectedList, false, { showResubmit: true });
@@ -1145,7 +1145,8 @@ function renderPaperCards(containerId, papers, showEvaluate, opts = {}) {
   if (!papers.length) return;
   const container = document.getElementById(containerId);
   if (!container) return;
-  const { showMarkDecision = false, showResubmit = false } = opts;
+
+  const { showMarkDecision = false, showResubmit = false, showAiReview = true } = opts;
 
   container.innerHTML = papers
     .map((p) => {
@@ -1154,7 +1155,7 @@ function renderPaperCards(containerId, papers, showEvaluate, opts = {}) {
       const overleafBtn = p.overleaf_link
         ? `<a href="${escapeHtml(p.overleaf_link)}" target="_blank" rel="noopener" class="btn btn-chip btn-chip-teal">Overleaf ↗</a>`
         : "";
-      const aiReviewBtn = p.overleaf_link
+      const aiReviewBtn = showAiReview && p.overleaf_link
         ? `<button id="ai-btn-${p.paper_id}" class="btn btn-chip btn-chip-ai mp-ai-review-btn"
              data-paper-id="${p.paper_id}" data-overleaf-url="${escapeHtml(p.overleaf_link)}"
              title="Run AI review and post inline comments to Overleaf">
@@ -1565,7 +1566,7 @@ async function openEvalModal(paperId, paperTitle) {
   modal.classList.remove("hidden");
 
   try {
-    if (!evalQuestions.length) evalQuestions = await getEvaluationQuestions();
+    evalQuestions = await getEvaluationQuestions();
     const reviewers = await getReviewersToEvaluate(paperId);
 
     if (!reviewers.length) {
@@ -1612,7 +1613,7 @@ async function openEvalModal(paperId, paperTitle) {
              ${pending.map((r) => `<option value="${r.reviewer_id}">${escapeHtml(r.reviewer_name)}</option>`).join("")}
            </select>
          </div>`
-        : `<div style="margin-bottom:16px;padding:10px 14px;background:var(--surface-secondary,#f8fafc);border-radius:8px;font-size:.9rem;color:var(--text-secondary);">
+        : `<div style="margin-bottom:16px;padding:10px 14px;background:var(--bg-input);border:1px solid var(--border-input);border-radius:8px;font-size:.9rem;color:var(--text-secondary);">
            Evaluating: <strong style="color:var(--text-primary);">${escapeHtml(pending[0].reviewer_name)}</strong>
          </div>`;
 
