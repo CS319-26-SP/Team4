@@ -12,6 +12,7 @@ from services.crossref_checker import validate_crossrefs
 from services.json_utils import extract_json_array, extract_json_object
 from services.paper_info import save_paper_info
 from services.reference_checker import check_references
+from services.finding_routing import with_chunk_file_name
 
 
 def _build_paper_memory_prompt(latex_text: str) -> str:
@@ -142,7 +143,9 @@ def _parse_chunk_findings(text: str, chunk: SectionChunk) -> list[ReviewFinding]
         if not isinstance(item, dict):
             continue
         try:
-            findings.append(ReviewFinding.model_validate(item))
+            # Ensure each finding is attributed to the correct source file so comment placement
+            # can navigate to the right editor tab in multi-file Overleaf projects.
+            findings.append(ReviewFinding.model_validate(with_chunk_file_name(item, chunk.file_name)))
         except Exception:
             continue
     return findings
@@ -210,7 +213,11 @@ def _build_bibliography_summary_finding(
     )
 
 
-async def generate_review_for_files(files: list[tuple[str, str]]) -> dict:
+async def generate_review_for_files(
+    files: list[tuple[str, str]],
+    *,
+    include_bibliography_summary: bool = False,
+) -> dict:
     cleaned_files = [
         (file_name, strip_generated_review_comments(content))
         for file_name, content in files
@@ -278,10 +285,11 @@ async def generate_review_for_files(files: list[tuple[str, str]]) -> dict:
         print(f"[reviewer] chunk {index}: {len(chunk_findings)} finding(s)", flush=True)
         all_findings.extend(chunk_findings)
 
-    # Post one summary comment at the bibliography declaration covering all references
-    bib_finding = _build_bibliography_summary_finding(reference_findings, combined_text)
-    if bib_finding:
-        all_findings.append(bib_finding)
+    # Optional: add one non-AI summary comment (kept off by default so only AI findings get posted).
+    if include_bibliography_summary:
+        bib_finding = _build_bibliography_summary_finding(reference_findings, combined_text)
+        if bib_finding:
+            all_findings.append(bib_finding)
 
     all_findings = _dedup_findings(all_findings)
     print(f"[reviewer] total findings after dedup: {len(all_findings)}", flush=True)

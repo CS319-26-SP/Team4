@@ -21,8 +21,8 @@ RUN playwright install chromium
 # Layer 3 — app code (changes most often)
 COPY . .
 
-RUN mkdir -p /app/data
-ENV AGENT_DATA_DIR=/app/data
+RUN mkdir -p /app/runtime-data
+ENV AGENT_DATA_DIR=/app/runtime-data
 ENV DISPLAY=:99
 ENV PYTHONUNBUFFERED=1
 

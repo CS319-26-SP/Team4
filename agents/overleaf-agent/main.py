@@ -1,58 +1,107 @@
 import asyncio
-import json
 import logging
-import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api.routes import router
+from api.routes import process_submission, router
+from core.db import close_db, get_pool, init_db
 from models.schemas import ErrorResponse
+from services.job_manager import job_manager
 
 logger = logging.getLogger(__name__)
 
 _CHECK_INTERVAL = 12 * 3600  # check every 12 h — never misses the 3-day mark by more than 12 h
+_JOB_POLL_INTERVAL = 2
+_SESSION_RENEW_LOCK = 81001
 
 
 async def _session_renewal_loop() -> None:
     """Runs 24/7. Every 12 h: validates the Overleaf session; re-logs in if expired."""
     while True:
+        lock_connection = None
         try:
-            from services.scraper import _DATA_DIR, _http_login_to_overleaf, _ensure_session_fresh
+            from services.scraper import _ensure_session_fresh, _http_login_to_overleaf
             from core.config import settings
+            from services.session_store import (
+                load_overleaf_session,
+                save_overleaf_session,
+            )
 
-            session_file = os.path.join(_DATA_DIR, "overleaf_session.json")
+            lock_connection = await get_pool().acquire()
+            locked = await lock_connection.fetchval(
+                "SELECT pg_try_advisory_lock($1)",
+                _SESSION_RENEW_LOCK,
+            )
+            if not locked:
+                await get_pool().release(lock_connection)
+                lock_connection = None
+                await asyncio.sleep(_CHECK_INTERVAL)
+                continue
 
-            # Validate: touches mtime if still valid, deletes file if expired
-            await _ensure_session_fresh(session_file)
+            await _ensure_session_fresh()
 
-            # If file is gone (expired or never existed), re-login via HTTP
-            if not os.path.exists(session_file):
+            if not await load_overleaf_session():
                 if settings.overleaf_email and settings.overleaf_password:
                     cookies = await _http_login_to_overleaf()
                     state = {"cookies": cookies, "origins": []}
-                    with open(session_file, "w") as f:
-                        json.dump(state, f, indent=2)
+                    await save_overleaf_session(state)
                     logger.info("[session-renew] re-logged in — %d cookies saved", len(cookies))
                 else:
                     logger.warning("[session-renew] no credentials configured — cannot renew")
         except Exception as exc:
             logger.warning("[session-renew] error (will retry in 12 h): %s", exc)
+        finally:
+            if lock_connection is not None:
+                await lock_connection.execute("SELECT pg_advisory_unlock($1)", _SESSION_RENEW_LOCK)
+                await get_pool().release(lock_connection)
 
         await asyncio.sleep(_CHECK_INTERVAL)
 
 
+async def _job_worker_loop() -> None:
+    while True:
+        try:
+            job = await job_manager.claim_next_job()
+            if not job:
+                await asyncio.sleep(_JOB_POLL_INTERVAL)
+                continue
+            await process_submission(
+                str(job["job_id"]),
+                job["url"],
+                job["add_comments"],
+                job["advanced_comments"],
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("[job-worker] error (will retry): %s", exc)
+            await asyncio.sleep(_JOB_POLL_INTERVAL)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    task = asyncio.create_task(_session_renewal_loop())
-    yield
-    task.cancel()
+    await init_db()
+    recovered = await job_manager.recover_stale_running_jobs()
+    if recovered:
+        logger.info("[job-worker] recovered %d stale running jobs", recovered)
+    tasks = [
+        asyncio.create_task(_session_renewal_loop()),
+        asyncio.create_task(_job_worker_loop()),
+    ]
     try:
-        await task
-    except asyncio.CancelledError:
-        pass
+        yield
+    finally:
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        await close_db()
 
 
 app = FastAPI(

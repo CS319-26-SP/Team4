@@ -8,7 +8,6 @@ this rebuild.
 
 from __future__ import annotations
 
-import json
 import os
 import platform
 import re
@@ -23,6 +22,11 @@ from playwright.async_api import (
 from rapidfuzz import fuzz
 
 from core.config import settings
+from services.session_store import (
+    delete_overleaf_session,
+    load_overleaf_session,
+    save_overleaf_session,
+)
 
 
 _DATA_DIR = os.environ.get(
@@ -164,12 +168,10 @@ async def launch_authenticated_session(url: str) -> BrowserSession:
         ],
     )
 
-    session_file = os.path.join(_DATA_DIR, "overleaf_session.json")
-    try:
-        with open(session_file) as f:
-            session_state = json.load(f)
+    session_state = await load_overleaf_session()
+    if session_state:
         context = await browser.new_context(storage_state=session_state)
-    except FileNotFoundError:
+    else:
         context = await browser.new_context(
             user_agent=(
                 "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -189,16 +191,14 @@ async def launch_authenticated_session(url: str) -> BrowserSession:
         if not (settings.overleaf_email and settings.overleaf_password):
             raise ValueError("Authentication required but no OVERLEAF credentials in env")
 
-        if os.path.exists(session_file):
-            os.remove(session_file)
+        await delete_overleaf_session()
 
         cookies = await _http_login_to_overleaf()
         await context.add_cookies(cookies)
 
         try:
             state = await context.storage_state()
-            with open(session_file, "w") as f:
-                json.dump(state, f, indent=2)
+            await save_overleaf_session(state)
         except Exception:
             pass
 

@@ -1,41 +1,44 @@
-import json
 import os
 import re
-import time
 import httpx
 from playwright.async_api import async_playwright, Page, BrowserContext
 from core.config import settings
+from services.session_store import (
+    delete_overleaf_session,
+    load_overleaf_session,
+    load_overleaf_session_record,
+    save_overleaf_session,
+    session_age_seconds,
+    touch_overleaf_session,
+)
 
 _SESSION_MAX_AGE = 3 * 86400  # 3 days
 
 
-async def _ensure_session_fresh(session_file: str) -> None:
-    """Validate the session via HTTP every 3 days; delete it if expired so scrape_overleaf re-logs in."""
-    if not os.path.exists(session_file):
+async def _ensure_session_fresh(session_file: str | None = None) -> None:
+    """Validate the DB-backed session periodically; delete it if expired so scraping re-logs in."""
+    record = await load_overleaf_session_record()
+    if not record:
         return
-    age = time.time() - os.path.getmtime(session_file)
+    age = session_age_seconds(record["updated_at"])
     if age < _SESSION_MAX_AGE:
         return
     print(f"[scraper] session is {age/3600:.1f}h old — validating...", flush=True)
     try:
-        with open(session_file) as f:
-            state = json.load(f)
+        state = record["value"]
         cookies = {c["name"]: c["value"] for c in state.get("cookies", [])}
         async with httpx.AsyncClient(cookies=cookies, follow_redirects=False, timeout=10) as client:
             resp = await client.get("https://www.overleaf.com/project")
         location = resp.headers.get("location", "")
         if resp.status_code == 200 or (resp.status_code in (301, 302) and "login" not in location):
-            os.utime(session_file)
+            await touch_overleaf_session()
             print("[scraper] session still valid, clock reset", flush=True)
         else:
             print("[scraper] session expired — will re-login", flush=True)
-            os.remove(session_file)
+            await delete_overleaf_session()
     except Exception as e:
         print(f"[scraper] session check error ({e}) — will re-login", flush=True)
-        try:
-            os.remove(session_file)
-        except OSError:
-            pass
+        await delete_overleaf_session()
 
 # Persistent data directory: /app/data in Docker, <agent-root>/data locally
 _DATA_DIR = os.environ.get(
@@ -429,9 +432,15 @@ async def extract_project_files(page: Page) -> dict[str, str]:
         clicked = False
         candidate_selectors: list[str] = []
         if entity_id:
-            candidate_selectors.append(f'[data-entity-id="{entity_id}"]')
+            candidate_selectors.extend(
+                [
+                    f'[data-entity-id="{entity_id}"] button',
+                    f'[data-entity-id="{entity_id}"]',
+                ]
+            )
         candidate_selectors += [
             f'[data-path="{file_name}"]',
+            f'[role="treeitem"]:has-text("{file_name}") button',
             f'[role="treeitem"]:has-text("{file_name}")',
             f'.entity-name:text-is("{file_name}")',
             f'text="{file_name}"',
@@ -535,16 +544,14 @@ async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None,
         ]
     )
 
-    session_file = os.path.join(_DATA_DIR, "overleaf_session.json")
-    await _ensure_session_fresh(session_file)
+    await _ensure_session_fresh()
 
     # Try to use saved session if available
-    try:
-        with open(session_file, 'r') as f:
-            session_state = json.load(f)
+    session_state = await load_overleaf_session()
+    if session_state:
         print("DEBUG: Using saved session state")
         context: BrowserContext = await browser.new_context(storage_state=session_state)
-    except FileNotFoundError:
+    else:
         print("DEBUG: No saved session found, creating new context")
         context: BrowserContext = await browser.new_context(
             user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -572,17 +579,14 @@ async def scrape_overleaf(url: str) -> tuple[list[tuple[str, str]], Page | None,
             raise ValueError("Authentication required but no credentials provided in .env")
 
         print("DEBUG: Auth required — logging in via browser (Xvfb non-headless bypasses CAPTCHA)...")
-        # Remove stale session file so _login_to_overleaf starts fresh
-        if os.path.exists(session_file):
-            os.remove(session_file)
+        await delete_overleaf_session()
 
         await _login_to_overleaf(page)
 
         # Save session for subsequent requests
         try:
             state = await context.storage_state()
-            with open(session_file, 'w') as f:
-                json.dump(state, f, indent=2)
+            await save_overleaf_session(state)
             print("DEBUG: Session saved after browser login")
         except Exception as e:
             print(f"DEBUG: Could not save session: {e}")

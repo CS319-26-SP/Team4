@@ -1,6 +1,4 @@
-import asyncio
 import re
-import uuid
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
@@ -53,83 +51,99 @@ async def _delete_ai_comments_in_project(url: str) -> int:
     return removed
 
 
-async def process_submission(submission_id: str, url: str, add_comments: bool = False, advanced_comments: bool = False) -> None:
+async def process_submission(
+    submission_id: str,
+    url: str,
+    add_comments: bool = False,
+    advanced_comments: bool = False,
+) -> None:
     page = None
     context = None
-    async with job_manager.semaphore:
-        try:
-            job_manager.update_job(submission_id, {"status": "running"})
+    try:
+        job = await job_manager.get_job(submission_id)
+        raw_ai_settings = job.get("ai_settings") if job else None
+        ai_settings = AISettings.model_validate(raw_ai_settings) if raw_ai_settings else None
+        async with use_ai_settings(ai_settings):
+            ordered_files, page, context = await scrape_overleaf(url)
+            tex_files = [
+                (name, text) for name, text in ordered_files if name.lower().endswith(".tex")
+            ]
+            all_file_map = {name: text for name, text in ordered_files}
 
-            ai_settings = job_manager.get_job(submission_id).get("ai_settings") if job_manager.get_job(submission_id) else None
-            async with use_ai_settings(ai_settings):
-                ordered_files, page, context = await scrape_overleaf(url)
-                tex_files = [(name, text) for name, text in ordered_files if name.lower().endswith(".tex")]
-                all_file_map = {name: text for name, text in ordered_files}
+            await job_manager.update_progress(submission_id, {"total_files": len(tex_files)})
 
-                job_manager.update_progress(submission_id, {"total_files": len(tex_files)})
+            review_data = await generate_review_for_files(
+                tex_files,
+                include_bibliography_summary=advanced_comments,
+            )
+            review = ReviewResult.model_validate(review_data)
+            await job_manager.update_progress(submission_id, {
+                "files_processed": len(tex_files),
+                "total_findings": len(review.findings)
+            })
+            await job_manager.update_job(
+                submission_id,
+                {"findings": [finding.model_dump() for finding in review.findings]},
+            )
 
-                review_data = await generate_review_for_files(tex_files)
-                review = ReviewResult.model_validate(review_data)
-                job_manager.update_progress(submission_id, {
-                    "files_processed": len(tex_files),
-                    "total_findings": len(review.findings)
+            if add_comments and page is not None:
+                project_id = _project_id_from_url(url)
+                non_dupe = [
+                    f for f in review.findings
+                    if isinstance(f, ReviewFinding) and not is_duplicate_finding(project_id, f)
+                ]
+                filtered_review = review.model_copy(update={"findings": non_dupe})
+                counts = await add_inline_comments(page, all_file_map, filtered_review)
+                for f in non_dupe:
+                    cache_finding(project_id, submission_id, f)
+                await job_manager.update_progress(submission_id, {
+                    "comments_posted": counts["comments_posted"],
+                    "comments_failed": counts["comments_failed"],
                 })
-                job_manager.update_job(submission_id, {"findings": [finding.model_dump() for finding in review.findings]})
 
+            # Empirical/SIGSOFT checks are expensive and can interleave with comment posting.
+            # For the "AI review" flow (add_comments=True), treat the job as complete once
+            # comments are posted.
+            empirical_results: list[dict] = []
+            if not add_comments:
                 combined_tex = "\n\n".join(text for _, text in tex_files)
                 empirical_results = await perform_empirical_check(combined_tex)
 
-                if add_comments and page is not None:
-                    project_id = _project_id_from_url(url)
-                    non_dupe = [
-                        f for f in review.findings
-                        if isinstance(f, ReviewFinding) and not is_duplicate_finding(project_id, f)
-                    ]
-                    filtered_review = review.model_copy(update={"findings": non_dupe})
-                    counts = await add_inline_comments(page, all_file_map, filtered_review)
-                    for f in non_dupe:
-                        cache_finding(project_id, submission_id, f)
-                    job_manager.update_progress(submission_id, {
-                        "comments_posted": counts["comments_posted"],
-                        "comments_failed": counts["comments_failed"],
-                    })
-
-                job_manager.update_job(submission_id, {
-                    "status": "completed",
-                    "result": review.model_dump(),
-                    "empirical_check_results": empirical_results,
-                    "error": None
-                })
-        except Exception as exc:
-            job_manager.update_job(submission_id, {
-                "status": "failed",
-                "error": str(exc)
+            await job_manager.update_job(submission_id, {
+                "status": "completed",
+                "result": review.model_dump(),
+                "empirical_check_results": empirical_results,
+                "error": None
             })
-        finally:
-            if page is not None:
-                await page.close()
-            if context is not None:
-                await context.close()
-            job_manager.remove_task(submission_id)
+    except Exception as exc:
+        await job_manager.update_job(submission_id, {
+            "status": "failed",
+            "error": str(exc)
+        })
+    finally:
+        if page is not None:
+            await page.close()
+        if context is not None:
+            await context.close()
 
 
 @router.post("/submissions", status_code=status.HTTP_202_ACCEPTED)
 async def create_submission(payload: SubmissionRequest) -> dict:
-    submission_id = str(uuid.uuid4())
-    job_manager.create_job(submission_id, str(payload.overleaf_url))
-    job_manager.update_job(submission_id, {"ai_settings": payload.ai_settings})
-
-    task = asyncio.create_task(
-        process_submission(
-            submission_id,
-            str(payload.overleaf_url),
-            payload.add_comments,
-            payload.advanced_comments,
-        )
+    url = str(payload.overleaf_url)
+    job, reused = await job_manager.create_or_reuse_job(
+        url=url,
+        add_comments=payload.add_comments,
+        advanced_comments=payload.advanced_comments,
+        ai_settings=payload.ai_settings,
     )
-    job_manager.set_task(submission_id, task)
-
-    return {"job_id": submission_id, "status": "queued"}
+    job_id = str(job["job_id"])
+    queue_position = await job_manager.get_queue_position(job_id)
+    return {
+        "job_id": job_id,
+        "status": job["status"],
+        "queue_position": queue_position,
+        "reused": reused,
+    }
 
 
 class AITestRequest(BaseModel):
@@ -198,13 +212,14 @@ async def ai_test(payload: AITestRequest) -> dict:
 
 @router.get("/jobs/{job_id}")
 async def get_job(job_id: str) -> dict:
-    data = job_manager.get_job(job_id)
+    data = await job_manager.get_job(job_id)
     if not data:
         raise HTTPException(status_code=404, detail="Job not found")
 
     return {
-        "job_id": data["job_id"],
+        "job_id": str(data["job_id"]),
         "status": data["status"],
+        "queue_position": await job_manager.get_queue_position(job_id),
         "progress": data.get("progress", {}),
         "findings": data.get("findings", []),
         "empirical_check_results": data.get("empirical_check_results"),
@@ -219,7 +234,7 @@ async def get_submission(submission_id: str) -> dict:
 
 @router.delete("/jobs/{job_id}/comments")
 async def delete_job_comments(job_id: str) -> dict:
-    data = job_manager.get_job(job_id)
+    data = await job_manager.get_job(job_id)
     if not data:
         raise HTTPException(status_code=404, detail="Job not found")
 

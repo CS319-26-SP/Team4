@@ -908,7 +908,8 @@ async function pollJobStatus(paperId, jobId, btn) {
     const status = data.status;
 
     if (status === "queued") {
-      setReviewStatus("AI Review: Queued…", "blue");
+      const position = data.queue_position || progress.queue_position;
+      setReviewStatus(position ? `AI Review: Queued (#${position})…` : "AI Review: Queued…", "blue");
     } else if (status === "running") {
       const findings = progress.total_findings || 0;
       const posted = progress.comments_posted || 0;
@@ -952,7 +953,10 @@ async function runAiReview(paperId, overleafUrl, btn) {
       body: JSON.stringify({ overleaf_url: overleafUrl, add_comments: true }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `Agent error ${res.status}`);
+    if (!res.ok) {
+      const detail = data.detail || {};
+      throw new Error(detail.message || data.error || `Agent error ${res.status}`);
+    }
     const jobId = data.job_id;
     if (!jobId) throw new Error("No job_id returned from agent");
     saveJob(paperId, jobId);

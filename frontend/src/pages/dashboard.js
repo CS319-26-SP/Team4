@@ -42,7 +42,10 @@ async function _pollCard(paperId, jobId) {
     if (!res.ok) { _stopCardPoll(paperId); localStorage.removeItem(_aiJobKey(paperId)); _setCardStatus(paperId, "⚠ Failed", "red"); return; }
     const data = await res.json();
     const btn = document.getElementById(`ai-btn-${paperId}`);
-    if (data.status === "queued")    { _setCardStatus(paperId, "⏳ Queued", "blue"); }
+    if (data.status === "queued") {
+      const position = data.queue_position || data.progress?.queue_position;
+      _setCardStatus(paperId, position ? `⏳ Queued (#${position})` : "⏳ Queued", "blue");
+    }
     else if (data.status === "running") {
       const n = data.progress?.total_findings || 0;
       _setCardStatus(paperId, n ? `🔍 Reviewing (${n} findings)` : "🔍 Reviewing…", "blue");
@@ -72,14 +75,17 @@ async function _triggerAiReview(paperId, overleafUrl) {
       body: JSON.stringify({ overleaf_url: overleafUrl, add_comments: true }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `Agent error ${res.status}`);
+    if (!res.ok) {
+      const detail = data.detail || {};
+      throw new Error(detail.message || data.error || `Agent error ${res.status}`);
+    }
     const jobId = data.job_id;
     if (!jobId) throw new Error("No job_id from agent");
     localStorage.setItem(_aiJobKey(paperId), jobId);
     _pollCard(paperId, jobId);
     _cardPollers[paperId] = setInterval(() => _pollCard(paperId, jobId), 4000);
   } catch (err) {
-    _setCardStatus(paperId, "⚠ Failed", "red");
+    _setCardStatus(paperId, err.message || "Review unavailable", "red");
     const btn2 = document.getElementById(`ai-btn-${paperId}`);
     if (btn2) btn2.disabled = false;
   }

@@ -319,6 +319,21 @@ async def post_comment_with_verification(page: Page, finding: ReviewFinding, max
 
 
 async def post_comment(page: Page, finding: ReviewFinding, file_map: dict[str, str] | None = None) -> bool:
+    if file_map:
+        from services.finding_routing import best_file_for_finding
+
+        target_file = best_file_for_finding(
+            file_name_hint=getattr(finding, "file_name", None),
+            target_text=finding.target_text,
+            file_map=file_map,
+        )
+        if target_file:
+            try:
+                await _navigate_to_file(page, target_file)
+                await page.wait_for_timeout(350)
+            except Exception:
+                pass
+
     result = await post_comment_with_verification(page, finding)
     print(f"[editor] post_comment result: {result}")
     return result
