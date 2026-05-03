@@ -6,6 +6,7 @@
 // create / copy / revoke). Backed by the lab-api mock layer for now.
 // ---------------------------------------------------------------------------
 import Chart from "chart.js/auto";
+import { initUniCombo, initDeptCombo } from "../components/uni-combo.js";
 import {
   getCurrentLab,
   getLabMembers,
@@ -19,6 +20,10 @@ import {
   createInvitation,
   revokeInvitation,
   getMemberCharts,
+  getLabEvaluationQuestions,
+  addLabEvaluationQuestion,
+  deleteLabEvaluationQuestion,
+  resetLabEvaluationQuestions,
 } from "../services/lab-api.js";
 
 // Chart instances keyed by user_id so we can destroy before re-render
@@ -92,9 +97,51 @@ async function refreshSettings() {
     renderInvites(invitesRes.invitations);
     syncSettingsInput();
     if (labInfo) syncLabInfoForm(labInfo);
+    await refreshEvalQuestions();
   } catch (err) {
     console.error("[lab-management] refreshSettings failed:", err);
   }
+}
+
+async function refreshEvalQuestions() {
+  try {
+    const questions = await getLabEvaluationQuestions();
+    renderEvalQuestions(questions);
+  } catch (err) {
+    console.error("[lab-management] refreshEvalQuestions failed:", err);
+  }
+}
+
+function renderEvalQuestions(questions) {
+  const list = document.getElementById("lm-eval-questions-list");
+  const empty = document.getElementById("lm-eval-questions-empty");
+  if (!list) return;
+  list.innerHTML = "";
+  if (!questions || questions.length === 0) {
+    empty?.classList.remove("hidden");
+    return;
+  }
+  empty?.classList.add("hidden");
+  questions.forEach((q) => {
+    const li = document.createElement("li");
+    li.className = "lm-eval-question-item";
+    li.innerHTML = `
+      <span class="lm-eval-question-text">${q.question_text}</span>
+      <span class="lm-eval-question-score">(max ${q.max_score} ★)</span>
+      <button class="lm-eval-remove-btn" data-id="${q.question_id}" title="Remove">✕</button>
+    `;
+    li.querySelector(".lm-eval-remove-btn").addEventListener("click", async () => {
+      if (!confirm("Remove this question?")) return;
+      const msg = document.getElementById("lm-eval-msg");
+      try {
+        await deleteLabEvaluationQuestion(q.question_id);
+        await refreshEvalQuestions();
+      } catch (err) {
+        if (msg) { msg.textContent = err.message || "Failed to remove."; msg.className = "lm-settings-msg error"; msg.classList.remove("hidden"); }
+      }
+    });
+    list.appendChild(li);
+  });
 }
 
 function syncLabInfoForm(lab) {
@@ -478,6 +525,9 @@ function wireStaticHandlers() {
 
   const labInfoForm = document.getElementById("lm-lab-info-form");
 
+  initUniCombo("lm-info-university", "lm-uni-dropdown", "lm-uni-combo-wrap");
+  initDeptCombo("lm-info-department", "lm-dept-dropdown", "lm-dept-combo-wrap");
+
   // snapshot values so Cancel can restore them
   let _labInfoSnapshot = {};
   const _snapLabInfo = () => {
@@ -553,6 +603,42 @@ function wireStaticHandlers() {
       if (msg) { msg.textContent = err.message || "Failed to save."; msg.className = "lm-settings-msg error"; msg.classList.remove("hidden"); }
     } finally {
       if (saveBtn) saveBtn.disabled = false;
+    }
+  });
+
+  const evalAddForm = document.getElementById("lm-eval-add-form");
+  evalAddForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const textInput = document.getElementById("lm-eval-new-question");
+    const scoreInput = document.getElementById("lm-eval-max-score");
+    const msg = document.getElementById("lm-eval-msg");
+    const text = textInput?.value.trim();
+    const score = parseInt(scoreInput?.value, 10) || 5;
+    if (!text) return;
+    const submitBtn = evalAddForm.querySelector("button[type=submit]");
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      await addLabEvaluationQuestion(text, score);
+      if (textInput) textInput.value = "";
+      if (scoreInput) scoreInput.value = "5";
+      await refreshEvalQuestions();
+      if (msg) { msg.textContent = "Question added."; msg.className = "lm-settings-msg success"; msg.classList.remove("hidden"); setTimeout(() => msg.classList.add("hidden"), 2000); }
+    } catch (err) {
+      if (msg) { msg.textContent = err.message || "Failed to add."; msg.className = "lm-settings-msg error"; msg.classList.remove("hidden"); }
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("lm-eval-reset-btn")?.addEventListener("click", async () => {
+    if (!confirm("Reset evaluation questions to global defaults? This will remove all custom questions.")) return;
+    const msg = document.getElementById("lm-eval-msg");
+    try {
+      await resetLabEvaluationQuestions();
+      await refreshEvalQuestions();
+      if (msg) { msg.textContent = "Questions reset to defaults."; msg.className = "lm-settings-msg success"; msg.classList.remove("hidden"); setTimeout(() => msg.classList.add("hidden"), 2500); }
+    } catch (err) {
+      if (msg) { msg.textContent = err.message || "Failed to reset."; msg.className = "lm-settings-msg error"; msg.classList.remove("hidden"); }
     }
   });
 

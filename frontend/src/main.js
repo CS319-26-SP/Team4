@@ -153,6 +153,7 @@ if (isAuthenticated()) {
   // Shared welcome → auth callback (used both on initial load and on direct #/login navigation)
   const showAuthPage = (mode) => {
     applyAuthMode(mode || "reviewer");
+    history.pushState(null, "", "#/login");
     if (welcomePage) welcomePage.classList.add("hidden");
     if (authPage) authPage.classList.remove("hidden");
     if (window.gsap) {
@@ -185,7 +186,7 @@ if (isAuthenticated()) {
   const showForgotPasswordPage = () => {
     _hideAll();
     forgotPwPage?.classList.remove("hidden");
-    history.replaceState(null, "", "#/forgot-password");
+    history.pushState(null, "", "#/forgot-password");
     if (window.gsap) {
       gsap.from("#forgot-pw-page .auth-card", { y: 30, opacity: 0, duration: 0.5, ease: "power3.out" });
     }

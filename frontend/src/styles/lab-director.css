@@ -924,7 +924,7 @@
 .lm-modal {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1360,6 +1360,26 @@
 .lm-settings-msg { margin-top: 10px; font-size: .8rem; font-weight: 500; }
 .lm-settings-msg.success { color: var(--color-success); }
 .lm-settings-msg.error   { color: var(--color-error); }
+
+/* ── Evaluation questions ────────────────────────────────────────────────── */
+.lm-eval-questions-list {
+  list-style: decimal inside;
+  display: flex; flex-direction: column; gap: 8px;
+  margin: 0; padding: 0;
+}
+.lm-eval-question-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; background: var(--bg-card);
+  border: 1px solid var(--border-subtle); border-radius: 8px; font-size: .9rem;
+}
+.lm-eval-question-text { flex: 1; }
+.lm-eval-question-score { font-size: .78rem; color: var(--text-muted, #888); white-space: nowrap; }
+.lm-eval-remove-btn {
+  background: none; border: none; cursor: pointer; color: var(--color-error, #e53935);
+  font-size: 1rem; padding: 2px 6px; border-radius: 4px; line-height: 1;
+}
+.lm-eval-remove-btn:hover { background: rgba(229,57,53,.1); }
+.lm-eval-add-form { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 
 /* ── Lab Info form ───────────────────────────────────────────────────────── */
 .lm-info-edit-btn {
